@@ -12,17 +12,29 @@
     "creation_timestamp_counts": false
   },
   "windows": [
-    {"duration_hours": 24, "principal_limit": 100000, "count_limit": 5, "date_only_offset_days": 2},
-    {"duration_hours": 168, "principal_limit": 250000, "count_limit": 10, "date_only_offset_days": 8},
-    {"duration_hours": 720, "principal_limit": 500000, "count_limit": 15, "date_only_offset_days": 31}
+    {
+      "duration_hours": 24,
+      "principal_limit": 100000,
+      "date_only_offset_days": 2
+    },
+    {
+      "duration_hours": 168,
+      "principal_limit": 250000,
+      "date_only_offset_days": 8
+    },
+    {
+      "duration_hours": 720,
+      "principal_limit": 500000,
+      "date_only_offset_days": 31
+    }
   ],
-  "limits_status": "historical_configuration_not_issuer_verified",
+  "limits_status": "conversation_working_limits_not_issuer_verified",
   "planning": {
     "preferred_payment_principal": 100000,
     "operational_weekly_principal_target": 200000,
     "operational_weekly_target_is_hard_limit": false,
     "known_timestamp_buffer_seconds": 60,
-    "unknown_timestamp_policy": "use_date_only_offset_at_local_midnight_and_check_latest_possible_processing_time_plus_window_and_buffer",
+    "unknown_timestamp_policy": "use_date_only_offset_days_at_local_midnight_then_verify_rolling_window_if_possible",
     "projected_processing_policy": "use_earliest_plausible_execution_for_new_payment_and_latest_plausible_execution_for_prior_pending_payment",
     "unknown_processing_range_policy": "flag_for_review_do_not_claim_safe_eligibility",
     "double_buffer": false,
@@ -32,7 +44,7 @@
     "past": "posted_transactions_only",
     "future": "outstanding_scheduled_commitments",
     "reserve_pending_principal": true,
-    "reserve_pending_count": true,
+    "reserve_pending_count": "track_for_future_verified_count_limits",
     "reserve_pending_funds_and_fees": true,
     "reconcile_transition": "replace_matching_pending_record_with_posted_record_without_double_counting",
     "recalculate_on_processing_delay_or_cancellation": true,
@@ -43,11 +55,12 @@
     "payee_receipt_is_separate_from_debit": true
   },
   "eligibility": {
-    "method": "earliest_candidate_satisfying_all_rolling_amount_and_count_windows_including_reserved_commitments",
+    "method": "earliest_candidate_satisfying_all_rolling_principal_windows_including_reserved_commitments",
     "expiration": "prior_processing_at_plus_window_duration_plus_60_seconds",
     "boundary": "strictly_after_window_end",
     "evaluate_all_affected_future_commitments": true,
     "use_elapsed_utc_time_for_rolling_windows": true,
-    "issuer_validation_required": true
+    "issuer_validation_required": true,
+    "transaction_count_limits": "not_established_in_this_policy"
   }
 }
