@@ -17,11 +17,11 @@
     },
     "R3": {
       "scope": "dashboard and selective library reuse",
-      "status": "rc2_implemented_pending_acceptance"
+      "status": "rc2_implemented_accepted"
     },
     "R4": {
       "scope": "synthetic and Chromium validation",
-      "status": "rc1_validated_rc2_changed_ui_pending"
+      "status": "rc2_synthetic_chromium_visual_pass"
     },
     "R5": {
       "scope": "private historical validation",
@@ -31,11 +31,14 @@
       "scope": "standard GitHub Pages publication",
       "authorized": true,
       "conditional": true,
-      "status": "rc2_acceptance_pending",
+      "status": "rc2_accepted_pages_publication_pending",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
       "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
       "procedural_enforcement": "owner_approved_paypower_specific",
-      "origin_policy": "owner_trusted_shared_labs_origin"
+      "origin_policy": "owner_trusted_shared_labs_origin",
+      "validated_candidate": "057a9e25a5fbc247f74392bf6fd9dcda7a71be4e",
+      "acceptance_run": 47254983622,
+      "static_release": "89949f8bdc2b2239ccd078b19ddeb6677f6b093d"
     },
     "R7": {
       "scope": "companion email exporter",
