@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as temp:
             def snap(page,key):return page.evaluate('(key)=>localStorage.getItem(key)',key)
             def open_profile(page,name):
                 nav(page,'Workspace')
-                d=page.locator('#management details').filter(has=page.locator('summary').get_by_text(name,exact=True))
+                d=page.locator('#management details').filter(has=page.get_by_text(name,exact=True))
                 d.locator('summary').click();return d
             # Matched baseline primary task: open dashboard after identical import, then find next funding.
             old=browser.new_context(viewport={'width':1280,'height':900})
