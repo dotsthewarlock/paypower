@@ -74,12 +74,17 @@
   },
   "zip_import": {
     "version": "0.3.1",
-    "status": "validated_publication_authorized",
+    "status": "deployed_hold_native_acceptance",
     "candidate": "09557ecfcb69e058ebe47922c437d9802dbb0eba",
     "run": 47441164312,
     "static_release": "a9f8759e5765cc4f6dd65c4a65b16f8431d9a0a4",
     "pages_rollback": "a6c093d32ae15cbbd2d5968684727a0bdb90566d",
     "native_acceptance": "post-deployment",
-    "browser_provisioning": false
+    "browser_provisioning": false,
+    "pages_run": 47441390703,
+    "source": "2f42735de498942d2decc10a057a4210d7b9c8b4",
+    "source_rollback": "f77f3e1c805aa83c55da053dad55552e0bbe23c4",
+    "direct_url": "https://dotsthewarlock.github.io/paypower/",
+    "live_asset_verification": "unavailable: DNS and web access failure"
   }
 }
