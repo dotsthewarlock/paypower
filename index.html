@@ -14,7 +14,7 @@
       <h1>PayPower</h1>
       <p class="muted">Personal card workspace</p>
     </div>
-    <span class="version">0.3.0 candidate</span>
+    <span class="version">0.3.1</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
     <button type="button" data-view="overview" aria-current="page">Dashboard</button>
@@ -31,9 +31,9 @@
       <h2>Workspace</h2>
       <div class="card">
         <h3>Import records</h3>
-        <p>Choose canonical JSON to merge, or a full v2 backup to restore. Review changes before saving.</p>
-        <label for="file">JSON file</label>
-        <input id="file" type="file" accept="application/json,.json">
+        <p>Choose JSON or a ZIP containing exactly one JSON file. Review the merge or full backup restore before saving.</p>
+        <label for="file">JSON or ZIP file</label>
+        <input id="file" type="file" accept="application/json,.json,application/zip,application/x-zip-compressed,.zip">
         <div id="preview" aria-live="polite"></div>
         <button class="primary" id="commit" type="button" disabled>Merge import</button>
       </div>

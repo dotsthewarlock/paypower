@@ -1,6 +1,7 @@
-import {empty,normalize,serialize,MAX_BYTES} from './model.js';
+import {empty,normalize,serialize} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
+import {readImportText} from './zip-import.js';
 import {isoTimestamp} from '../lib/validation.js';
 import {node,renderDashboard,renderSchedule,renderActivity,renderManagement} from './views.js';
 
@@ -95,8 +96,7 @@ async function inspectImport(){
   const token=++generation,chosen=file.files[0];incoming=null;previewSnapshot=null;preview.replaceChildren();commit.textContent='Merge import';syncControls();
   if(!chosen)return;
   try{
-    if(chosen.size>MAX_BYTES)throw Error('File exceeds 5 MiB');
-    const parsed=await parseWorkspace(await chosen.text());
+    const parsed=await parseWorkspace(await readImportText(chosen));
     if(token!==generation)return;
     if(parsed.kind==='backup'){
       preview.append(node('p','Full backup · '+parsed.workspace.source.records.length+' source records · '+parsed.workspace.changes.length+' correction entries'));
