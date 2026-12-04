@@ -6,6 +6,3 @@ Latest unambiguous issuer-reported balance is authoritative; group simultaneous 
 
 ## Release gates
 Keep private data outside source archive, test with synthetic fixtures, use local Chromium, compare private results separately, and require explicit publication authority. Do not authorize Gmail, implement an exporter companion, change the old Apps Script deployment, or add unattended tasks.
-
-
-v0.3.0 candidate: see local workspace extension and migration-rollback. Full backup restoration is a separate explicit replacement of v2; canonical acquisitions remain merge-only. User corrections are replayed over immutable normalized source facts; evidence upgrades remain governed by v1 merge semantics. A modeled $500 load can require external fees, primary-card confirmation and availability timing; aggregate daily capacity is conditional, never issuer authorization. No live data in source or CI.
