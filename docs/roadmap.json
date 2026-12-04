@@ -71,5 +71,15 @@
     "acceptance_run": 47277429413,
     "rollback": "71f071639fa2347a3ae64af24dde7575248ca824",
     "checkpoint": "docs/validation.md"
+  },
+  "zip_import": {
+    "version": "0.3.1",
+    "status": "validated_publication_authorized",
+    "candidate": "09557ecfcb69e058ebe47922c437d9802dbb0eba",
+    "run": 47441164312,
+    "static_release": "a9f8759e5765cc4f6dd65c4a65b16f8431d9a0a4",
+    "pages_rollback": "a6c093d32ae15cbbd2d5968684727a0bdb90566d",
+    "native_acceptance": "post-deployment",
+    "browser_provisioning": false
   }
 }
