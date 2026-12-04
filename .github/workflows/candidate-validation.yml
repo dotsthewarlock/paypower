@@ -7,10 +7,12 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -18,11 +20,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Offline regression tests
-        run: npm test
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm test
       - name: Install test-only dependencies
         run: |
           python -m pip install playwright==1.51.0 jsonschema==4.23.0
-          python -m playwright install --with-deps chromium
       - name: Schema and synthetic fixture validation
         run: |
           python - <<'PY'
@@ -32,7 +35,57 @@ jobs:
           jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
           print('PASS: schema and synthetic fixture')
           PY
-      - name: Chromium desktop and mobile smoke
+      # Adapted from Labs Library tools/CI-EXAMPLE.yml, retaining PayPower's test dependency pins.
+      - name: Bounded headless-only Chromium compatibility
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
-          export CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/paypower-browser-probe.py" <<'PY'
+          import json, os, pathlib, sys
+          import playwright
+          from playwright.sync_api import sync_playwright
+
+          mode = sys.argv[1]
+          registry = pathlib.Path(playwright.__file__).parent / "driver/package/browsers.json"
+          entries = {b["name"]: b for b in json.loads(registry.read_text())["browsers"]}
+          entry = entries["chromium-headless-shell" if mode == "shell" else "chromium"]
+          expected = entry["browserVersion"]
+          with sync_playwright() as p:
+              if mode == "shell":
+                  root = pathlib.Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+                  candidates = [f for d in root.glob("chromium_headless_shell-*")
+                                for f in d.rglob("*")
+                                if f.name in ("headless_shell", "chrome-headless-shell")
+                                and f.is_file() and os.access(f, os.X_OK)]
+                  assert len(candidates) == 1, candidates
+                  executable = str(candidates[0])
+              else:
+                  executable = p.chromium.executable_path
+              assert pathlib.Path(executable).is_file(), executable
+              browser = p.chromium.launch(executable_path=executable, headless=True)
+              try:
+                  print("BROWSER_PROBE", mode, browser.version, "expected", expected)
+                  assert browser.version == expected, (browser.version, expected)
+                  page = browser.new_page()
+                  page.set_content("<title>compatibility probe</title>")
+                  assert page.title() == "compatibility probe"
+              finally:
+                  browser.close()
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              out.write("CHROMIUM=" + executable + "\n")
+          PY
+          if python -m playwright install --with-deps --only-shell chromium && python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+            echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
+          else
+            echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
+            python -m playwright install --with-deps chromium
+            python "$RUNNER_TEMP/paypower-browser-probe.py" full
+          fi
+      - name: Chromium desktop and mobile smoke
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          test -x "$CHROMIUM"
           python tests/browser_smoke.py
