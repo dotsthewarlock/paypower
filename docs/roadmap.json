@@ -55,7 +55,7 @@
   "financial_data_publication": false,
   "product_recovery": {
     "version": "0.3.0",
-    "status": "candidate_implementation_pending_G1_G10_acceptance",
+    "status": "candidate_accepted_hold_no_publication",
     "baseline": "15459e8dabfe28fc936e21bcea933a1e1f8a6052",
     "interrupted_checkpoint": "5c3768d46fc39319c57a047fbc9d6f42e75d6a03",
     "scope": "L1-L6 F1-F8 G1-G10",
@@ -66,6 +66,10 @@
       "RC2 production and operational acceptance",
       "no Gmail/automation/backend",
       "container security hold"
-    ]
+    ],
+    "validated_candidate": "50cabf097191df24a08fbad31db4caba4797d936",
+    "acceptance_run": 47277429413,
+    "rollback": "71f071639fa2347a3ae64af24dde7575248ca824",
+    "checkpoint": "docs/validation.md"
   }
 }
