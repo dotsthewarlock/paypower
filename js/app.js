@@ -1,23 +1,207 @@
-import {empty,normalize,parseText,merge,serialize,MAX_BYTES} from './model.js';
-import {balances,transfers,plan,unresolved,matchCandidates,effectiveMatches} from './engine.js';
-import {readLocal,writeLocal,download} from '../lib/storage.js';
-const KEY='paypower.jsonfirst.v1', $=id=>document.getElementById(id), el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}, money=v=>v==null?'Unknown':new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD'}).format(v/100), date=v=>v?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):'Unknown';
-let state=empty(), incoming=null, previewBase=null, storageFault=false, selected='all', busy=false;
-function say(msg){$('notice').textContent=msg;}
-function append(parent,...items){parent.append(...items);return parent;}
-function card(title){return append(el('div',undefined,'card'),el('h3',title));}
-function row(a,b){return append(el('div',undefined,'row'),el('span',a),el('strong',b));}
-function warn(msg){return el('p',msg,'warn');}
-function button(label,fn){let b=el('button',label);b.type='button';b.addEventListener('click',fn);return b;}
-async function persist(next){if(storageFault)throw Error('Storage unavailable; no changes saved');const commit=()=>{let current=readLocal(KEY)??empty();if(JSON.stringify(current)!==JSON.stringify(state))throw Error('Workspace changed in another tab; reload before merging');writeLocal(KEY,next);state=next;};if(navigator.locks)await navigator.locks.request(KEY,{mode:'exclusive'},commit);else commit();render();}
-function render(){let o=$('overview');o.replaceChildren(el('h2','Balances'));if(!state.cards.length){o.append(el('div','No records yet. Open Workspace to import canonical JSON.','card'));}let grid=el('div',undefined,'grid');for(let b of balances(state)){const c=b.card,n=card(`${c.account_id} / •${c.card_last4}`);n.append(el('div',money(b.balance),'amount'),el('p',`${c.status} · reloadable ${c.reloadable===null?'unknown':c.reloadable?'yes':'no'}`,'muted'),el('p',`Issuer report: ${date(b.as_of)}`,'muted'));if(b.alternatives.length>1)n.append(warn('Conflicting latest reports: '+b.alternatives.map(money).join(' / ')));if(b.discrepancies.length){let d=el('details');d.append(el('summary',`${b.discrepancies.length} reconciliation warning(s)`));for(let g of b.discrepancies)d.append(el('p',g.type==='balance_gap'?`${date(g.at)} · difference ${money(g.delta)}`:`${date(g.at)} · conflicting reports`,'muted'));n.append(d);}grid.append(n);}o.append(grid);let tr=transfers(state);let t=card('Transfer evidence');t.append(row('Matched pairs',String(tr.pairs.length)),row('Unpaired events',String(tr.unpaired.length)));for(let p of tr.pairs)t.append(row(`•${p.from.card_last4} → •${p.to.card_last4}${p.linked?'':' (lineage unconfirmed)'}`,money(p.amount)));o.append(t);
- let p=$('planner');p.replaceChildren(el('h2','Next payments'),el('p','Conditional projections, not issuer authorization. ET · actual processing basis assumed.','muted'));let eligible=state.cards.filter(c=>c.status==='active'&&c.reloadable===true&&!c.replacement_card_id);if(!eligible.length)p.append(el('p','No confirmed active reloadable card.'));for(let c of eligible){let calc=plan(state,c.card_id),n=card(`${c.account_id} / •${c.card_last4}`);for(let x of calc.dates){n.append(row(date(x.at),money(x.amount)),el('p',`Known-commitment funding estimate: ${money(x.minimum_additional_funds)} additional; ${x.standard_reload_count??'?'} × $500 planning loads`,'muted'));}if(!calc.dates.length)n.append(warn('No eligible date found in modeled commitments.'));if(calc.unknown_exposure)n.append(el('p',`Unresolved notice exposure (not verified outstanding): ${money(calc.unknown_exposure)}`,'muted'));if(calc.warnings.length)n.append(warn(calc.warnings.join(' · ')));p.append(n);}let pending=card('Unresolved payment notices / plans');pending.append(el('p',`${effectiveMatches(state).length} exact scheduled-to-posted matches; other creation notices require review.`,'muted'));for(let account of new Set(state.cards.map(c=>c.account_id))){for(let r of unresolved(state,account)){let div=el('div');div.append(el('p',`${account} •${r.card_last4} — ${money(r.amount_cents)} · ${date(r.occurred_at)}`),el('p',r.scheduled_at?`Scheduled: ${date(r.scheduled_at)}`:'Execution unknown','muted'));let matches=matchCandidates(state,r);if(matches.length){let select=el('select');select.setAttribute('aria-label','Posted payment match');for(let q of matches){let op=el('option',`${date(q.occurred_at)} •${q.card_last4} ${money(q.amount_cents)}`);op.value=q.fingerprint;select.append(op);}div.append(select,button('Confirm match',()=>resolve(r,'matched',select.value)));}div.append(button('Not pending',()=>resolve(r,'not_pending',null)),button('Cancelled',()=>resolve(r,'cancelled',null)));pending.append(div,el('hr'));}}p.append(pending);
- let form=el('form');let n=card('Add planned payment');let cs=el('select');cs.setAttribute('aria-label','Card');for(let c of eligible){let opt=el('option',`${c.account_id} •${c.card_last4}`);opt.value=c.card_id;cs.append(opt);}let amt=el('input');amt.type='number';amt.min='0.01';amt.max='1000';amt.step='0.01';amt.value='1000';amt.setAttribute('aria-label','Principal CAD');let when=el('input');when.placeholder='2026-12-10T15:00:00-05:00';when.required=true;when.setAttribute('aria-label','Scheduled execution ISO timestamp with offset');let add=el('button','Save plan');add.type='submit';add.disabled=!eligible.length;form.append(cs,amt,when,add);form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{let c=state.cards.find(x=>x.card_id===cs.value);let rec={card_id:c.card_id,card_last4:c.card_last4,type:'payment_plan',amount_cents:Math.round(Number(amt.value)*100),reported_balance_cents:null,occurred_at:new Date().toISOString().replace(/\.\d{3}Z$/,'Z'),timestamp_precision:'second',posted:false,evidence_status:'user',scheduled_at:when.value,scheduled_precision:'second',discriminator:'plan-'+crypto.randomUUID().slice(0,30)};let next=await normalize({...state,records:[...state.records,rec]});await persist(next);say('Plan stored locally; no payment sent.');}catch(e){say('Plan not saved: '+e.message)}finally{busy=false}});n.append(form);p.append(n);
- let rs=$('records');rs.replaceChildren(el('h2','Records'));let filter=el('select');filter.setAttribute('aria-label','Filter card');let all=el('option','All cards');all.value='all';filter.append(all);for(let c of state.cards){let op=el('option',`•${c.card_last4}`);op.value=c.card_id;filter.append(op);}filter.value=selected;filter.addEventListener('change',()=>{selected=filter.value;render()});rs.append(filter);let table=el('table'),head=el('thead'),hr=el('tr');for(let h of ['Time (ET)','Card','Type','Amount','Reported balance','Evidence'])hr.append(el('th',h));head.append(hr);table.append(head);let tbody=el('tbody');for(let r of [...state.records].filter(r=>selected==='all'||r.card_id===selected).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at))){let tr=el('tr');for(let v of [r.timestamp_precision==='date'?r.occurred_at.slice(0,10):date(r.occurred_at),'•'+r.card_last4,r.type,money(r.amount_cents),money(r.reported_balance_cents),r.evidence_status])tr.append(el('td',v));tbody.append(tr);}table.append(tbody);rs.append(append(el('div',undefined,'scroll'),table));}
-async function resolve(r,status,posted){if(busy)return;busy=true;try{let next=await normalize({...state,resolutions:[...state.resolutions,{pending_fingerprint:r.fingerprint,status,posted_fingerprint:posted,evidence_status:'user',resolved_at:new Date().toISOString()}]});await persist(next);say('Resolution saved.');}catch(e){say('Resolution not saved: '+e.message)}finally{busy=false}}
-for(let b of document.querySelectorAll('nav button'))b.addEventListener('click',()=>{for(let x of document.querySelectorAll('nav button'))x.removeAttribute('aria-current');b.setAttribute('aria-current','page');for(let s of document.querySelectorAll('main section'))s.hidden=s.id!==b.dataset.view;});
-$('file').addEventListener('change',async()=>{let f=$('file').files[0];incoming=null;$('commit').disabled=true;$('preview').replaceChildren();if(!f)return;try{if(f.size>MAX_BYTES)throw Error('File exceeds 5 MiB');incoming=await parseText(await f.text());let m=merge(state,incoming);previewBase=JSON.stringify(state);$('preview').append(el('p',`${m.added} new records · ${m.duplicates} duplicates · ${m.conflicts.length} conflicts · ${incoming.cards.length} cards`));if(m.conflicts.length)$('preview').append(warn(m.conflicts.join(' · ')));$('commit').disabled=storageFault||m.conflicts.length>0;}catch(e){incoming=null;$('preview').append(warn('Import rejected: '+e.message));}});
-$('commit').addEventListener('click',async()=>{if(!incoming||busy)return;busy=true;try{if(previewBase!==JSON.stringify(state))throw Error('Workspace changed; select file again');let m=merge(state,incoming);if(m.conflicts.length)throw Error('Conflicts');await persist(m.state);say(`Imported ${m.added} new records; ${m.duplicates} duplicates skipped.`);$('commit').disabled=true;incoming=null;$('file').value='';$('preview').replaceChildren();}catch(e){say('Import not saved: '+e.message)}finally{busy=false}});
-$('export').addEventListener('click',()=>{try{if(storageFault)throw Error('Stored workspace could not be read; export disabled to avoid data loss');download('paypower-workspace.json',serialize(state));say('Download initiated.')}catch(e){say(e.message)}});
-window.addEventListener('storage',e=>{if(e.key===KEY)say('Workspace changed in another tab. Reload before editing.');});
-try{const raw=readLocal(KEY);if(raw)state=await normalize(raw);render();}catch(e){storageFault=true;render();say('Stored workspace could not be opened. No changes will be saved.');$('export').disabled=true;}
+import { empty, normalize, parseText, merge, serialize, MAX_BYTES } from './model.js';
+import { readLocal, writeLocal, download } from '../lib/storage.js';
+import { node, renderOverview, renderPlanner, renderRecords } from './views.js';
+
+// Keep the established schema and storage namespace across revisions.
+const KEY = 'paypower.jsonfirst.v1';
+const byId = id => document.getElementById(id);
+const file = byId('file');
+const commit = byId('commit');
+const exportButton = byId('export');
+const preview = byId('preview');
+
+let state = empty();
+let storedSnapshot = JSON.stringify(state);
+let incoming = null;
+let previewSnapshot = null;
+let selectionGeneration = 0;
+let selectedCard = 'all';
+let busy = false;
+let storageFault = false;
+let stale = false;
+
+function notify(message) {
+  byId('notice').textContent = message;
+}
+
+function syncControls() {
+  file.disabled = busy;
+  commit.disabled = busy || storageFault || stale || !incoming;
+  exportButton.disabled = busy || storageFault;
+}
+
+function resetPreview() {
+  selectionGeneration++;
+  incoming = null;
+  previewSnapshot = null;
+  file.value = '';
+  preview.replaceChildren();
+  syncControls();
+}
+
+function render() {
+  renderOverview(byId('overview'), state);
+  renderPlanner(byId('planner'), state, { onPlan: savePlan, onResolve: resolve });
+  renderRecords(byId('records'), state, selectedCard, filterRecords);
+}
+
+function filterRecords(value) {
+  selectedCard = value;
+  renderRecords(byId('records'), state, selectedCard, filterRecords);
+}
+
+async function persist(next) {
+  if (storageFault) throw Error('Storage unavailable; no changes saved');
+  if (stale) throw Error('Workspace changed in another tab; reload before editing');
+
+  const write = () => {
+    const actual = JSON.stringify(readLocal(KEY) ?? empty());
+    if (actual !== storedSnapshot) {
+      stale = true;
+      throw Error('Workspace changed in another tab; reload before editing');
+    }
+    // Never replace in-memory state before the durable write succeeds.
+    writeLocal(KEY, next);
+    state = next;
+    storedSnapshot = JSON.stringify(next);
+  };
+  if (navigator.locks) await navigator.locks.request(KEY, { mode: 'exclusive' }, write);
+  else write();
+  resetPreview();
+  render();
+}
+
+async function changeWorkspace(operation, failurePrefix) {
+  if (busy) return;
+  busy = true;
+  syncControls();
+  try {
+    await operation();
+  } catch (error) {
+    notify(failurePrefix + error.message);
+  } finally {
+    busy = false;
+    syncControls();
+  }
+}
+
+function resolve(record, status, postedFingerprint) {
+  return changeWorkspace(async () => {
+    const resolution = {
+      pending_fingerprint: record.fingerprint,
+      status,
+      posted_fingerprint: postedFingerprint,
+      evidence_status: 'user',
+      resolved_at: new Date().toISOString()
+    };
+    const next = await normalize({ ...state, resolutions: [...state.resolutions, resolution] });
+    await persist(next);
+    notify('Resolution saved.');
+  }, 'Resolution not saved: ');
+}
+
+function savePlan(cardId, amount, when) {
+  return changeWorkspace(async () => {
+    const card = state.cards.find(c => c.card_id === cardId);
+    if (!card) throw Error('Choose an eligible card');
+    const record = {
+      card_id: card.card_id,
+      card_last4: card.card_last4,
+      type: 'payment_plan',
+      amount_cents: Math.round(Number(amount) * 100),
+      reported_balance_cents: null,
+      occurred_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      timestamp_precision: 'second',
+      posted: false,
+      evidence_status: 'user',
+      scheduled_at: when,
+      scheduled_precision: 'second',
+      discriminator: 'plan-' + crypto.randomUUID().slice(0, 30)
+    };
+    const next = await normalize({ ...state, records: [...state.records, record] });
+    await persist(next);
+    notify('Plan stored locally; no payment sent.');
+  }, 'Plan not saved: ');
+}
+
+async function inspectImport() {
+  const generation = ++selectionGeneration;
+  const chosen = file.files[0];
+  incoming = null;
+  previewSnapshot = null;
+  preview.replaceChildren();
+  syncControls();
+  if (!chosen) return;
+  try {
+    if (chosen.size > MAX_BYTES) throw Error('File exceeds 5 MiB');
+    const parsed = await parseText(await chosen.text());
+    // Ignore a completed read if the user selected a newer file or changed the workspace.
+    if (generation !== selectionGeneration) return;
+    const result = merge(state, parsed);
+    preview.append(node('p', result.added + ' new records · ' + result.duplicates
+      + ' duplicates · ' + result.conflicts.length + ' conflicts · ' + parsed.cards.length + ' cards'));
+    if (result.conflicts.length) {
+      preview.append(node('p', result.conflicts.join(' · '), 'warn'));
+    } else {
+      incoming = parsed;
+      previewSnapshot = JSON.stringify(state);
+    }
+  } catch (error) {
+    if (generation !== selectionGeneration) return;
+    preview.append(node('p', 'Import rejected: ' + error.message, 'warn'));
+  }
+  syncControls();
+}
+
+file.addEventListener('change', inspectImport);
+commit.addEventListener('click', () => {
+  if (!incoming || busy) return;
+  changeWorkspace(async () => {
+    if (previewSnapshot !== JSON.stringify(state)) throw Error('Workspace changed; select file again');
+    const result = merge(state, incoming);
+    if (result.conflicts.length) throw Error('Conflicts');
+    await persist(result.state);
+    notify('Imported ' + result.added + ' new records; ' + result.duplicates + ' duplicates skipped.');
+  }, 'Import not saved: ');
+});
+
+exportButton.addEventListener('click', () => {
+  try {
+    if (storageFault) throw Error('Stored workspace could not be read; export disabled to avoid data loss');
+    download('paypower-workspace.json', serialize(state));
+    notify('Download initiated.');
+  } catch (error) {
+    notify(error.message);
+  }
+});
+
+const navigation = [...document.querySelectorAll('nav button[data-view]')];
+for (const button of navigation) {
+  button.addEventListener('click', () => {
+    for (const item of navigation) {
+      if (item === button) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+      byId(item.dataset.view).hidden = item !== button;
+    }
+  });
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== KEY && event.key !== null) return;
+  stale = true;
+  resetPreview();
+  notify('Workspace changed in another tab. Reload before editing.');
+});
+
+try {
+  const raw = readLocal(KEY);
+  if (raw) {
+    state = await normalize(raw);
+    storedSnapshot = JSON.stringify(raw);
+  }
+} catch {
+  storageFault = true;
+  notify('Stored workspace could not be opened. No changes will be saved.');
+}
+render();
+syncControls();

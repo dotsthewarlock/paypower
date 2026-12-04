@@ -11,3 +11,5 @@ Inspected canonical living library at `dotsthewarlock/labs-library@db01c47c64915
 | workflow.ai-first | workflow/STANDARD.md / 326452494624f45e25b5bf1311237ee2f3b08e1f | reference, bounded GO |
 
 No live cross-repository runtime imports. No blanket adoption of UI primitives, toolkit or static starter: simple DOM controls and local Node/Chromium tests meet this narrow need with less integration. Library content is owner-controlled, but public distribution and any applicable rights review remain separate release gates. No upstream changes or automated contribution. No numerical savings claim: no benchmark of legacy refactor was run. Reuse avoids rebuilding basic storage, download and validation primitives; larger savings stem from eliminating Gmail/OAuth, cloud leases and server cache for this candidate. Domain semantics remain project-owned.
+
+RC2: the model, financial engine and two adapted utility modules remain byte-identical to RC1. Local M3-inspired CSS and DOM presentation are newly authored. No additional Library asset or runtime dependency adopted.

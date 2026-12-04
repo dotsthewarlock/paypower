@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'candidate/json-first'
+      - 'candidate/mvp'
 permissions:
   contents: read
 jobs:
@@ -23,6 +24,8 @@ jobs:
       - name: Offline regression tests
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check js/app.js
+          node --check js/views.js
           npm test
       - name: Install test-only dependencies
         run: |
@@ -39,6 +42,21 @@ jobs:
           jsonschema.Draft202012Validator.check_schema(schema)
           jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
           print('PASS: schema and synthetic fixture')
+          PY
+      - name: Check test environment advisories
+        run: |
+          python - <<'PY'
+          import json, subprocess, urllib.request
+          packages=json.loads(subprocess.check_output(["python","-m","pip","list","--format=json"]))
+          req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=json.dumps({"queries":[{"package":{"ecosystem":"PyPI","name":p["name"]},"version":p["version"]} for p in packages]}).encode(),headers={"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=60) as response: results=json.load(response)["results"]
+          assert len(results)==len(packages)
+          findings=[]
+          for p,r in zip(packages,results):
+              ids=[v["id"] for v in r.get("vulns",[])]
+              print(p["name"],p["version"],ids)
+              if ids: findings.append((p,ids))
+          assert not findings,("Advisories require applicability review",findings)
           PY
       # Adapted from Labs Library tools/CI-EXAMPLE.yml, using maintained browser pins; jsonschema remains a test-only dependency.
       - name: Bounded headless-only Chromium compatibility
@@ -93,4 +111,10 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
           test -x "$CHROMIUM"
+          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-mvp-visual"
           python tests/browser_smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paypower-mvp-visual
+          path: ${{ runner.temp }}/paypower-mvp-visual
+          if-no-files-found: error

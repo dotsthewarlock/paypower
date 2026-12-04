@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright, expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 fixture=ROOT/'docs/examples/synthetic-records.json'
 with tempfile.TemporaryDirectory() as temp:
-    tmp=pathlib.Path(temp); bad=tmp/'invalid.json';bad.write_text('{"schema_version":"1.0.0","cards":[],"records":[],"email":"not-allowed"}')
+    tmp=pathlib.Path(temp); visual=pathlib.Path(os.getenv('PAYPOWER_VISUAL_OUT',temp));visual.mkdir(parents=True,exist_ok=True); bad=tmp/'invalid.json';bad.write_text('{"schema_version":"1.0.0","cards":[],"records":[],"email":"not-allowed"}')
     server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         time.sleep(.6)
@@ -37,11 +37,14 @@ with tempfile.TemporaryDirectory() as temp:
             records.get_by_label('Filter card',exact=True).select_option('new-A');assert page.locator('#records tbody tr').count()==6
             nav.get_by_role('button',name='Planner',exact=True).click();planned.get_by_label('Scheduled execution ISO timestamp with offset',exact=True).fill('2027-06-01T15:00:00-04:00');planned.get_by_role('button',name='Save plan',exact=True).click();expect(notice).to_have_text('Plan stored locally; no payment sent.')
             page.reload(wait_until='networkidle');expect(replacement.locator('.amount')).to_be_visible();expect(replacement.locator('.amount')).to_have_text('$998.05');nav.get_by_role('button',name='Records',exact=True).click();assert page.locator('#records tbody tr').count()==10
-            nav.get_by_role('button',name='Overview',exact=True).click();page.screenshot(path=str(tmp/'desktop.png'),full_page=True)
-            page.set_viewport_size({'width':390,'height':844});nav.get_by_role('button',name='Overview',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            nav.get_by_role('button',name='Records',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            nav.get_by_role('button',name='Planner',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.screenshot(path=str(tmp/'mobile.png'),full_page=True)
+            # Capture all four populated views at both target widths.
+            for size,viewport in [('desktop',{'width':1280,'height':900}),('mobile',{'width':390,'height':844})]:
+                page.set_viewport_size(viewport)
+                for name in ['Overview','Planner','Records','Workspace']:
+                    nav.get_by_role('button',name=name,exact=True).click()
+                    expect(page.locator('#'+name.lower())).to_be_visible()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(size,name)
+                    page.screenshot(path=str(visual/f'{size}-{name.lower()}.png'),full_page=True)
             assert not errors,errors;assert not external,external
             # Fail a genuine additive write, not an already-idempotent merge.
             quota_fixture=json.loads(fixture.read_text())
