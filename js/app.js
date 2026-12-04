@@ -1,6 +1,7 @@
 import {empty,normalize,serialize,MAX_BYTES} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
+import {isoTimestamp} from '../lib/validation.js';
 import {node,renderDashboard,renderSchedule,renderActivity,renderManagement} from './views.js';
 
 const byId=id=>document.getElementById(id);
@@ -82,7 +83,7 @@ function savePlan(cardId,amount,when){
   return mutate(async()=>{
     const card=view.data.cards.find(c=>c.card_id===cardId),p=view.profiles.find(p=>!p.archived&&p.selected?.card_id===cardId);
     if(!card||!p||!eligible(card))throw Error('Select a current active reloadable card');
-    const cents=Math.round(Number(amount)*100),at=Date.parse(when);
+    const cents=Math.round(Number(amount)*100),validTime=isoTimestamp(when),at=validTime===null?NaN:Date.parse(validTime);
     if(!Number.isSafeInteger(cents)||cents<1||cents>100000||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(when)||!Number.isFinite(at)||at<=Date.now())throw Error('Enter a future ISO execution time and valid principal');
     const record={card_id:cardId,card_last4:card.card_last4,type:'payment_plan',amount_cents:cents,reported_balance_cents:null,
       occurred_at:new Date(Math.floor(Date.now()/1000)*1000).toISOString(),timestamp_precision:'second',posted:false,evidence_status:'user',

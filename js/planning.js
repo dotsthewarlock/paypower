@@ -27,6 +27,8 @@ export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=
   if(!cents(physical,0,BALANCE_CAP))physical=null;
   const capacity=(key)=>physical===null?null:Math.max(0,Math.floor(Math.min(BALANCE_CAP-physical,DAILY_CAP-usedOnDay(key))/LOAD_UNIT));
   const immediate=capacity(dayKey(now));
+  const room=physical===null?null:Math.max(0,Math.min(BALANCE_CAP-physical,DAILY_CAP-usedOnDay(dayKey(now))));
+  const immediateAmount=room===null?null:room<2000?0:room;
   const warnings=[...p.warnings];
   if(loads.some(r=>!isPosted(r)))warnings.push('Uncertain reload evidence included in daily estimate');
   if(balanceOverride!==null)warnings.push('Illustrative balance override; reported balance unchanged');
@@ -60,7 +62,7 @@ export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=
       loadAmount:quantity===null?null:quantity*LOAD_UNIT,capacity:maxLoads,funded,projectedBalance:funded?physical:null};
   });
   if(blocked)warnings.push('Funding exceeds modeled capacity or a commitment requires review; subsequent funding not projected');
-  return {...p,dates:rows.filter(r=>r.kind==='projection'),timeline:rows,limits,immediateLoads:immediate,warnings:[...new Set(warnings)],
+  return {...p,dates:rows.filter(r=>r.kind==='projection'),timeline:rows,limits,immediateLoads:immediate,immediateAmount,warnings:[...new Set(warnings)],
     confidence:warnings.length?'Review required':'Modeled only',method,balanceOverride,
     unknownExposure:p.unknown_exposure??0,knownReserve:p.known_reserve??0};
 }

@@ -4,6 +4,7 @@ on:
     branches:
       - 'candidate/json-first'
       - 'candidate/mvp'
+      - 'candidate/v030'
 permissions:
   contents: read
 jobs:
@@ -14,6 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -26,6 +28,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --check js/app.js
           node --check js/views.js
+          node --check js/workspace.js
+          node --check js/planning.js
+          node --check js/engine.js
           npm test
       - name: Install test-only dependencies
         run: |
@@ -111,10 +116,10 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
           test -x "$CHROMIUM"
-          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-mvp-visual"
+          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v030-visual"
           python tests/browser_smoke.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: paypower-mvp-visual
+          name: paypower-v030-visual
           path: ${{ runner.temp }}/paypower-mvp-visual
           if-no-files-found: error

@@ -256,6 +256,7 @@ export function renderSchedule(root,view,scenario,handlers,now=Date.now()){
       balanceOverride:scenario.overrideCard===c.card_id?scenario.balanceOverride:null});
     const item=card(profile.label+' · •'+c.card_last4);
     item.append(node('p',projection.confidence,projection.warnings.length?'warn':'muted'),
+      row('Maximum additional load amount (modeled)',money(projection.immediateAmount)),
       row('Maximum immediate $500 loads (modeled)',projection.immediateLoads===null?'Unknown':String(projection.immediateLoads)),
       row('Known reserve',money(projection.knownReserve)),row('Unresolved exposure',money(projection.unknownExposure)),
       row('Modeled payment opportunities',String(projection.dates.length)),
@@ -270,14 +271,14 @@ export function renderSchedule(root,view,scenario,handlers,now=Date.now()){
   for(const r of timeline){
     const item=node('div',undefined,'timeline-item');
     item.append(node('p',date(r.at)+' · '+r.profile+' •'+r.card,'muted'),
-      node('strong',(r.kind==='commitment'?'Known scheduled commitment':'Hypothetical payment')+' · '+money(r.amount)),
+      node('strong',(r.kind==='commitment'?'Scheduled reservation (unconfirmed)':'Hypothetical payment')+' · '+money(r.amount)),
       row('Payment fee',money(r.fee)),row('Additional funds',money(r.minimum_additional_funds)),
       row('Load quantity',r.standard_reload_count===null?'Unknown':r.standard_reload_count+' × $500'),
       row('Estimated load fees',money(r.loadFee)),row('Modeled balance after',money(r.projectedBalance)));
     if(!r.funded)item.append(node('p','Funding blocked or unknown; no subsequent funding asserted.','warn'));
     schedule.append(item);
   }
-  schedule.append(node('p','Known commitments and hypothetical payments are distinct. Cross-profile ordering is chronological, not an automatic allocation strategy.','muted'));
+  schedule.append(node('p','Scheduled reservations and hypothetical payments are distinct. Cross-profile ordering is chronological, not an automatic allocation strategy.','muted'));
   root.append(schedule,renderPlanForm(cards,handlers.onPlan,scenario.amount));
 }
 function correctionLabel(x){
@@ -303,6 +304,13 @@ export function renderActivity(root,view,bundle,selected,handlers){
   transfer.append(row('Matched pairs',String(tr.pairs.length)),row('Unpaired events',String(tr.unpaired.length)));
   for(const pair of tr.pairs)transfer.append(row('•'+pair.from.card_last4+' → •'+pair.to.card_last4+(pair.linked?'':' · lineage requires review'),money(pair.amount)));
   root.append(transfer);
+  const historical=card('All card balances and lifecycle');
+  for(const b of balances(view.data)){
+    const details=node('details',undefined,'notice-item');details.append(node('summary',cardName(b.card)+' · '+money(b.balance)+' · '+b.card.status),row('Issuer report',date(b.as_of)),row('Reloadable',b.card.reloadable===null?'Unknown':String(b.card.reloadable)));
+    for(const g of b.discrepancies)details.append(node('p',g.type.replaceAll('_',' ')+' · '+date(g.at)+(g.delta===undefined?'':' · difference '+money(g.delta)),'muted'));
+    historical.append(details);
+  }
+  root.append(historical);
   const history=card('Correction history'),active=new Set(activeChanges(bundle.changes).map(x=>x.id));
   if(!bundle.changes.length)history.append(node('p','No local corrections.','muted'));
   for(const x of bundle.changes.slice().reverse()){
