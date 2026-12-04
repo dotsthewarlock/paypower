@@ -1,6 +1,6 @@
 """Local Chromium acceptance checks. Synthetic fixture only; no external network."""
 import contextlib, json, os, pathlib, subprocess, tempfile, time
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 fixture=ROOT/'docs/examples/synthetic-records.json'
 with tempfile.TemporaryDirectory() as temp:
@@ -14,33 +14,40 @@ with tempfile.TemporaryDirectory() as temp:
             page=ctx.new_page();errors=[];external=[]
             page.on('pageerror',lambda err:errors.append(str(err)))
             page.on('request',lambda req:external.append(req.url) if not req.url.startswith('http://127.0.0.1:8765/') and not req.url.startswith('blob:') else None)
+            nav=page.get_by_role('navigation',name='Workspace sections')
+            overview=page.locator('#overview');planner=page.locator('#planner');records=page.locator('#records');workspace=page.locator('#workspace')
+            notice=page.locator('#notice');preview=workspace.locator('#preview')
+            replacement=overview.locator('.card').filter(has=page.get_by_role('heading',name='Demo-A / •5678',exact=True))
+            transfer=overview.locator('.card').filter(has=page.get_by_role('heading',name='Transfer evidence',exact=True))
+            pending=planner.locator('.card').filter(has=page.get_by_role('heading',name='Unresolved payment notices / plans',exact=True))
+            planned=planner.locator('.card').filter(has=page.get_by_role('heading',name='Add planned payment',exact=True))
             page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
-            page.get_by_text('No records yet.',exact=False).wait_for()
-            page.get_by_role('button',name='Workspace').click();page.locator('#file').set_input_files(fixture)
-            page.get_by_text('9 new records',exact=False).wait_for();page.get_by_role('button',name='Merge import').click();page.get_by_text('Imported 9 new records',exact=False).wait_for()
-            page.get_by_role('button',name='Overview').click();page.get_by_text('$998.05',exact=False).wait_for();page.get_by_text('Matched pairs',exact=True).wait_for();page.get_by_text('1 reconciliation warning(s)',exact=False).wait_for()
+            overview.get_by_text('No records yet. Open Workspace to import canonical JSON.',exact=True).wait_for()
+            nav.get_by_role('button',name='Workspace',exact=True).click();workspace.locator('#file').set_input_files(fixture)
+            expect(preview.locator('p:not(.warn)')).to_have_text('9 new records · 0 duplicates · 0 conflicts · 3 cards');workspace.get_by_role('button',name='Merge import',exact=True).click();expect(notice).to_have_text('Imported 9 new records; 0 duplicates skipped.')
+            nav.get_by_role('button',name='Overview',exact=True).click();expect(replacement.locator('.amount')).to_be_visible();expect(replacement.locator('.amount')).to_have_text('$998.05');expect(transfer.get_by_text('Matched pairs',exact=True)).to_be_visible();expect(transfer.locator('.row').filter(has=page.get_by_text('Matched pairs',exact=True)).locator('strong')).to_have_text('1');expect(replacement.locator('summary')).to_be_visible();expect(replacement.locator('summary')).to_have_text('1 reconciliation warning(s)')
             assert page.locator('#overview .amount').count()==3
-            page.get_by_role('button',name='Workspace').click();page.locator('#file').set_input_files(fixture);page.get_by_text('0 new records · 9 duplicates',exact=False).wait_for();page.get_by_role('button',name='Merge import').click();page.get_by_text('Imported 0 new records',exact=False).wait_for()
-            page.locator('#file').set_input_files(bad);page.get_by_text('Import rejected',exact=False).wait_for();assert page.locator('#commit').is_disabled()
-            page.get_by_role('button',name='Export JSON').click()
-            # Check browser download and actual exported payload on a second click.
-            with page.expect_download() as d:page.get_by_role('button',name='Export JSON').click()
+            nav.get_by_role('button',name='Workspace',exact=True).click();workspace.locator('#file').set_input_files(fixture);expect(preview.locator('p:not(.warn)')).to_have_text('0 new records · 9 duplicates · 0 conflicts · 3 cards');workspace.get_by_role('button',name='Merge import',exact=True).click();expect(notice).to_have_text('Imported 0 new records; 9 duplicates skipped.')
+            workspace.locator('#file').set_input_files(bad);preview.get_by_text('Import rejected:',exact=False).wait_for();assert workspace.locator('#commit').is_disabled()
+            # Check browser download and actual exported payload on a single click.
+            with page.expect_download() as d:workspace.get_by_role('button',name='Export JSON',exact=True).click()
             exported=json.loads(pathlib.Path(d.value.path()).read_text());assert len(exported['records'])==9
-            page.get_by_role('button',name='Planner').click();page.get_by_role('button',name='Confirm match').click();page.get_by_text('Resolution saved.',exact=True).wait_for()
-            page.get_by_role('button',name='Records').click();assert page.locator('#records tbody tr').count()==9
-            page.get_by_label('Filter card').select_option('new-A');assert page.locator('#records tbody tr').count()==6
-            page.get_by_role('button',name='Planner').click();page.get_by_label('Scheduled execution ISO timestamp with offset').fill('2027-06-01T15:00:00-04:00');page.get_by_role('button',name='Save plan').click();page.get_by_text('Plan stored locally',exact=False).wait_for()
-            page.reload(wait_until='networkidle');page.get_by_text('$998.05',exact=False).wait_for();page.get_by_role('button',name='Records').click();assert page.locator('#records tbody tr').count()==10
-            page.get_by_role('button',name='Overview').click();page.screenshot(path=str(tmp/'desktop.png'),full_page=True)
-            page.set_viewport_size({'width':390,'height':844});page.get_by_role('button',name='Overview').click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.get_by_role('button',name='Records').click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.get_by_role('button',name='Planner').click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            nav.get_by_role('button',name='Planner',exact=True).click();pending.get_by_role('button',name='Confirm match',exact=True).click();expect(notice).to_have_text('Resolution saved.')
+            nav.get_by_role('button',name='Records',exact=True).click();assert page.locator('#records tbody tr').count()==9
+            records.get_by_label('Filter card',exact=True).select_option('new-A');assert page.locator('#records tbody tr').count()==6
+            nav.get_by_role('button',name='Planner',exact=True).click();planned.get_by_label('Scheduled execution ISO timestamp with offset',exact=True).fill('2027-06-01T15:00:00-04:00');planned.get_by_role('button',name='Save plan',exact=True).click();expect(notice).to_have_text('Plan stored locally; no payment sent.')
+            page.reload(wait_until='networkidle');expect(replacement.locator('.amount')).to_be_visible();expect(replacement.locator('.amount')).to_have_text('$998.05');nav.get_by_role('button',name='Records',exact=True).click();assert page.locator('#records tbody tr').count()==10
+            nav.get_by_role('button',name='Overview',exact=True).click();page.screenshot(path=str(tmp/'desktop.png'),full_page=True)
+            page.set_viewport_size({'width':390,'height':844});nav.get_by_role('button',name='Overview',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            nav.get_by_role('button',name='Records',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            nav.get_by_role('button',name='Planner',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.screenshot(path=str(tmp/'mobile.png'),full_page=True)
             assert not errors,errors;assert not external,external
             # Explicit storage quota failure simulation: unchanged persistent state.
-            page.get_by_role('button',name='Workspace').click();page.locator('#file').set_input_files(fixture);page.get_by_text('0 new records · 9 duplicates',exact=False).wait_for();before=page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")
+            nav.get_by_role('button',name='Workspace',exact=True).click();workspace.locator('#file').set_input_files(fixture);expect(preview.locator('p:not(.warn)')).to_have_text('0 new records · 9 duplicates · 0 conflicts · 3 cards');before=page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")
             page.evaluate("Storage.prototype.setItem = function(){throw new DOMException('Quota','QuotaExceededError')}")
-            page.get_by_role('button',name='Merge import').click();page.get_by_text('Import not saved:',exact=False).wait_for();assert page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")==before
+            workspace.get_by_role('button',name='Merge import',exact=True).click();expect(notice).to_contain_text('Import not saved:');assert page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")==before
+            assert not errors,errors;assert not external,external
             print('PASS: Chromium desktop/mobile, preview/merge, idempotence, malformed rejection, export bytes, manual reconciliation, plan persistence, card filter, responsive overflow, quota rollback, zero external requests/page errors')
             browser.close()
     finally:server.terminate();server.wait(timeout=5)
