@@ -5,7 +5,7 @@
   "stages": {
     "R0": {
       "scope": "legacy preservation",
-      "status": "references_retained_raw_backup_blocked"
+      "status": "legacy_references_retained_independent_backup_deferred_by_owner"
     },
     "R1": {
       "scope": "canonical schema and verified policy",
@@ -13,7 +13,7 @@
     },
     "R2": {
       "scope": "isolated atomic rewrite",
-      "status": "local_candidate"
+      "status": "isolated_remote_candidate"
     },
     "R3": {
       "scope": "dashboard and selective library reuse",
@@ -21,7 +21,7 @@
     },
     "R4": {
       "scope": "synthetic and Chromium validation",
-      "status": "synthetic_pass_chromium_blocked"
+      "status": "synthetic_and_chromium_functional_pass"
     },
     "R5": {
       "scope": "private historical validation",
@@ -29,7 +29,13 @@
     },
     "R6": {
       "scope": "publication",
-      "authorized": false
+      "authorized": true,
+      "conditional": true,
+      "status": "release_preparation_visual_security_hosting_gates_pending",
+      "validated_candidate": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
+      "acceptance_run": 47250486594,
+      "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
+      "procedural_enforcement": "owner_approved_paypower_specific"
     },
     "R7": {
       "scope": "companion email exporter",

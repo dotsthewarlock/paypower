@@ -1,15 +1,17 @@
-# Candidate validation (2026-12-03)
+# PayPower RC1 validation and release checkpoint
 
-## Results
-- Node.js 22: 24/24 synthetic tests passed; six independent velocity limit boundaries covered.
-- Draft 2020-12 JSON Schema: schema, synthetic fixture and private historical export validated using jsonschema.
-- Private historical validation: performed separately; record-level data and private validation statistics are excluded from this repository.
-- Chromium UI acceptance: attempted using tests/browser_smoke.py. Navigation blocked by execution environment (`net::ERR_BLOCKED_BY_ADMINISTRATOR` at http://127.0.0.1:8765/). Browser assertions did not run. This is not an application test failure, but browser acceptance is outstanding. Run the supplied script in an authorized local environment; do not bypass administrator policy.
-- Legacy source preservation: three original archive references identified in the user's Library; raw-byte materialization refused. No independently verified backup or live-source parity claim. Existing deployment untouched.
-- Candidate branch staging authorized for source-only CI. No production deployment, companion, Gmail authorization or automation.
+## Accepted functional evidence
+- Exact functional candidate: ce502128c630752c578d9ad178d3a1f9a1a4c9c8; isolated candidate/json-first branch.
+- [Successful GitHub Actions run 47250486594](https://github.com/dotsthewarlock/paypower/actions/runs/47250486594): Node 22 synthetic regression 24/24; Draft 2020-12 schema and synthetic fixture pass; Ubuntu 24.04, Playwright 1.51.0 headless Chromium 134.0.6998.35 verified; desktop/mobile import preview/merge, idempotence, malformed rejection, export, manual reconciliation, saved plans, filter, overflow, actual additive quota-write failure and rollback, zero external requests/page errors. Private historical validation performed separately; no private statistics or records in this repository.
+- Functional runtime unchanged across the three CI recovery commits and release preparation. Reuse run 47250486594 for that exact runtime, not as evidence of a later workflow or actual deployed origin.
+- The earlier local browser administrator restriction remains in force. No bypass. Prior CI screenshots were temporary and were not retained as artifacts; independent visual acceptance remains pending.
+- Historical CI used mutable action tags and an older test-only Chromium/Playwright. Its trusted synthetic fixture, disposable hosted runner, read-only token, no secrets and no production data bound exposure; this is not vulnerability clearance. Release preparation pins reviewed current action SHAs, uses the maintained Labs Playwright/greenlet pins (Library tools/CI-EXAMPLE.yml blob 4967d91f13598f3fa04d8f413e0ea466f371d653; requirements blob b6b1375b1c21c3b4063e92006646f5791057fafd), retains jsonschema 4.23.0 for synthetic schema checks, and adds targeted visual/security evidence without repeating the accepted full regression. A changed future full workflow is not itself claimed validated by the prior run. Review advisory results and residual risks before release.
 
-## Remaining gates
-1. Obtain the actual legacy source archive and verify the private backup if available; confirm whether any legacy-specific behavior must be migrated.
-2. Run real Chromium desktop/mobile smoke (including import, persistence, export, manual resolution, plan save, overflow, failure rollback). Check actual private-host/Chromebook behavior separately if required.
-3. Review unresolved creation notices, historical balance gaps, lifecycle annotations, and working assumptions (processing time, fee scope, account-level velocity) before relying on the planner. Historical notifications cannot certify coverage. No recommended payment is guaranteed accepted by issuer.
-4. Require explicit release authorization; no deployment implied by candidate delivery.
+## R6 release authorization and remaining gates
+- Owner approved PayPower-specific procedural enforcement and conditional publication on all mandatory gates; no claim of server-enforced branch protection. No automatic promotion or deployment. Preserve actual rules, expected main head 094fcf55035167c3a27077c36cceacf0709728fa, exact candidate and asset identity, scope verification, explicit authorization and rollback.
+- Independent legacy archive verification explicitly deferred; original private references and legacy deployment preserved, live source parity unverified.
+- Intended host: dedicated PayPower HTTPS static-assets origin, no backend, telemetry, financial data, provider interaction or shared-origin hosting. Confirm ownership and permissions, deploy only the seven allowlisted runtime assets plus deployment-only response headers; compare served SHA-256 against accepted runtime. Verify isolation, response security headers and synthetic runtime before private import.
+- Cloudflare account and workers.dev namespace accessible for read; a dedicated PayPower Worker name was not listed. Asset-upload authorization and executable deployment path not yet established. Do not create a partial deployment.
+- Release preparation branch produces an allowlisted archive and targeted synthetic visual artifacts only. Independent visual inspection, security disposition, guarded rollback readiness, actual publication and served identity remain pending.
+- First release rollback: withdraw only the new hostname/deployment; restore the prior main tree with a guarded rollback commit if promoted; preserve private exports and local data; legacy remains usable. Do not clear user storage or touch legacy.
+- After verified publication, restore HOLD pending ordinary operational acceptance in a trusted browser, private export backup and review of uncertain notices, balance gaps, lifecycle and conservative planner assumptions. No companion, Gmail integration or automation.

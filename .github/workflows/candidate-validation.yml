@@ -10,13 +10,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Offline regression tests
@@ -25,7 +26,11 @@ jobs:
           npm test
       - name: Install test-only dependencies
         run: |
-          python -m pip install playwright==1.51.0 jsonschema==4.23.0
+          python -m venv "$RUNNER_TEMP/paypower-validate"
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: pip==26.3
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: playwright==1.65.3 greenlet==3.5.6 jsonschema==4.23.0
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip check
+          echo "$RUNNER_TEMP/paypower-validate/bin" >> "$GITHUB_PATH"
       - name: Schema and synthetic fixture validation
         run: |
           python - <<'PY'
@@ -35,7 +40,7 @@ jobs:
           jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
           print('PASS: schema and synthetic fixture')
           PY
-      # Adapted from Labs Library tools/CI-EXAMPLE.yml, retaining PayPower's test dependency pins.
+      # Adapted from Labs Library tools/CI-EXAMPLE.yml, using maintained browser pins; jsonschema remains a test-only dependency.
       - name: Bounded headless-only Chromium compatibility
         shell: bash
         env:
