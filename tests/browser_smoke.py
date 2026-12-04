@@ -43,10 +43,53 @@ with tempfile.TemporaryDirectory() as temp:
             nav.get_by_role('button',name='Planner',exact=True).click();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.screenshot(path=str(tmp/'mobile.png'),full_page=True)
             assert not errors,errors;assert not external,external
-            # Explicit storage quota failure simulation: unchanged persistent state.
-            nav.get_by_role('button',name='Workspace',exact=True).click();workspace.locator('#file').set_input_files(fixture);expect(preview.locator('p:not(.warn)')).to_have_text('0 new records · 9 duplicates · 0 conflicts · 3 cards');before=page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")
-            page.evaluate("Storage.prototype.setItem = function(){throw new DOMException('Quota','QuotaExceededError')}")
-            workspace.get_by_role('button',name='Merge import',exact=True).click();expect(notice).to_contain_text('Import not saved:');assert page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")==before
+            # Fail a genuine additive write, not an already-idempotent merge.
+            quota_fixture=json.loads(fixture.read_text())
+            extra=dict(quota_fixture['records'][-1])
+            assert extra['card_id']=='card-B' and extra['type']=='reload'
+            extra.update(occurred_at='2026-05-03T19:00:00.000Z',reported_balance_cents=100000)
+            extra.pop('fingerprint')
+            quota_fixture['records'].append(extra)
+            quota_path=tmp/'quota.json';quota_path.write_text(json.dumps(quota_fixture))
+            nav.get_by_role('button',name='Workspace',exact=True).click()
+            workspace.locator('#file').set_input_files(quota_path)
+            expect(preview.locator('p:not(.warn)')).to_have_text('1 new records · 9 duplicates · 0 conflicts · 3 cards')
+            before=page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")
+            assert len(json.loads(before)['records'])==10
+            # Evaluate a wrapper returning a primitive; do not return the throwing function.
+            assert page.evaluate("""() => {
+                const original = Storage.prototype.setItem;
+                window.__ppQuotaProbe = {original, attempts: 0, recordCount: null};
+                Storage.prototype.setItem = function(key, value) {
+                    if (this === localStorage && key === 'paypower.jsonfirst.v1') {
+                        window.__ppQuotaProbe.attempts++;
+                        window.__ppQuotaProbe.recordCount = JSON.parse(value).records.length;
+                        throw new DOMException('Quota','QuotaExceededError');
+                    }
+                    return original.call(this, key, value);
+                };
+                return true;
+            }""")
+            try:
+                workspace.get_by_role('button',name='Merge import',exact=True).click()
+                expect(notice).to_have_text('Import not saved: Quota')
+                assert page.evaluate("() => window.__ppQuotaProbe.attempts")==1
+                assert page.evaluate("() => window.__ppQuotaProbe.recordCount")==11
+                assert page.evaluate("localStorage.getItem('paypower.jsonfirst.v1')")==before
+            finally:
+                page.evaluate("""() => {
+                    Storage.prototype.setItem = window.__ppQuotaProbe.original;
+                    delete window.__ppQuotaProbe;
+                }""")
+            # Confirm the in-memory export also retains the pre-failure state.
+            with page.expect_download() as d:workspace.get_by_role('button',name='Export JSON',exact=True).click()
+            after=json.loads(pathlib.Path(d.value.path()).read_text())
+            after.pop('exported_at',None)
+            assert after==json.loads(before)
+            page.reload(wait_until='networkidle')
+            expect(replacement.locator('.amount')).to_have_text('$998.05')
+            nav.get_by_role('button',name='Records',exact=True).click()
+            expect(records.locator('tbody tr')).to_have_count(10)
             assert not errors,errors;assert not external,external
             print('PASS: Chromium desktop/mobile, preview/merge, idempotence, malformed rejection, export bytes, manual reconciliation, plan persistence, card filter, responsive overflow, quota rollback, zero external requests/page errors')
             browser.close()
