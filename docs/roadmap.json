@@ -55,21 +55,28 @@
   "financial_data_publication": false,
   "product_recovery": {
     "version": "0.3.0",
-    "status": "candidate_accepted_hold_no_publication",
+    "status": "pages_deployment_success_hold_live_asset_and_operational_verification_pending",
     "baseline": "15459e8dabfe28fc936e21bcea933a1e1f8a6052",
     "interrupted_checkpoint": "5c3768d46fc39319c57a047fbc9d6f42e75d6a03",
     "scope": "L1-L6 F1-F8 G1-G10",
-    "publication_authorized": false,
+    "publication_authorized": true,
     "source_format": "1.0.0",
     "workspace_format": "paypower.workspace.v2",
     "holds": [
-      "RC2 production and operational acceptance",
+      "live asset verification and operational acceptance",
       "no Gmail/automation/backend",
       "container security hold"
     ],
     "validated_candidate": "50cabf097191df24a08fbad31db4caba4797d936",
     "acceptance_run": 47277429413,
     "rollback": "71f071639fa2347a3ae64af24dde7575248ca824",
-    "checkpoint": "docs/validation.md"
+    "checkpoint": "docs/validation.md",
+    "published_source": "51240513d0db93e0976becb44311e23dbf2e084a",
+    "static_release": "3500e672c5ad5487d99c4606ee94b352d645c843",
+    "pages_run": 47361478819,
+    "direct_url": "https://dotsthewarlock.github.io/paypower/",
+    "source_rollback": "c4d108b0361f17c5fb0203350cac9f840eb7c4b3",
+    "pages_rollback": "4a1758dd2e3cd2c1150bbbf8bb5e760137113e81",
+    "live_verification": "not verified: web access unavailable, HTTP request DNS failure in execution environment"
   }
 }
