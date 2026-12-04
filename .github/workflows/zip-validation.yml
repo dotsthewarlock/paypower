@@ -1,0 +1,24 @@
+name: ZIP import patch validation (Node only)
+on:
+  push:
+    branches:
+      - 'candidate/zip-import'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Exact candidate and offline tests
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for f in js/*.js lib/*.js; do node --check "$f"; done
+          npm test
