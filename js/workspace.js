@@ -1,4 +1,4 @@
-import {normalize,empty,merge,MAX_BYTES,MAX_RECORDS} from './model.js';
+import {normalize,normalizeCard,normalizeRecord,normalizeResolution,empty,merge,MAX_BYTES} from './model.js';
 export const FORMAT='paypower.workspace.v2', KEY='paypower.workspace.v2', LEGACY_KEY='paypower.jsonfirst.v1';
 const fail=m=>{throw Error(m)};
 const plain=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
@@ -15,18 +15,17 @@ const profileDefault=id=>({id,label:id,archived:false,current:null});
 const historyLimit=2000;
 export function activeChanges(changes) {
   if(!Array.isArray(changes)||changes.length>historyLimit)fail('Correction history limit');
-  const seen=new Set(),active=[],all=[];
+  const seen=new Set(),active=[];
   for(const x of changes){
     fields(x,['id','at','kind','data']);id(x.id);iso(x.at);
     if(seen.has(x.id))fail('Duplicate correction ID');seen.add(x.id);
     if(x.kind==='undo'){
       fields(x.data,['target']);id(x.data.target);
-      if(active.at(-1)?.id!==x.data.target)fail('Undo must target latest active correction');
-      active.pop();
-    }else if(['profile','register','card','resolution'].includes(x.kind)){
+      const index=active.findIndex(a=>a.id===x.data.target);if(index<0)fail('Correction is not active');
+      active.splice(index,1);
+    }else if(['profile','register','card','resolution','plan'].includes(x.kind)){
       active.push(x);
     }else fail('Unknown correction');
-    all.push(x);
   }
   return active;
 }
@@ -38,13 +37,19 @@ function apply(state,profiles,x){
     profiles.set(account,p);
   }else if(x.kind==='register'){
     fields(d,['card']);const c=copy(d.card);
-    if(!plain(c)||c.evidence_status!=='user'||state.cards.some(v=>v.card_id===c.card_id))fail('Conflicting registration; undo or import first');
-    state.cards.push(c);
+    if(!plain(c)||c.evidence_status!=='user')fail('Invalid registration');
+    const old=state.cards.find(v=>v.card_id===c.card_id);
+    if(old){if(old.account_id!==c.account_id||old.card_last4!==c.card_last4)fail('Conflicting registration; review before import')}
+    else state.cards.push(c);
   }else if(x.kind==='card'){
     fields(d,['before','after']);const index=state.cards.findIndex(c=>c.card_id===d.before?.card_id);
     if(index<0||!eq(state.cards[index],d.before))fail('Card evidence changed; review correction before importing');
     if(d.after?.card_id!==d.before.card_id||d.after?.card_last4!==d.before.card_last4||d.after?.evidence_status!=='user')fail('Card identity cannot be overwritten');
     state.cards[index]=copy(d.after);
+  }else if(x.kind==='plan'){
+    fields(d,['record']);if(d.record.type!=='payment_plan'||d.record.evidence_status!=='user')fail('Invalid local plan');
+    const old=state.records.find(r=>r.fingerprint===d.record.fingerprint);
+    if(old&&!eq(old,d.record))fail('Plan evidence conflict');if(!old)state.records.push(copy(d.record));
   }else if(x.kind==='resolution'){
     fields(d,['before','after']);const r=d.after;
     if(!plain(r)||r.evidence_status!=='user')fail('Invalid user resolution');
@@ -69,17 +74,31 @@ export async function effective(w){
 export async function validate(w){
   fields(w,['format','source','changes']);if(w.format!==FORMAT)fail('Unknown workspace format');
   const source=await normalize(w.source);
-  const changes=copy(w.changes);
-  // Validate every historical operation, including subsequently undone operations.
-  const prefix=[];
-  for(const x of changes??[]){
-    prefix.push(x);
-    const act=activeChanges(prefix);
-    // Strict shape checks even for undone corrections; effective replay below checks live relations.
-    if(x.kind==='profile'){fields(x.data,['account','label','archived','current']);id(x.data.account);label(x.data.label);boolean(x.data.archived);if(x.data.current!==null)id(x.data.current)}
-    else if(x.kind==='register'){fields(x.data,['card']);await normalize({...empty(),cards:[x.data.card]})}
-    else if(x.kind==='card'){fields(x.data,['before','after']);if(!plain(x.data.before)||!plain(x.data.after)||x.data.before.card_id!==x.data.after.card_id||x.data.before.card_last4!==x.data.after.card_last4)fail('Invalid card correction');}
-    else if(x.kind==='resolution'){fields(x.data,['before','after']);if(!plain(x.data.after))fail('Invalid resolution correction')}
+  activeChanges(w.changes);
+  const changes=[];
+  for(const x of w.changes){
+    const d=x.data;let data;
+    if(x.kind==='profile'){
+      fields(d,['account','label','archived','current']);
+      data={account:id(d.account),label:label(d.label),archived:boolean(d.archived),current:d.current===null?null:id(d.current)};
+    }else if(x.kind==='register'){
+      fields(d,['card']);const c=normalizeCard(d.card);
+      if(c.evidence_status!=='user'||c.replacement_card_id!==null)fail('Invalid registration');
+      data={card:c};
+    }else if(x.kind==='card'){
+      fields(d,['before','after']);const before=normalizeCard(d.before),after=normalizeCard(d.after);
+      if(before.card_id!==after.card_id||before.card_last4!==after.card_last4||after.evidence_status!=='user')fail('Invalid card correction');
+      data={before,after};
+    }else if(x.kind==='resolution'){
+      fields(d,['before','after']);const before=d.before===null?null:normalizeResolution(d.before),after=normalizeResolution(d.after);
+      if(after.evidence_status!=='user'||(before&&(before.pending_fingerprint!==after.pending_fingerprint||before.evidence_status==='confirmed')))fail('Invalid user resolution');
+      data={before,after};
+    }else if(x.kind==='plan'){
+      fields(d,['record']);const record=await normalizeRecord(d.record);
+      if(record.type!=='payment_plan'||record.evidence_status!=='user'||record.amount_cents>100000||!record.scheduled_at)fail('Invalid plan');
+      data={record};
+    }else data={target:id(d.target)};
+    changes.push({id:x.id,at:x.at,kind:x.kind,data});
   }
   const next={format:FORMAT,source,changes};
   activeChanges(changes);
@@ -105,7 +124,7 @@ export async function change(w,kind,data){
   const x={id:'chg-'+crypto.randomUUID(),at:new Date().toISOString(),kind,data:copy(data)};
   return validate({...w,changes:[...w.changes,x]});
 }
-export async function undo(w){
-  const target=activeChanges(w.changes).at(-1);if(!target)fail('No correction to reverse');
+export async function undo(w,targetId){
+  const active=activeChanges(w.changes);const target=targetId?active.find(x=>x.id===targetId):active.at(-1);if(!target)fail('No active correction to reverse');
   return change(w,'undo',{target:target.id});
 }

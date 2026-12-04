@@ -8,6 +8,8 @@ const cents=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null}={}) {
   if(!cents(amount,1,100000)||!cents(horizonDays,1,30)||!Object.hasOwn(LOAD_FEES,method)||
     (balanceOverride!==null&&!cents(balanceOverride,0,BALANCE_CAP)))throw Error('Invalid scenario');
+  const chosen=state.cards.find(c=>c.card_id===cardId);
+  if(!chosen||chosen.status!=='active'||chosen.reloadable!==true||chosen.replacement_card_id)throw Error('Select an active reloadable current card');
   const p=plan(state,cardId,{now,amount,count:30,horizonDays});
   const limits=velocity(state,cardId,now,amount);
   const card=state.cards.find(c=>c.card_id===cardId);
@@ -32,6 +34,8 @@ export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=
   if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=localMidnight(dayKey(now))&&Date.parse(c.through)>=now))warnings.push('Today’s load coverage not certified complete');
   if(method==='interac'||method==='direct_deposit')warnings.push('Load availability and method timing require confirmation');
   const commitments=unresolved(state,card.account_id).filter(r=>r.scheduled_at&&interval(r.scheduled_at,r.scheduled_precision).hi>=now);
+  if(commitments.some(r=>r.card_id!==cardId))warnings.push('Commitment on another card in this lineage; verify funding ownership');
+  if(state.cards.filter(c=>c.account_id===card.account_id&&c.status==='active'&&c.reloadable===true&&!c.replacement_card_id).length>1)warnings.push('Multiple active cards; verify primary load card and shared balance');
   let reserve=commitments.reduce((n,r)=>n+r.amount_cents+FEE,0);
   const timeline=[...p.dates.map(item=>({...item,kind:'projection'})),
     ...commitments.map(r=>({at:new Date(Math.max(now,interval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint}))]
