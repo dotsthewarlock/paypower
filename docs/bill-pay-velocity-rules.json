@@ -1,66 +1,9 @@
 {
-  "schema_version": "1.0.0",
-  "policy_id": "paypower.bill_pay.velocity",
-  "effective_date": "2026-12-03",
-  "currency": "CAD",
-  "amount_unit": "cents",
-  "timezone": "America/Toronto",
-  "scope": "per_card",
-  "enforcement_basis": {
-    "timestamp": "actual_processing_at",
-    "status": "working_hypothesis_not_issuer_verified",
-    "creation_timestamp_counts": false
-  },
-  "windows": [
-    {
-      "duration_hours": 24,
-      "principal_limit": 100000,
-      "date_only_offset_days": 2
-    },
-    {
-      "duration_hours": 168,
-      "principal_limit": 250000,
-      "date_only_offset_days": 8
-    },
-    {
-      "duration_hours": 720,
-      "principal_limit": 500000,
-      "date_only_offset_days": 31
-    }
-  ],
-  "limits_status": "conversation_working_limits_not_issuer_verified",
-  "planning": {
-    "preferred_payment_principal": 100000,
-    "operational_weekly_principal_target": 200000,
-    "operational_weekly_target_is_hard_limit": false,
-    "known_timestamp_buffer_seconds": 60,
-    "unknown_timestamp_policy": "use_date_only_offset_days_at_local_midnight_then_verify_rolling_window_if_possible",
-    "projected_processing_policy": "use_earliest_plausible_execution_for_new_payment_and_latest_plausible_execution_for_prior_pending_payment",
-    "unknown_processing_range_policy": "flag_for_review_do_not_claim_safe_eligibility",
-    "double_buffer": false,
-    "processing_delay_credit": "only_when_execution_timing_is_reliably_constrained"
-  },
-  "ledger": {
-    "past": "posted_transactions_only",
-    "future": "outstanding_scheduled_commitments",
-    "reserve_pending_principal": true,
-    "reserve_pending_count": "track_for_future_verified_count_limits",
-    "reserve_pending_funds_and_fees": true,
-    "reconcile_transition": "replace_matching_pending_record_with_posted_record_without_double_counting",
-    "recalculate_on_processing_delay_or_cancellation": true,
-    "fee_in_velocity_principal": false,
-    "fee_in_velocity_count": false,
-    "fee_in_funding_requirement": true,
-    "inferred_posting_timestamp": "uncertain_use_conservative_range",
-    "payee_receipt_is_separate_from_debit": true
-  },
-  "eligibility": {
-    "method": "earliest_candidate_satisfying_all_rolling_principal_windows_including_reserved_commitments",
-    "expiration": "prior_processing_at_plus_window_duration_plus_60_seconds",
-    "boundary": "strictly_after_window_end",
-    "evaluate_all_affected_future_commitments": true,
-    "use_elapsed_utc_time_for_rolling_windows": true,
-    "issuer_validation_required": true,
-    "transaction_count_limits": "not_established_in_this_policy"
-  }
+  "schema_version":"1.1.0", "policy_id":"paypower.bill_pay.velocity", "verified_on":"2026-12-03", "currency":"CAD", "amount_unit":"cents", "timezone":"America/Toronto",
+  "sources":["https://paypower.ca/terms/reloaddigital","https://paypower.ca/fees","https://paypower.ca/faq/reloaddigital"],
+  "scope":"logical_account_conservative_across_reissues", "scope_status":"conservative_not_issuer_verified",
+  "enforcement_basis":"actual_processing_at", "enforcement_status":"working_hypothesis_not_issuer_verified",
+  "windows":[{"duration_hours":24,"principal_limit":100000,"count_limit":5,"date_only_offset_days":2},{"duration_hours":168,"principal_limit":250000,"count_limit":10,"date_only_offset_days":8},{"duration_hours":720,"principal_limit":500000,"count_limit":15,"date_only_offset_days":31}],
+  "bill_payment_fee_cents":195,"fee_excluded_from_velocity":"working_assumption", "preferred_payment_principal":100000, "operational_weekly_principal_target":200000,"operational_target_is_hard_limit":false,
+  "known_timestamp_buffer_seconds":60,"date_only_policy":"local_calendar_offset_then_check_range", "pending_policy":"reserve_unknown_or_known_commitments; unknown range prevents confident scheduling", "double_buffer":false,"payee_receipt_is_separate_from_debit":true
 }

@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:paypower:workspace:1.0.0",
+  "title": "PayPower canonical workspace",
+  "description": "Structural import contract. Semantic validation, fingerprints, identity relationships, date precision, merge safety and size limits are implemented in js/model.js.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 32
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 32
+          },
+          "through": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 32
+          },
+          "source": {
+            "enum": [
+              "email",
+              "manual",
+              "legacy",
+              "synthetic"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "through",
+          "source",
+          "complete"
+        ]
+      },
+      "maxItems": 1000
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+          },
+          "card_last4": {
+            "type": "string",
+            "pattern": "^\\d{4}$"
+          },
+          "account_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "closed",
+              "suspended",
+              "retired",
+              "unknown"
+            ]
+          },
+          "reloadable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_effective_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_status": {
+            "enum": [
+              "confirmed",
+              "inferred",
+              "uncertain",
+              "user"
+            ]
+          },
+          "replacement_card_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card_id",
+          "card_last4",
+          "account_id",
+          "status",
+          "reloadable",
+          "evidence_status"
+        ]
+      },
+      "maxItems": 1000
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+          },
+          "card_last4": {
+            "type": "string",
+            "pattern": "^\\d{4}$"
+          },
+          "type": {
+            "enum": [
+              "reload",
+              "bill_payment",
+              "bill_fee",
+              "maintenance_fee",
+              "purchase",
+              "reissue_transfer",
+              "reissue_fee",
+              "other_credit",
+              "other_debit",
+              "bill_created",
+              "card_status_notice",
+              "card_order_notice",
+              "payment_plan"
+            ]
+          },
+          "amount_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -100000000,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_balance_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -100000000,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 32
+          },
+          "timestamp_precision": {
+            "enum": [
+              "date",
+              "minute",
+              "second"
+            ]
+          },
+          "posted": {
+            "type": "boolean"
+          },
+          "evidence_status": {
+            "enum": [
+              "confirmed",
+              "inferred",
+              "uncertain",
+              "user"
+            ]
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled_precision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "date",
+                  "minute",
+                  "second"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discriminator": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transfer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card_id",
+          "card_last4",
+          "type",
+          "occurred_at",
+          "timestamp_precision",
+          "posted",
+          "evidence_status"
+        ]
+      },
+      "maxItems": 20000
+    },
+    "resolutions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pending_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "cancelled",
+              "not_pending"
+            ]
+          },
+          "posted_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_status": {
+            "enum": [
+              "confirmed",
+              "user"
+            ]
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "pending_fingerprint",
+          "status",
+          "evidence_status",
+          "resolved_at"
+        ]
+      },
+      "maxItems": 20000
+    }
+  },
+  "required": [
+    "schema_version",
+    "cards",
+    "records"
+  ]
+}

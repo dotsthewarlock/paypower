@@ -1,0 +1,38 @@
+name: Candidate validation (no deployment)
+on:
+  push:
+    branches:
+      - 'candidate/json-first'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline regression tests
+        run: npm test
+      - name: Install test-only dependencies
+        run: |
+          python -m pip install playwright==1.51.0 jsonschema==4.23.0
+          python -m playwright install --with-deps chromium
+      - name: Schema and synthetic fixture validation
+        run: |
+          python - <<'PY'
+          import json, jsonschema
+          schema=json.load(open('docs/transaction-schema.json'))
+          jsonschema.Draft202012Validator.check_schema(schema)
+          jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
+          print('PASS: schema and synthetic fixture')
+          PY
+      - name: Chromium desktop and mobile smoke
+        run: |
+          export CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python tests/browser_smoke.py

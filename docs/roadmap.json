@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "project": "paypower",
+  "candidate": "0.2.0-rc.1",
+  "stages": {
+    "R0": {
+      "scope": "legacy preservation",
+      "status": "references_retained_raw_backup_blocked"
+    },
+    "R1": {
+      "scope": "canonical schema and verified policy",
+      "status": "implemented_policy_limits_verified_assumptions_disclosed"
+    },
+    "R2": {
+      "scope": "isolated atomic rewrite",
+      "status": "local_candidate"
+    },
+    "R3": {
+      "scope": "dashboard and selective library reuse",
+      "status": "implemented"
+    },
+    "R4": {
+      "scope": "synthetic and Chromium validation",
+      "status": "synthetic_pass_chromium_blocked"
+    },
+    "R5": {
+      "scope": "private historical validation",
+      "status": "private_data_validation_pass_coverage_uncertain"
+    },
+    "R6": {
+      "scope": "publication",
+      "authorized": false
+    },
+    "R7": {
+      "scope": "companion email exporter",
+      "authorized": false,
+      "allow_implementation": false,
+      "allow_gmail_authorization": false
+    },
+    "R8": {
+      "scope": "automated synchronization",
+      "authorized": false
+    }
+  },
+  "interim_exporter": "chatgpt_on_demand_private_json",
+  "financial_data_publication": false
+}
