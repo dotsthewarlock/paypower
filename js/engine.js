@@ -13,7 +13,7 @@ const expiry=(e,w)=>Math.max(e.hi+w.hours*H+BUFFER,e.date?localMidnight(e.date,w
 export function balances(state) {
   return state.cards.map(card => {
     const observations=state.records.filter(r=>r.card_id===card.card_id&&isMoney(r)&&
-      (r.evidence_status==='confirmed'||r.posted===true));
+      true);
     const groups=new Map();
     for(const r of observations) {
       const key=r.occurred_at+'|'+r.timestamp_precision;
@@ -21,10 +21,11 @@ export function balances(state) {
       groups.get(key).rows.push(r);
     }
     const ordered=[...groups.values()].sort((a,b)=>a.lo-b.lo||a.hi-b.hi);
-    let previous=null,latest=null,delta=0,uncertain=false,discrepancies=[];
+    let previous=null,latest=null,delta=0,uncertain=false,activity=false,discrepancies=[];
     for(const g of ordered) {
       const reports=[...new Set(g.rows.filter(r=>r.evidence_status==='confirmed'&&r.reported_balance_cents!==null).map(r=>r.reported_balance_cents))];
       if(previous&&g.lo<=previous.hi)uncertain=true;
+      activity=true;
       for(const r of g.rows) {
         if(isPosted(r)||(r.evidence_status==='confirmed'&&r.reported_balance_cents!==null))delta+=r.amount_cents;
         else uncertain=true;
@@ -42,9 +43,9 @@ export function balances(state) {
         if(uncertain)discrepancies.push({type:'uncertain_reconciliation',at:g.at});
         else if(previous.balance+delta!==balance)discrepancies.push({type:'balance_gap',at:g.at,expected:previous.balance+delta,reported:balance,delta:balance-previous.balance-delta});
       }
-      previous=checkpoint;latest=checkpoint;delta=0;uncertain=false;
+      previous=checkpoint;latest=checkpoint;delta=0;uncertain=false;activity=false;
     }
-    if(latest&&(delta!==0||uncertain))discrepancies.push({type:'unreported_activity',at:ordered.at(-1).at});
+    if(latest&&activity)discrepancies.push({type:'unreported_activity',at:ordered.at(-1).at});
     return {card,balance:latest?.balance??null,as_of:latest?.at??null,alternatives:latest?.values??[],discrepancies};
   });
 }
@@ -57,7 +58,7 @@ export function effectiveMatches(state){
  const account=new Map(state.cards.map(c=>[c.card_id,c.account_id]));
  const plans=state.records.filter(p=>isPending(p)&&p.scheduled_at&&p.scheduled_precision==='second'&&!resolved.has(p.fingerprint));
  const posts=state.records.filter(q=>q.type==='bill_payment'&&isPosted(q)&&!used.has(q.fingerprint));
- const compatible=(p,q)=>account.get(p.card_id)===account.get(q.card_id)&&q.amount_cents===-p.amount_cents&&q.timestamp_precision==='second'&&p.scheduled_at===q.occurred_at;
+ const compatible=(p,q)=>account.get(p.card_id)===account.get(q.card_id)&&q.amount_cents===-p.amount_cents&&q.timestamp_precision==='second'&&p.scheduled_at===q.occurred_at&&Date.parse(q.occurred_at)>=Date.parse(p.occurred_at)-(p.type==='bill_created'?120000:0);
  return plans.flatMap(p=>{let candidates=posts.filter(q=>compatible(p,q));return candidates.length===1&&plans.filter(other=>compatible(other,candidates[0])).length===1?[{pending_fingerprint:p.fingerprint,posted_fingerprint:candidates[0].fingerprint}]:[];});
 }
 export function unresolved(state,account){let ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));let done=new Set([...state.resolutions,...effectiveMatches(state)].map(x=>x.pending_fingerprint));return state.records.filter(r=>ids.has(r.card_id)&&isPending(r)&&!done.has(r.fingerprint));}
@@ -69,7 +70,7 @@ export function accountEvents(state,account,now=Date.now()){const ids=new Set(st
 function windowUsage(events,end,w){let active=events.filter(e=>e.lo<=end&&expiry(e,w)>end);return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}
 function safeCandidate(events,t,amount){const c={lo:t,hi:t,date:null,amount,kind:'candidate'},all=[...events,c];for(const w of LIMITS){const endpoints=[t,...events.filter(e=>e.hi>=t&&e.lo<expiry(c,w)).flatMap(e=>[Math.max(t,e.lo),Math.min(e.hi,expiry(c,w)-1)])];for(const end of endpoints){if(end<t||end>=expiry(c,w))continue;let u=windowUsage(all,end,w);if(u.amount>w.amount||u.count>w.count)return false;}}return true;}
 export function earliest(events,now,amount){if(!Number.isSafeInteger(amount)||amount<=0||amount>100000)return null;let candidates=new Set([now]);for(let e of events)for(let w of LIMITS){let x=expiry(e,w);if(x>=now)candidates.add(x);}return [...candidates].sort((a,b)=>a-b).find(t=>safeCandidate(events,t,amount))??null;}
-export function plan(state,cardId,{now=Date.now(),amount=100000,count=2,horizonDays=null}={}){let card=state.cards.find(c=>c.card_id===cardId);if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)return {dates:[],warnings:['Card not confirmed active and reloadable'],balance:null};let {events,warnings,pending}=accountEvents(state,card.account_id,now);let balance=balances(state).find(x=>x.card.card_id===cardId);if(balance.balance===null)warnings.push('No unambiguous issuer balance');if(!balance.as_of||now-Date.parse(balance.as_of)>D)warnings.push('Issuer balance may be stale');if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now-D))warnings.push('Recent transaction coverage not certified complete');let accountIds=new Set(state.cards.filter(x=>x.account_id===card.account_id).map(x=>x.card_id));if(balances(state).filter(x=>accountIds.has(x.card.card_id)).some(x=>x.discrepancies.some(g=>Date.parse(g.at)>=now-30*D)))warnings.push('Recent unexplained balance changes may affect velocity');if(transfers(state).unpaired.some(x=>accountIds.has(x.card_id)))warnings.push('Unpaired internal transfer');
+export function plan(state,cardId,{now=Date.now(),amount=100000,count=2,horizonDays=null}={}){let card=state.cards.find(c=>c.card_id===cardId);if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)return {dates:[],warnings:['Card not confirmed active and reloadable'],balance:null};let {events,warnings,pending}=accountEvents(state,card.account_id,now);let balance=balances(state).find(x=>x.card.card_id===cardId);if(balance.balance===null)warnings.push('No unambiguous issuer balance');if(balance.as_of&&interval(balance.as_of,state.records.find(r=>r.card_id===cardId&&r.occurred_at===balance.as_of&&r.reported_balance_cents!==null)?.timestamp_precision??'second').lo>now)warnings.push('Future-dated issuer balance');if(!balance.as_of||now-Date.parse(balance.as_of)>D)warnings.push('Issuer balance may be stale');if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now-D))warnings.push('Recent transaction coverage not certified complete');let accountIds=new Set(state.cards.filter(x=>x.account_id===card.account_id).map(x=>x.card_id));if(balances(state).filter(x=>accountIds.has(x.card.card_id)).some(x=>x.discrepancies.some(g=>Date.parse(g.at)>=now-30*D)))warnings.push('Recent unexplained balance changes may affect velocity');if(transfers(state).unpaired.some(x=>accountIds.has(x.card_id)))warnings.push('Unpaired internal transfer');
  let knownPending=pending.filter(r=>r.scheduled_at&&interval(r.scheduled_at,r.scheduled_precision).hi>=now);let unknownPending=pending.filter(r=>!knownPending.includes(r));let unknown_exposure=unknownPending.reduce((n,r)=>n+r.amount_cents+FEE,0);if(unknownPending.length)warnings.push('Funding is conditional: unresolved historical notices may or may not still be obligations');if(card.evidence_status!=='confirmed'&&card.evidence_status!=='user')warnings.push('Card lifecycle is inferred');let available=balance.balance===null?null:balance.balance-knownPending.reduce((n,r)=>n+r.amount_cents+FEE,0);let dates=[];let start=now;for(let i=0;i<count;i++){let t=earliest(events,start,amount);if(t===null||(horizonDays!==null&&t>now+horizonDays*D))break;let need=available===null?null:Math.max(0,amount+FEE-available);dates.push({at:new Date(t).toISOString(),amount,fee:FEE,minimum_additional_funds:need,standard_reload_count:need===null?null:Math.ceil(need/50000)});if(available!==null)available+=Math.ceil(need/50000)*50000-amount-FEE;events.push({lo:t,hi:t,date:null,amount,kind:'candidate'});start=t;}
  return {dates,warnings:[...new Set(warnings)],balance:balance.balance,conditional:true,unresolved:pending.length,unknown_exposure,known_pending:knownPending.length,known_reserve:knownPending.reduce((n,r)=>n+r.amount_cents+FEE,0)};}
 

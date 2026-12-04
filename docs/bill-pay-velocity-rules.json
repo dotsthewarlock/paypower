@@ -52,7 +52,9 @@
     "methods": {
       "in_store": 695,
       "online_credit": 495,
-      "online_debit": 395
+      "online_debit": 395,
+      "interac": 100,
+      "direct_deposit": 0
     },
     "online_max_conflict": "fee table 50000 versus agreement 100000; retain 50000 conservative",
     "fee_outside_card": "working estimate, not verified",
@@ -60,6 +62,9 @@
     "sources": [
       "https://paypower.ca/fees",
       "https://paypower.ca/terms/reloaddigital"
-    ]
+    ],
+    "method_timing": "Load confirmed before modeled payment; $500 unit for all methods, not maximum for Interac/direct deposit; no issuer approval inferred.",
+    "primary_card": "Only the primary card can be loaded; current-card selection is user planning metadata, not issuer evidence of primary status.",
+    "minimum_load_cents": 2000
   }
 }
