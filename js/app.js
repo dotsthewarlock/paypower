@@ -1,150 +1,207 @@
-import {empty,normalize,serialize,MAX_BYTES} from './model.js';
-import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
-import {download} from '../lib/storage.js';
-import {isoTimestamp} from '../lib/validation.js';
-import {node,renderDashboard,renderSchedule,renderActivity,renderManagement} from './views.js';
+import { empty, normalize, parseText, merge, serialize, MAX_BYTES } from './model.js';
+import { readLocal, writeLocal, download } from '../lib/storage.js';
+import { node, renderOverview, renderPlanner, renderRecords } from './views.js';
 
-const byId=id=>document.getElementById(id);
-const file=byId('file'),commit=byId('commit'),preview=byId('preview');
-let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
-let incoming=null,previewSnapshot=null,generation=0,busy=false,stale=false,storageFault=false,selected='all',section='overview';
-let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',balanceOverride:null};
-const navigation=[...document.querySelectorAll('nav button[data-view]')];
-const notify=message=>{byId('notice').textContent=message};
-function syncControls(){
-  file.disabled=busy||storageFault||stale;
-  commit.disabled=busy||storageFault||stale||!incoming;
-  byId('export').disabled=busy||storageFault;
-  byId('export-canonical').disabled=busy||storageFault;
+// Keep the established schema and storage namespace across revisions.
+const KEY = 'paypower.jsonfirst.v1';
+const byId = id => document.getElementById(id);
+const file = byId('file');
+const commit = byId('commit');
+const exportButton = byId('export');
+const preview = byId('preview');
+
+let state = empty();
+let storedSnapshot = JSON.stringify(state);
+let incoming = null;
+let previewSnapshot = null;
+let selectionGeneration = 0;
+let selectedCard = 'all';
+let busy = false;
+let storageFault = false;
+let stale = false;
+
+function notify(message) {
+  byId('notice').textContent = message;
 }
-function resetPreview(){
-  generation++;incoming=null;previewSnapshot=null;file.value='';preview.replaceChildren();commit.textContent='Merge import';syncControls();
+
+function syncControls() {
+  file.disabled = busy;
+  commit.disabled = busy || storageFault || stale || !incoming;
+  exportButton.disabled = busy || storageFault;
 }
-function go(next){
-  section=next;
-  for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
-  render();
-}
-function render(){
-  const now=Date.now();
-  try{
-    if(section==='overview')renderDashboard(byId('overview'),view,go,now);
-    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onPlan:savePlan,onScenario:setScenario},now);
-    else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
-      onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
-    });
-    else renderManagement(byId('management'),view,{
-      onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
-      onRegister:c=>performChange('register',{card:c},'Card registered.','Register this local card as user-supplied evidence?'),
-      onCard:(before,after)=>performChange('card',{before,after},'Card correction saved.',
-        'Apply card •'+before.card_last4+' correction? '+before.account_id+' / '+before.status+' → '+after.account_id+' / '+after.status+'. Original observations remain unchanged.')
-    });
-  }catch(e){notify('View could not be rendered: '+e.message)}
-}
-function setScenario(next){
-  if(!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>30||
-    (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
-  scenario=next;render();notify('Illustrative scenario updated; no ledger changes.');
-}
-async function persist(next){
-  if(storageFault||stale)throw Error('Workspace unavailable or stale; reload before editing');
-  const nextView=await effective(next),payload=JSON.stringify(next);encode(next);
-  const write=()=>{
-    if(localStorage.getItem(KEY)!==snapV2||localStorage.getItem(LEGACY_KEY)!==snapV1){
-      stale=true;throw Error('Workspace changed in another tab; reload before editing');
-    }
-    localStorage.setItem(KEY,payload);
-    bundle=next;view=nextView;snapV2=payload;
-  };
-  if(navigator.locks)await navigator.locks.request(LEGACY_KEY,{mode:'exclusive'},write);
-  else write();
-  resetPreview();render();
-}
-async function mutate(operation,prefix){
-  if(busy||storageFault||stale)return;
-  busy=true;syncControls();
-  try{await operation()}catch(e){notify(prefix+e.message)}finally{busy=false;syncControls()}
-}
-function performChange(kind,data,success,confirmation=null){
-  if(busy||storageFault||stale)return;
-  if(confirmation&&!window.confirm(confirmation))return;
-  return mutate(async()=>{await persist(await change(bundle,kind,data));notify(success)},'Change not saved: ');
-}
-function resolve(record,status,postedFingerprint){
-  const before=view.data.resolutions.find(r=>r.pending_fingerprint===record.fingerprint)??null;
-  return performChange('resolution',{before,after:{pending_fingerprint:record.fingerprint,status,posted_fingerprint:postedFingerprint,evidence_status:'user',resolved_at:new Date().toISOString()}},'Resolution saved.','Confirm this notice classification?');
-}
-function reopen(r){return performChange('resolution',{before:r,after:null},'Notice reopened.','Reopen this user resolution?')}
-function reverse(id){
-  if(!window.confirm('Reverse this correction? Dependent changes may need to be reversed first.'))return;
-  return mutate(async()=>{await persist(await undo(bundle,id));notify('Correction reversed.')},'Reversal not saved: ');
-}
-function savePlan(cardId,amount,when){
-  return mutate(async()=>{
-    const card=view.data.cards.find(c=>c.card_id===cardId),p=view.profiles.find(p=>!p.archived&&p.selected?.card_id===cardId);
-    if(!card||!p||!eligible(card))throw Error('Select a current active reloadable card');
-    const cents=Math.round(Number(amount)*100),validTime=isoTimestamp(when),at=validTime===null?NaN:Date.parse(validTime);
-    if(!Number.isSafeInteger(cents)||cents<1||cents>100000||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(when)||!Number.isFinite(at)||at<=Date.now())throw Error('Enter a future ISO execution time and valid principal');
-    const record={card_id:cardId,card_last4:card.card_last4,type:'payment_plan',amount_cents:cents,reported_balance_cents:null,
-      occurred_at:new Date(Math.floor(Date.now()/1000)*1000).toISOString(),timestamp_precision:'second',posted:false,evidence_status:'user',
-      scheduled_at:new Date(at).toISOString(),scheduled_precision:'second',discriminator:'plan-'+crypto.randomUUID().slice(0,30)};
-    await persist(await change(bundle,'plan',{record}));notify('Plan stored locally; no payment sent.');
-  },'Plan not saved: ');
-}
-async function inspectImport(){
-  const token=++generation,chosen=file.files[0];incoming=null;previewSnapshot=null;preview.replaceChildren();commit.textContent='Merge import';syncControls();
-  if(!chosen)return;
-  try{
-    if(chosen.size>MAX_BYTES)throw Error('File exceeds 5 MiB');
-    const parsed=await parseWorkspace(await chosen.text());
-    if(token!==generation)return;
-    if(parsed.kind==='backup'){
-      preview.append(node('p','Full backup · '+parsed.workspace.source.records.length+' source records · '+parsed.workspace.changes.length+' correction entries'));
-      preview.append(node('p','Restoring replaces the current v2 workspace only. Export your current backup first. RC2 storage is preserved.','warn'));
-      incoming=parsed;commit.textContent='Restore backup';
-    }else{
-      const result=await mergeSource(bundle,parsed.source);
-      if(token!==generation)return;
-      preview.append(node('p',result.added+' new records · '+result.duplicates+' duplicates · '+result.conflicts.length+' conflicts · '+parsed.source.cards.length+' cards'));
-      if(result.conflicts.length)preview.append(node('p',result.conflicts.join(' · '),'warn'));
-      else incoming=parsed;
-    }
-    if(incoming)previewSnapshot=JSON.stringify(bundle);
-  }catch(e){if(token!==generation)return;preview.append(node('p','Import rejected: '+e.message,'warn'))}
+
+function resetPreview() {
+  selectionGeneration++;
+  incoming = null;
+  previewSnapshot = null;
+  file.value = '';
+  preview.replaceChildren();
   syncControls();
 }
-file.addEventListener('change',inspectImport);
-commit.addEventListener('click',()=>{
-  if(!incoming||busy||stale||storageFault)return;
-  const pending=incoming,snapshot=previewSnapshot;
-  if(pending.kind==='backup'&&(bundle.source.records.length||bundle.source.cards.length||bundle.changes.length)&&
-    !window.confirm('Replace the current v2 workspace with this backup? Confirm you have exported the current workspace. RC2 remains untouched.'))return;
-  mutate(async()=>{
-    if(snapshot!==JSON.stringify(bundle))throw Error('Workspace changed; select file again');
-    if(pending.kind==='backup'){await persist(pending.workspace);notify('Full workspace restored.');return}
-    const result=await mergeSource(bundle,pending.source);
-    if(result.conflicts.length)throw Error(result.conflicts.join(' · '));
-    await persist(result.workspace);notify('Imported '+result.added+' new records; '+result.duplicates+' duplicates skipped.');
-  },'Import not saved: ');
+
+function render() {
+  renderOverview(byId('overview'), state);
+  renderPlanner(byId('planner'), state, { onPlan: savePlan, onResolve: resolve });
+  renderRecords(byId('records'), state, selectedCard, filterRecords);
+}
+
+function filterRecords(value) {
+  selectedCard = value;
+  renderRecords(byId('records'), state, selectedCard, filterRecords);
+}
+
+async function persist(next) {
+  if (storageFault) throw Error('Storage unavailable; no changes saved');
+  if (stale) throw Error('Workspace changed in another tab; reload before editing');
+
+  const write = () => {
+    const actual = JSON.stringify(readLocal(KEY) ?? empty());
+    if (actual !== storedSnapshot) {
+      stale = true;
+      throw Error('Workspace changed in another tab; reload before editing');
+    }
+    // Never replace in-memory state before the durable write succeeds.
+    writeLocal(KEY, next);
+    state = next;
+    storedSnapshot = JSON.stringify(next);
+  };
+  if (navigator.locks) await navigator.locks.request(KEY, { mode: 'exclusive' }, write);
+  else write();
+  resetPreview();
+  render();
+}
+
+async function changeWorkspace(operation, failurePrefix) {
+  if (busy) return;
+  busy = true;
+  syncControls();
+  try {
+    await operation();
+  } catch (error) {
+    notify(failurePrefix + error.message);
+  } finally {
+    busy = false;
+    syncControls();
+  }
+}
+
+function resolve(record, status, postedFingerprint) {
+  return changeWorkspace(async () => {
+    const resolution = {
+      pending_fingerprint: record.fingerprint,
+      status,
+      posted_fingerprint: postedFingerprint,
+      evidence_status: 'user',
+      resolved_at: new Date().toISOString()
+    };
+    const next = await normalize({ ...state, resolutions: [...state.resolutions, resolution] });
+    await persist(next);
+    notify('Resolution saved.');
+  }, 'Resolution not saved: ');
+}
+
+function savePlan(cardId, amount, when) {
+  return changeWorkspace(async () => {
+    const card = state.cards.find(c => c.card_id === cardId);
+    if (!card) throw Error('Choose an eligible card');
+    const record = {
+      card_id: card.card_id,
+      card_last4: card.card_last4,
+      type: 'payment_plan',
+      amount_cents: Math.round(Number(amount) * 100),
+      reported_balance_cents: null,
+      occurred_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      timestamp_precision: 'second',
+      posted: false,
+      evidence_status: 'user',
+      scheduled_at: when,
+      scheduled_precision: 'second',
+      discriminator: 'plan-' + crypto.randomUUID().slice(0, 30)
+    };
+    const next = await normalize({ ...state, records: [...state.records, record] });
+    await persist(next);
+    notify('Plan stored locally; no payment sent.');
+  }, 'Plan not saved: ');
+}
+
+async function inspectImport() {
+  const generation = ++selectionGeneration;
+  const chosen = file.files[0];
+  incoming = null;
+  previewSnapshot = null;
+  preview.replaceChildren();
+  syncControls();
+  if (!chosen) return;
+  try {
+    if (chosen.size > MAX_BYTES) throw Error('File exceeds 5 MiB');
+    const parsed = await parseText(await chosen.text());
+    // Ignore a completed read if the user selected a newer file or changed the workspace.
+    if (generation !== selectionGeneration) return;
+    const result = merge(state, parsed);
+    preview.append(node('p', result.added + ' new records · ' + result.duplicates
+      + ' duplicates · ' + result.conflicts.length + ' conflicts · ' + parsed.cards.length + ' cards'));
+    if (result.conflicts.length) {
+      preview.append(node('p', result.conflicts.join(' · '), 'warn'));
+    } else {
+      incoming = parsed;
+      previewSnapshot = JSON.stringify(state);
+    }
+  } catch (error) {
+    if (generation !== selectionGeneration) return;
+    preview.append(node('p', 'Import rejected: ' + error.message, 'warn'));
+  }
+  syncControls();
+}
+
+file.addEventListener('change', inspectImport);
+commit.addEventListener('click', () => {
+  if (!incoming || busy) return;
+  changeWorkspace(async () => {
+    if (previewSnapshot !== JSON.stringify(state)) throw Error('Workspace changed; select file again');
+    const result = merge(state, incoming);
+    if (result.conflicts.length) throw Error('Conflicts');
+    await persist(result.state);
+    notify('Imported ' + result.added + ' new records; ' + result.duplicates + ' duplicates skipped.');
+  }, 'Import not saved: ');
 });
-byId('export').addEventListener('click',()=>{
-  try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-workspace-v2.json',encode(bundle));notify('Full private backup download initiated.')}
-  catch(e){notify(e.message)}
+
+exportButton.addEventListener('click', () => {
+  try {
+    if (storageFault) throw Error('Stored workspace could not be read; export disabled to avoid data loss');
+    download('paypower-workspace.json', serialize(state));
+    notify('Download initiated.');
+  } catch (error) {
+    notify(error.message);
+  }
 });
-byId('export-canonical').addEventListener('click',()=>{
-  try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-canonical-v1.json',serialize(view.data));notify('Canonical export initiated; correction history is in the full backup only.')}
-  catch(e){notify(e.message)}
+
+const navigation = [...document.querySelectorAll('nav button[data-view]')];
+for (const button of navigation) {
+  button.addEventListener('click', () => {
+    for (const item of navigation) {
+      if (item === button) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+      byId(item.dataset.view).hidden = item !== button;
+    }
+  });
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== KEY && event.key !== null) return;
+  stale = true;
+  resetPreview();
+  notify('Workspace changed in another tab. Reload before editing.');
 });
-for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
-window.addEventListener('storage',e=>{
-  if(e.key!==KEY&&e.key!==LEGACY_KEY&&e.key!==null)return;
-  stale=true;resetPreview();notify('Workspace changed in another tab. Reload before editing.');
-});
-try{
-  snapV2=localStorage.getItem(KEY);snapV1=localStorage.getItem(LEGACY_KEY);
-  if(snapV2!==null)bundle=await validate(JSON.parse(snapV2));
-  else if(snapV1!==null)bundle=await validate(fresh(await normalize(JSON.parse(snapV1))));
-  view=await effective(bundle);
-  if(snapV1!==null&&snapV2===null)notify('RC2 data loaded without modifying its storage. First v2 save creates a separate workspace.');
-}catch(e){storageFault=true;notify('Stored workspace could not be opened. No changes will be saved: '+e.message)}
-render();syncControls();
+
+try {
+  const raw = readLocal(KEY);
+  if (raw) {
+    state = await normalize(raw);
+    storedSnapshot = JSON.stringify(raw);
+  }
+} catch {
+  storageFault = true;
+  notify('Stored workspace could not be opened. No changes will be saved.');
+}
+render();
+syncControls();
