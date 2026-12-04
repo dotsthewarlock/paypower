@@ -1,9 +1,0 @@
-node_modules/
-__pycache__/
-*.pyc
-*.zip
-*.bundle
-private/
-pp-private/
-*private*.json
-.env*
