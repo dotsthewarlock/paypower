@@ -51,11 +51,12 @@ function apply(state,profiles,x){
     const old=state.records.find(r=>r.fingerprint===d.record.fingerprint);
     if(old&&!eq(old,d.record))fail('Plan evidence conflict');if(!old)state.records.push(copy(d.record));
   }else if(x.kind==='resolution'){
-    fields(d,['before','after']);const r=d.after;
+    fields(d,['before','after']);const r=d.after??d.before;
     if(!plain(r)||r.evidence_status!=='user')fail('Invalid user resolution');
     const old=state.resolutions.find(a=>a.pending_fingerprint===r.pending_fingerprint)??null;
     if(!eq(old,d.before)||old?.evidence_status==='confirmed')fail('Resolution evidence changed or issuer-confirmed');
-    state.resolutions=state.resolutions.filter(a=>a.pending_fingerprint!==r.pending_fingerprint).concat(copy(r));
+    state.resolutions=state.resolutions.filter(a=>a.pending_fingerprint!==r.pending_fingerprint);
+    if(d.after!==null)state.resolutions.push(copy(d.after));
   }
 }
 export async function effective(w){
@@ -90,8 +91,8 @@ export async function validate(w){
       if(before.card_id!==after.card_id||before.card_last4!==after.card_last4||after.evidence_status!=='user')fail('Invalid card correction');
       data={before,after};
     }else if(x.kind==='resolution'){
-      fields(d,['before','after']);const before=d.before===null?null:normalizeResolution(d.before),after=normalizeResolution(d.after);
-      if(after.evidence_status!=='user'||(before&&(before.pending_fingerprint!==after.pending_fingerprint||before.evidence_status==='confirmed')))fail('Invalid user resolution');
+      fields(d,['before','after']);const before=d.before===null?null:normalizeResolution(d.before),after=d.after===null?null:normalizeResolution(d.after);
+      if((!before&&!after)||(before&&before.evidence_status!=='user')||(after&&after.evidence_status!=='user')||(before&&after&&before.pending_fingerprint!==after.pending_fingerprint))fail('Invalid user resolution');
       data={before,after};
     }else if(x.kind==='plan'){
       fields(d,['record']);const record=await normalizeRecord(d.record);
