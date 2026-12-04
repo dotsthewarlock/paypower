@@ -14,12 +14,12 @@
       <h1>PayPower</h1>
       <p class="muted">Personal card workspace</p>
     </div>
-    <span class="version">0.2.0 RC2</span>
+    <span class="version">0.3.0 candidate</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
-    <button type="button" data-view="overview" aria-current="page">Overview</button>
-    <button type="button" data-view="planner">Planner</button>
-    <button type="button" data-view="records">Records</button>
+    <button type="button" data-view="overview" aria-current="page">Dashboard</button>
+    <button type="button" data-view="planner">Schedule</button>
+    <button type="button" data-view="records">Activity</button>
     <button type="button" data-view="workspace">Workspace</button>
   </nav>
   <main class="shell">
@@ -31,7 +31,7 @@
       <h2>Workspace</h2>
       <div class="card">
         <h3>Import records</h3>
-        <p>Choose canonical JSON from ChatGPT or a previous backup. Review the changes before merging.</p>
+        <p>Choose canonical JSON to merge, or a full v2 backup to restore. Review changes before saving.</p>
         <label for="file">JSON file</label>
         <input id="file" type="file" accept="application/json,.json">
         <div id="preview" aria-live="polite"></div>
@@ -39,10 +39,13 @@
       </div>
       <div class="card">
         <h3>Backup</h3>
-        <p>Export your complete workspace, including plans and manual resolutions.</p>
-        <button id="export" type="button">Export JSON</button>
+        <p>Full backup includes source observations, profile settings, local plans and reversible corrections.</p>
+        <button id="export" type="button">Export full backup</button>
+        <button id="export-canonical" type="button">Export canonical v1</button>
+        <p class="muted">Canonical export is for RC2-compatible data portability; it omits local profile labels and correction history. RC2 storage is retained separately.</p>
         <p class="muted">Keep backups privately. Clearing browser data can remove records.</p>
       </div>
+      <div id="management"></div>
       <details class="card">
         <summary>Privacy and limitations</summary>
         <p>Records stay in this browser. Only use a trusted profile and trusted owner-controlled Labs applications: apps on the same GitHub Pages origin can access the same browser storage. A separate storage key is not a security boundary.</p>
