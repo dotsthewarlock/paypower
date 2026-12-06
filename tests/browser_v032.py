@@ -66,7 +66,11 @@ with tempfile.TemporaryDirectory() as temp:
             expect(profile.get_by_text('Additional funds',exact=True)).to_be_visible()
             expect(profile.get_by_text('Planned $500 loads',exact=True)).to_be_visible()
             page.get_by_role('button',name='All',exact=True).click();expect(page.locator('.profile-card').filter(has=page.get_by_role('heading',name='Demo-A',exact=True)).locator('progress')).to_have_count(3)
-            page.get_by_role('button',name='Used',exact=True).click();notice(page,'Planning settings saved; transaction data unchanged.');page.reload(wait_until='networkidle');expect(page.get_by_role('button',name='Used',exact=True)).to_have_attribute('aria-pressed','true')
+            page.get_by_role('button',name='Used',exact=True).click()
+            expect(page.get_by_role('button',name='Used',exact=True)).to_have_attribute('aria-pressed','true')
+            assert json.loads(snap(page,'paypower.settings.v1'))['mode']=='used'
+            notice(page,'Planning settings saved; transaction data unchanged.')
+            page.reload(wait_until='networkidle');expect(page.get_by_role('button',name='Used',exact=True)).to_have_attribute('aria-pressed','true')
             nav(page,'Reload');expect(page.get_by_role('heading',name='Shared Cobalt · 5×')).to_be_visible()
             nav(page,'Workspace');page.get_by_label('Cobalt eligible posted CAD',exact=True).fill('1000');page.get_by_label('Cobalt pending eligible CAD',exact=True).fill('500');page.get_by_role('button',name='Save planning settings',exact=True).click();notice(page,'Planning settings saved; transaction data unchanged.')
             nav(page,'Reload');expect(page.get_by_text('Shared Cobalt · 5×',exact=True)).to_be_visible();expect(page.locator('#reload').get_by_text('Unknown utilization',exact=False)).to_have_count(0)

@@ -49,7 +49,7 @@ function render(){
 async function saveSettings(next,repair=false){
   if(settingsBusy)return;
   if(settings.error&&!repair){notify('Settings need explicit restore or reset before editing.');return}
-  settingsBusy=true;
+  settingsBusy=true;notify('Saving planning settings…');
   try{settings=await writeSettings(localStorage,settings.raw,next,navigator.locks);render();notify('Planning settings saved; transaction data unchanged.')}
   catch(e){notify('Planning settings not saved: '+e.message)}
   finally{settingsBusy=false}
