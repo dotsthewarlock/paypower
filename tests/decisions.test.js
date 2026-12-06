@@ -43,7 +43,8 @@ test('independent exhaustive reference: equal $1k max count and earliest lexicog
 test('reference sweep handles exact 24h, future reservations, and count limits',()=>{
   const prior=event(N-D);assert.equal(nextPayment([prior],N).at,N+BUFFER);
   const five=Array.from({length:5},(_,i)=>event(N-H+i*1000,100));
-  const x=nextPayment(five,N);assert.equal(x.at,N-H+D+BUFFER);assert.ok(x.limiters.some(l=>l.reasons.includes('count')));
+  const x=nextPayment(five,N,100);assert.equal(x.at,N-H+D+BUFFER);assert.ok(x.limiters.some(l=>l.reasons.includes('count')));
+  const full=nextPayment(five,N);assert.equal(full.at,N-H+4000+D+BUFFER);assert.ok(full.limiters.some(l=>l.reasons.includes('principal')));
   const future=event(N+H);assert.equal(nextPayment([future],N).at,N+H+D+BUFFER);
 });
 test('minute/date precision, Toronto DST, 30d buffer and tied limiters',()=>{
