@@ -106,14 +106,5 @@
     "scope": "M1-M6 U1-U7 P1-P6 G1-G8",
     "publication": "authorized_after_G1_G6",
     "checkpoint": "docs/v033-spec.md"
-  },
-  "acquisition_timing_refinement": {
-    "version": "0.3.4",
-    "status": "isolated_preparation",
-    "baseline": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
-    "pages_baseline": "3e233bb8816acf7dd7cd449add30675f0234bb53",
-    "scope": "T1-T8 I1-I6 C1-C7 and bounded recovery",
-    "checkpoint": "docs/v034-spec.md",
-    "publication": "authorized_after_acceptance"
   }
 }

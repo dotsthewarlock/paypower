@@ -152,6 +152,3 @@ tr:last-child td{border-bottom:0}
 }
 @media(max-width:350px){.shell{padding-inline:8px}.segmented button{padding-inline:6px}.decision-controls{justify-content:flex-start}nav button{font-size:.625rem}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-
-/* Destructive workspace action is separate from routine acquisition. */
-button.destructive{color:var(--error-ink);border-color:var(--critical)}

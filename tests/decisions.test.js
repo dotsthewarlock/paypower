@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalize} from '../js/model.js';
-import {LIMITS,D,BUFFER,interval,paymentInterval,localMidnight} from '../js/engine.js';
-import {paymentSchedule,nextPayment,nextMidnightPayment,blockedSpans,fundTimeline,monthCapacity,reloadRoom,monthBounds,monthKey,cobaltBudget,decisions,reloadEvents} from '../js/decisions.js';
+import {LIMITS,D,BUFFER,interval,localMidnight} from '../js/engine.js';
+import {paymentSchedule,nextPayment,blockedSpans,fundTimeline,monthCapacity,reloadRoom,monthBounds,monthKey,cobaltBudget,decisions,reloadEvents} from '../js/decisions.js';
 import {defaults,validateSettings,readSettings,writeSettings,SETTINGS_KEY} from '../js/settings.js';
 const N=Date.parse('2026-12-04T20:00:00.000Z'),H=3600000,P=100000;
 const event=(t,amount=P)=>({lo:t,hi:t,date:null,amount,kind:'fixed'});
 const row=(t,amount=P,kind='projection')=>({at:new Date(t).toISOString(),amount,fee:195,kind});
-const exp=(e,w)=>Math.max(e.hi+(e.date?1:0)+w.hours*H,e.date?localMidnight(e.date,w.dateDays):0);
+const exp=(e,w)=>Math.max(e.hi+w.hours*H+BUFFER,e.date?localMidnight(e.date,w.dateDays):0);
 // Independent exhaustive search over closure of event-release times, not the
 // forbidden-span sweep used in production. Check all starts and only windows
 // occupied by proposed payments. Fixed unrelated breaches are disclosed separately.
@@ -17,7 +17,7 @@ function reference(fixed,from,to,amount=P){
   for(const e of fixed)for(const w of LIMITS){const t=exp(e,w);if(t>=from&&t<=to)candidates.add(t)}
   const queue=[...candidates];
   for(let i=0;i<queue.length;i++)for(const w of LIMITS){
-    const t=queue[i]+w.hours*H;if(t<=to&&!candidates.has(t)){candidates.add(t);queue.push(t)}
+    const t=queue[i]+w.hours*H+BUFFER;if(t<=to&&!candidates.has(t)){candidates.add(t);queue.push(t)}
   }
   const grid=[...candidates].sort((a,b)=>a-b);let best=[];
   function legal(proposed){
@@ -41,26 +41,25 @@ test('independent exhaustive reference: equal $1k max count and earliest lexicog
   for(const fixed of cases){const end=N+9*D;const expected=reference(fixed,N,end);const actual=paymentSchedule(fixed,N,P,end).dates.map(r=>Date.parse(r.at));assert.deepEqual(actual,expected)}
 });
 test('reference sweep handles exact 24h, future reservations, and count limits',()=>{
-  const prior=event(N-D);assert.equal(nextPayment([prior],N).at,N);
+  const prior=event(N-D);assert.equal(nextPayment([prior],N).at,N+BUFFER);
   const five=Array.from({length:5},(_,i)=>event(N-H+i*1000,100));
-  const x=nextPayment(five,N,100);assert.equal(x.at,N-H+D);assert.ok(x.limiters.some(l=>l.reasons.includes('count')));
-  const full=nextPayment(five,N);assert.equal(full.at,N-H+4000+D);assert.ok(full.limiters.some(l=>l.reasons.includes('principal')));
-  const future=event(N+H);assert.equal(nextPayment([future],N).at,N+H+D);
+  const x=nextPayment(five,N,100);assert.equal(x.at,N-H+D+BUFFER);assert.ok(x.limiters.some(l=>l.reasons.includes('count')));
+  const full=nextPayment(five,N);assert.equal(full.at,N-H+4000+D+BUFFER);assert.ok(full.limiters.some(l=>l.reasons.includes('principal')));
+  const future=event(N+H);assert.equal(nextPayment([future],N).at,N+H+D+BUFFER);
 });
-test('minute/date precision, Toronto DST, exact 30d and tied limiters',()=>{
-  const e={...paymentInterval('2026-12-03T20:00:00.000Z','minute'),amount:P};
-  assert.equal(nextPayment([e],N).at,N);
+test('minute/date precision, Toronto DST, 30d buffer and tied limiters',()=>{
+  const e={...interval('2026-12-03T20:00:00.000Z','minute'),amount:P};
+  assert.equal(nextPayment([e],N).at,N+119999);
   const day={...interval('2026-11-01T00:00:00.000Z','date'),amount:P};
   assert.equal(day.hi-day.lo+1,25*H);
-  assert.equal(exp(day,LIMITS[0]),Math.max(day.hi+D+1,localMidnight('2026-11-01',2)));
+  assert.equal(exp(day,LIMITS[0]),Math.max(day.hi+D+BUFFER,localMidnight('2026-11-01',2)));
   const many=Array.from({length:15},(_,i)=>event(N-(i+2)*D,100));
   assert.ok(nextPayment(many,N).at>N);
   const tied=[event(N-D+1000,100000),event(N-7*D+1000,150000)];
-  const r=nextPayment(tied,N);assert.ok(r.at>=N+1000);
+  const r=nextPayment(tied,N);assert.ok(r.at>=N+BUFFER+1000);
 });
-test('30-day inclusive horizon can include the next exact expiry; rolling cap unchanged',()=>{
-  const p=paymentSchedule([],N);assert.equal(p.dates.length,6);assert.equal(Date.parse(p.dates.at(-1).at),N+30*D);
-  assert.equal(paymentSchedule([],N,P,N+30*D-1).dates.length,5);
+test('30-day max principal plan and existing count-cap equality not a conflict',()=>{
+  const p=paymentSchedule([],N);assert.equal(p.dates.length,5);
   assert.equal(p.fixedConflict,false);
   assert.equal(paymentSchedule(Array.from({length:5},(_,i)=>event(N-H+i*1000,100)),N).fixedConflict,false);
 });
@@ -119,27 +118,4 @@ test('synthetic imported data preserves source and separates recent, scheduled a
   const d=decisions(data,'new-A',defaults(),{now:Date.parse('2026-05-04T12:00:00Z')});
   assert.ok(d.recent.length<=3);assert.ok(d.recent.every(r=>r.type==='bill_payment'&&r.posted===true));assert.ok(d.projected.every(r=>r.kind==='projection'));assert.ok(d.commitments.every(r=>r.kind==='commitment'));
   assert.equal(JSON.stringify(data),before);assert.ok(d.warnings.length);
-});
-
-test('exact boundaries at one second before, at and after 24, 168 and 720h',()=>{
- const sets=[[24,[event(N-D,P)]],[168,[event(N-7*D,P),event(N-4*D,150000)]],[720,[event(N-30*D,P),...Array.from({length:4},(_,i)=>event(N-(5+i*6)*D,P))]]];
- for(const [h,events] of sets){
-  for(const t of [N-1000,N,N+1000]){const result=nextPayment(events,t,P);assert.equal(result.at,t<N?N:t,'window '+h)}
- }
-});
-test('midnight solver rechecks future reservations and elapsed DST boundaries',()=>{
- const spring=Date.parse('2026-03-08T05:00:00Z'),fall=Date.parse('2026-11-01T04:00:00Z');
- for(const [mid,delta] of [[spring,23*H],[fall,25*H]]){
-  const next=mid+delta;
-  assert.equal(nextMidnightPayment([event(mid)],mid+1,P).at,delta<D?next+D:next);
-  assert.equal(nextMidnightPayment([],mid+1,P).at,next);
- }
- const now=Date.parse('2026-12-05T19:35:00Z'),future=Date.parse('2026-12-07T06:00:00Z');
- assert.equal(nextPayment([event(now)],now+1,P).at,now+D);
- assert.equal(nextMidnightPayment([event(now)],now+1,P).at,Date.parse('2026-12-07T05:00:00Z'));
- // Two $1k fixed payments also bind the $2.5k seven-day window.
- assert.equal(nextMidnightPayment([event(now),event(future)],now+1,P).at,Date.parse('2026-12-13T05:00:00Z'));
- assert.equal(nextMidnightPayment([event(now),event(future,50000)],now+1,P).at,Date.parse('2026-12-09T05:00:00Z'));
- const schedule=paymentSchedule([],now,50000,now+9*D,'midnight');
- assert.ok(schedule.dates.every(r=>[4,5].includes(new Date(r.at).getUTCHours())&&r.at.endsWith(':00:00.000Z')));
 });

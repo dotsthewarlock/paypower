@@ -7,14 +7,12 @@ import {eligible,activeChanges} from './workspace.js';
 
 const moneyFormat = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
 const dateFormat = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short', hourCycle:'h23'
+  timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short'
 });
 const money = value => value == null ? 'Unknown' : moneyFormat.format(value / 100);
-const secondFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',dateStyle:'medium',timeStyle:'medium',hourCycle:'h23'});
-const date = value => value==null ? 'Unknown' : (new Date(value).getUTCSeconds()?secondFormat:dateFormat).format(new Date(value));
-const scheduledDate=(r)=>r.scheduled_precision==='date'?r.scheduled_at.slice(0,10)+' · time unknown':date(r.scheduled_at);
+const date = value => value ? dateFormat.format(new Date(value)) : 'Unknown';
 const eventDate = record => record.timestamp_precision === 'date'
-  ? record.occurred_at.slice(0, 10)+' · time unknown' : date(record.occurred_at);
+  ? record.occurred_at.slice(0, 10) : date(record.occurred_at);
 const cardName = card => card.account_id + ' / •' + card.card_last4;
 const eligibleCards = state => state.cards.filter(card =>
   card.status === 'active' && card.reloadable === true && !card.replacement_card_id
@@ -67,7 +65,7 @@ function renderPending(state, onResolve) {
       const detail = node('div', undefined, 'notice-item');
       detail.append(
         node('p', account + ' •' + record.card_last4 + ' — ' + money(record.amount_cents) + ' · ' + eventDate(record)),
-        node('p', record.scheduled_at ? 'Scheduled: ' + scheduledDate(record) : 'Execution unknown', 'muted')
+        node('p', record.scheduled_at ? 'Scheduled: ' + date(record.scheduled_at) : 'Execution unknown', 'muted')
       );
       const actions = node('div', undefined, 'actions');
       const matches = matchCandidates(state, record);
@@ -101,19 +99,19 @@ function renderPlanForm(cards, onPlan, defaultAmount=100000) {
   Object.assign(amount, { type: 'number', min: '0.01', max: '1000', step: '0.01', value: String(defaultAmount/100), required: true });
   amount.setAttribute('aria-label', 'Principal CAD');
   const when = node('input');
-  when.type='date';
+  when.placeholder = 'YYYY-MM-DDTHH:mm:ss-04:00';
   when.required = true;
-  when.setAttribute('aria-label', 'Scheduled date (00:00 ET)');
+  when.setAttribute('aria-label', 'Scheduled execution ISO timestamp with offset');
   const save = node('button', 'Save plan', 'primary');
   save.type = 'submit';
   save.disabled = !cards.length;
   form.append(field('Card', select), field('Principal (CAD)', amount),
-    field('Scheduled date · 00:00 ET (assumed trigger)', when, true), save);
+    field('Scheduled execution (ISO timestamp with offset)', when, true), save);
   form.addEventListener('submit', event => {
     event.preventDefault();
     onPlan(select.value, amount.value, when.value);
   });
-  item.append(form,node('p','Local plan only. Verify the issuer schedule; actual posting may occur later.','muted'));
+  item.append(form);
   return item;
 }
 
@@ -140,7 +138,7 @@ export function renderRecords(root, state, selected, onFilter) {
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   for (const record of records) {
     const tr = node('tr');
-    const values = [eventDate(record)+(record.scheduled_at?' · scheduled '+scheduledDate(record):''), '•' + record.card_last4, record.type,
+    const values = [eventDate(record), '•' + record.card_last4, record.type,
       money(record.amount_cents), money(record.reported_balance_cents), record.evidence_status];
     values.forEach((value, index) => tr.append(node('td', value, index === 3 || index === 4 ? 'num' : undefined)));
     body.append(tr);
@@ -193,7 +191,7 @@ function freshness(state,now){
 const windowName=h=>h===24?'24h':h===168?'7d':'30d';
 const countdown=(t,now)=>{const m=Math.max(0,Math.ceil((t-now)/60000)),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return m===0?'now':(d?d+'d ':'')+(h?h+'h ':'')+(m%60)+'m'};
 const shortDate=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',month:'short',day:'numeric'}).format(new Date(t));
-const shortTime=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',hour:'2-digit',minute:'2-digit',...(new Date(t).getUTCSeconds()?{second:'2-digit'}:{}),hourCycle:'h23'}).format(new Date(t));
+const shortTime=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',hour:'numeric',minute:'2-digit'}).format(new Date(t));
 function disclosure(label,key,children=[]){const d=node('details',undefined,'disclosure');d.dataset.disclosure=key;d.append(node('summary',label),...children);return d}
 function keyed(b,key){b.dataset.focusKey=key;return b}
 function controlGroup(label,values,current,onChange){
@@ -244,7 +242,7 @@ function compactHistory(item,d){
   for(const r of d.recent)item.append(row(eventDate(r)+' · •'+r.card_last4,money(-r.amount_cents)));
   item.append(node('h4','Scheduled · outstanding'));
   if(!d.commitments.length)item.append(node('p','No known future schedule','muted'));
-  for(const r of d.commitments)item.append(row((r.precision==='date'?r.scheduled_at.slice(0,10)+' · time unknown':date(r.scheduled_at))+' · '+r.precision+' · unconfirmed',money(r.amount)));
+  for(const r of d.commitments)item.append(row(date(r.scheduled_at)+' · '+r.precision+' · unconfirmed',money(r.amount)));
 }
 function pageStart(root,title,view,settings,onSettings,now,bill){
   root.replaceChildren(node('h2',title,'page-title'),freshness(view.data,now),toggles(settings,onSettings,bill));
@@ -257,27 +255,27 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d),n=d.projected[0],first=d.schedule.first,lim=first.limiters.map(l=>l.hours);
     const decision=node('div',undefined,'decision primary-decision');
-    decision.append(node('p','Next modeled $1,000 payment · manual','decision-label'));
+    decision.append(node('p','Next modeled $1,000 payment','decision-label'));
     const at=node('div',undefined,'decision-at');
-    at.append(node('strong',n?(first.release<=now?'Now · '+shortTime(now):shortDate(n.at)+' · '+shortTime(n.at)):'No date within horizon','decision-time'));
+    at.append(node('strong',n?(first.release<=now?'Now':shortDate(n.at)+' · '+shortTime(n.at)):'No date within horizon','decision-time'));
     if(first.release>now&&n){at.append(node('span',countdown(first.release,now),'countdown'));decision.dataset.refreshAt=String(first.release)}
     decision.append(at,node('p',first.release===now?'Limits permit now':lim.length?'Limiter: '+first.limiters.map(l=>windowName(l.hours)+' '+l.reasons.join('/')).join(', '):'Review limits','decision-label'));
     const funding=n?(n.funded?(n.standard_reload_count===0?'Funding: modeled sufficient':'Funding: '+n.standard_reload_count+' × $500 needed'):'Funding: blocked or unknown'):'Funding: no next payment modeled';
-    decision.append(node('p',funding,'funding-state'+(n&&!n.funded?' critical-text':'')),node('p','Schedule: '+(d.midnight.at===null?'No eligible midnight within horizon':shortDate(d.midnight.at)+' · 00:00 ET')+' · eligibility only','decision-label'));item.append(decision);evidenceState(item,d);
+    decision.append(node('p',funding,'funding-state'+(n&&!n.funded?' critical-text':'')));item.append(decision);evidenceState(item,d);
     const meters=node('div',undefined,'compact-meters');
     for(const w of d.schedule.windows.filter(w=>settings.filter==='all'||lim.includes(w.hours))){
       meters.append(meterLine(windowName(w.hours),w.used,w.cap,settings,{warning:lim.includes(w.hours),critical:w.used>=w.cap||w.count>=w.countCap,extra:money(w.used)+' used · '+money(w.remaining)+' left · '+w.count+'/'+w.countCap+' payments',exact:lim.includes(w.hours)||w.remaining<110000||w.count>=w.countCap-1}));
     }
     if(settings.filter==='limiter'&&!lim.length)meters.append(node('p','No modeled rolling limiter','muted'));item.append(meters);
     const dates=node('div',undefined,'next-dates');dates.setAttribute('aria-label','Next 3 modeled payments');
-    for(const r of d.projected.slice(0,3)){const tile=node('div',undefined,'date-tile');tile.append(node('strong',shortDate(r.at)+' · '+shortTime(r.at)),node('span',r.standard_reload_count===null?'Unknown':r.standard_reload_count+' × $500'+(r.funded?'':' · blocked'),'muted'));dates.append(tile)}
+    for(const r of d.projected.slice(0,3)){const tile=node('div',undefined,'date-tile');tile.append(node('strong',shortDate(r.at)),node('span',r.standard_reload_count===null?'Unknown':r.standard_reload_count+' × $500'+(r.funded?'':' · blocked'),'muted'));dates.append(tile)}
     if(d.projected.length)item.append(dates);
     const more=disclosure('Payment details · history · evidence','bill-'+p.id);
-    more.append(row('Latest issuer report',date(d.report.as_of)),row('Next modeled execution',n?date(n.at):'Unknown'),row('Limiter release',date(first.release)),row('First eligible scheduled trigger',date(d.midnight.at)),node('p','Recorded minute is the eligibility boundary; midnight is an assumed trigger, not a posting time. Confirm actual debit evidence.','muted'),row('Additional funds',money(n?.minimum_additional_funds??null)),row('Planned $500 loads',n?.standard_reload_count==null?'Unknown':String(n.standard_reload_count)));
+    more.append(row('Latest issuer report',date(d.report.as_of)),row('Next modeled execution',n?date(n.at):'Unknown'),row('Limiter release',date(first.release)),row('Additional funds',money(n?.minimum_additional_funds??null)),row('Planned $500 loads',n?.standard_reload_count==null?'Unknown':String(n.standard_reload_count)));
     for(const w of d.schedule.windows)more.append(row(windowName(w.hours),money(w.used)+' / '+money(w.cap)+' · '+w.count+'/'+w.countCap));
     more.append(node('h4','Next 3 modeled payments'));
     for(const r of d.projected.slice(0,3))more.append(row(date(r.at),r.standard_reload_count==null?'Funding unknown':r.standard_reload_count+' × $500'+(r.funded?'':' · blocked')));
-    more.append(row('7d / 30d funded projection',money(d.totals7.principal)+' / '+money(d.totals30.principal)),row('7d / 30d limit-only opportunities',d.totals7.opportunities+' / '+d.totals30.opportunities),node('p','Projection horizons include their exact endpoints; a payment at expiry can be included without exceeding a rolling limit.','muted'));
+    more.append(row('7d / 30d funded projection',money(d.totals7.principal)+' / '+money(d.totals30.principal)),row('7d / 30d limit-only opportunities',d.totals7.opportunities+' / '+d.totals30.opportunities));
     compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),evidenceDetails(d,d.report),keyed(button('Open schedule',()=>go('planner')),'schedule-'+p.id));
     item.append(more);grid.append(item);
   }
@@ -308,8 +306,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now()){
   const legend=node('div',undefined,'capacity-legend');for(const [cls,label] of [['loaded','Loaded'],['available','Available'],['restricted','Restricted']])legend.append(node('span',label,'legend-'+cls));root.append(legend);
   const cb=cobaltBudget(settings,now,combined),shared=card('Shared Cobalt · 5×');shared.dataset.resetAt=String(cb.reset);
   if(!cb.known)shared.append(node('p','Unknown utilization — reconcile posted and pending eligible charges.','caution-text'));
-  else{shared.append(meterLine('Monthly 5×',cb.used,250000,settings,{critical:cb.used>=250000,segments:[['loaded',Math.min(cb.posted,250000)],['restricted',Math.min(cb.pending,Math.max(0,250000-cb.posted))],['available',cb.remaining]],available:cb.remaining,extra:'Posted '+money(cb.posted)+' · pending '+money(cb.pending)+' · remaining '+money(cb.remaining),exact:true}),row('Posted eligible',money(cb.posted)),row('Pending eligible',money(cb.pending)),row('Remaining modeled 5×',money(cb.remaining)),row('Reconciled',date(cb.asOf)),row('Reset (ET)',date(cb.reset)+' · '+countdown(cb.reset,now)));
-    if(cb.used>=250000)shared.append(node('p','At / above modeled monthly 5× cap','critical-text'));
+  else{shared.append(meterLine('Monthly 5×',cb.used,250000,settings,{critical:cb.used>=250000,extra:'Posted '+money(cb.posted)+' · pending '+money(cb.pending),exact:true}),row('Reconciled',date(cb.asOf)),row('Reset (ET)',date(cb.reset)+' · '+countdown(cb.reset,now)));
     if(cb.assumed){const more=disclosure('Hypothetical Cobalt allocation','cobalt-allocation');more.append(row('Remaining after allocation',money(cb.projectedRemaining)));for(const l of cb.allocations)more.append(row(l.profile+' · '+date(l.deadline),l.count+' loads · '+money(l.charge)));shared.append(more)}}
   shared.append(node('p','Eligibility unverified · rewards never delay Bill Pay.','muted'),keyed(button('Reconcile Cobalt',()=>go('workspace','planning-settings')),'reconcile-cobalt'));root.append(shared,node('p','Conditional projections · ET · reload ceilings are not confirmed issuer rules.','muted page-foot'));
 }
@@ -327,29 +324,28 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
     if((posted.value==='')!==(pending.value==='')){handlers.onError('Enter both Cobalt totals or leave both blank.');return}
     handlers.onSave({...settings,rolling:rolling.checked,calendar:calendar.checked,cobaltAssumed:assumed.checked,cobalt:posted.value===''?null:{month:monthKey(now),posted:Math.round(Number(posted.value)*100),pending:Math.round(Number(pending.value)*100),asOf:Date.now()}});
   }));
-  // Restore settings through the unified Workspace importer.
-  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset));
-  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restore via the unified importer. Cobalt snapshots replace only current-month eligible posted and pending totals.','muted'),actions);root.append(item);
+  const file=node('input');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Restore planning settings JSON');
+  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset),file,button('Restore planning settings',()=>handlers.onRestore(file.files[0])));
+  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restoring one never changes the other.','muted'),actions);root.append(item);
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now()){
   const state=view.data,cards=profileCards(view);
-  root.replaceChildren(node('h2','Schedule'),node('p','Conditional timeline · ET · '+(scenario.mode==='midnight'?'Midnight triggers assumed; actual posting may be later.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
+  root.replaceChildren(node('h2','Schedule'),node('p','Conditional timeline · ET · processing time assumed. All calculations are local.','muted'));
   const controls=disclosure('Scenario settings','scenario'),amount=numberField(scenario.amount/100,0.01,1000,0.01,'Scenario principal CAD'),
     horizon=numberField(scenario.horizonDays,1,30,1,'Horizon days'),
-    mode=selectOf([['immediate','Immediate / manual'],['midnight','Future · 00:00 ET']],scenario.mode,'Payment timing'),
     method=selectOf(Object.entries(methodNames),scenario.method,'Reload method'),
     overrideCard=selectOf([['','No balance override'],...cards.map(c=>[c.card_id,cardName(c)])],scenario.overrideCard,'Override card'),
     override=numberField(scenario.balanceOverride===null?0:scenario.balanceOverride/100,0,10000,0.01,'Illustrative balance CAD');
   override.required=false;
-  controls.append(submitForm([field('Payment principal (CAD)',amount),field('Projection days',horizon),field('Payment timing',mode),field('Load method',method),
+  controls.append(submitForm([field('Payment principal (CAD)',amount),field('Projection days',horizon),field('Load method',method),
     field('Hypothetical balance for',overrideCard),field('Illustrative balance (CAD)',override)],'Apply scenario',()=>{
-      handlers.onScenario({amount:Math.round(Number(amount.value)*100),horizonDays:Number(horizon.value),mode:mode.value,method:method.value,
+      handlers.onScenario({amount:Math.round(Number(amount.value)*100),horizonDays:Number(horizon.value),method:method.value,
         overrideCard:overrideCard.value,balanceOverride:overrideCard.value?Math.round(Number(override.value)*100):null});
     }),node('p','Scenario edits do not change issuer balances or save payment plans. $500 planning unit for every method; fees estimated outside card balance.','muted'));
   root.append(controls);
   const overview=disclosure('Profile totals and evidence','schedule-overview'),timeline=[];
   for(const profile of view.profiles.filter(p=>!p.archived&&p.selected)){
-    const c=profile.selected,projection=decisions(state,c.card_id,settings,{now,amount:scenario.amount,horizonDays:scenario.horizonDays,method:scenario.method,mode:scenario.mode,
+    const c=profile.selected,projection=decisions(state,c.card_id,settings,{now,amount:scenario.amount,horizonDays:scenario.horizonDays,method:scenario.method,
       balanceOverride:scenario.overrideCard===c.card_id?scenario.balanceOverride:null});
     const item=card(profile.label+' · •'+c.card_last4);
     item.append(node('p',projection.fundedComplete?'Conditional funded schedule':'Funding blocked or unknown',projection.warnings.length?'warn':'muted'),

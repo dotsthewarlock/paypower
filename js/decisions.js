@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter} from './engine.js';
+import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved} from './engine.js';
 import {isPosted} from './model.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';
 export const RELOAD_CAP=1000000,CAUTION=800000,COBALT_CAP=250000;
@@ -11,8 +11,8 @@ export function monthBounds(t){
   const key=monthKey(t),[y,m]=key.split('-').map(Number),next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10);
   return {key,start:localMidnight(key+'-01'),end:localMidnight(next)};
 }
-const expiry=paymentExpiry;
-const loadExpiry=e=>Math.max(e.hi+LIMITS[2].hours*3600000+BUFFER,e.date?localMidnight(e.date,LIMITS[2].dateDays):0);
+const expiry=(e,w)=>Math.max(e.hi+w.hours*3600000+BUFFER,e.date?localMidnight(e.date,w.dateDays):0);
+const loadExpiry=e=>expiry(e,LIMITS[2]);
 const validTime=t=>Number.isSafeInteger(t)&&Number.isFinite(new Date(t).getTime());
 const sum=(rows,fn)=>rows.reduce((a,r)=>a+fn(r),0);
 const positive=n=>Math.max(0,n);
@@ -33,8 +33,8 @@ export function blockedSpans(events,w,amount){
 }
 export function nextPayment(events,now,amount=100000,horizon=now+30*D){
   if(!validTime(now)||!validTime(horizon)||!Number.isSafeInteger(amount)||amount<1||amount>100000)throw Error('Invalid payment scenario');
-  // A payment at t occupies [t,t+window); it must not intersect any bad span.
-  const forbidden=LIMITS.flatMap(w=>blockedSpans(events,w,amount).map(s=>({...s,lo:s.lo-w.hours*3600000+1}))).sort((a,b)=>a.lo-b.lo||a.hi-b.hi);
+  // A payment at t occupies [t,t+window+buffer); it must not intersect any bad span.
+  const forbidden=LIMITS.flatMap(w=>blockedSpans(events,w,amount).map(s=>({...s,lo:s.lo-w.hours*3600000-BUFFER+1}))).sort((a,b)=>a.lo-b.lo||a.hi-b.hi);
   let at=now,limiters=[];
   for(const f of forbidden){
     if(f.lo>at)break;
@@ -45,26 +45,12 @@ export function nextPayment(events,now,amount=100000,horizon=now+30*D){
   for(const l of limiters){const p=byWindow.get(l.hours);byWindow.set(l.hours,{...l,reasons:[...new Set([...(p?.reasons??[]),...l.reasons])]})}
   return {at:at<=horizon?at:null,release:at,limiters:[...byWindow.values()].sort((a,b)=>a.hours-b.hours)};
 }
-// Midnight selection is a local calendar operation; each candidate is rechecked
-// against every elapsed rolling window and all future reservations.
-export function nextMidnightPayment(events,from,amount=100000,horizon=from+30*D){
- let t=midnightAtOrAfter(from),limiters=[];
- while(t<=horizon){
-   const n=nextPayment(events,t,amount,horizon);
-   if(n.at===t)return {...n,limiters:limiters.length?limiters:n.limiters};
-   if(n.at===null)return n;
-   limiters=n.limiters;t=midnightAtOrAfter(n.at);
- }
- return {at:null,release:t,limiters};
-}
-export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='immediate'){
+export function paymentSchedule(events,now,amount=100000,horizon=now+30*D){
   if(horizon<now||horizon>now+30*D)throw Error('Payment horizon must be within 30 days');
-  if(!['immediate','midnight'].includes(mode))throw Error('Invalid payment mode');
-  const fixed=events.slice(),dates=[];let start=mode==='midnight'?now+1:now;
-  const solve=mode==='midnight'?nextMidnightPayment:nextPayment;
-  const first=solve(fixed,start,amount,horizon);
+  const fixed=events.slice(),dates=[];let start=now;
+  const first=nextPayment(fixed,start,amount,horizon);
   for(let i=0;i<30;i++){
-    const n=solve(fixed,start,amount,horizon);if(n.at===null)break;
+    const n=nextPayment(fixed,start,amount,horizon);if(n.at===null)break;
     dates.push({at:new Date(n.at).toISOString(),amount,fee:FEE,kind:'projection',limiters:n.limiters});
     fixed.push({lo:n.at,hi:n.at,date:null,amount,kind:'projection'});start=n.at;
   }
@@ -163,17 +149,16 @@ export function monthCapacity(events,now,balance,settings,rows=[]){
   }
   return {...used,available:n*LOAD_UNIT,restricted:positive(budget-n*LOAD_UNIT),rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,over:positive(used.monthly-RELOAD_CAP),reason:null};
 }
-export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate'}={}){
+export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null}={}){
   if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>30)throw Error('Invalid horizon');
   const card=state.cards.find(c=>c.card_id===cardId);
   if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)throw Error('Select active reloadable card');
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
   const evidence=accountEvents(state,account,now),end=now+horizonDays*D;
-  const schedule=paymentSchedule(evidence.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:nextMidnightPayment(evidence.events,now+1,amount,end),report=balances(state).find(b=>b.card.card_id===cardId);
+  const schedule=paymentSchedule(evidence.events,now,amount,end),report=balances(state).find(b=>b.card.card_id===cardId);
   const warnings=[...evidence.warnings];
-  if(mode==='midnight')warnings.push('Midnight trigger is a planning assumption; actual posting can occur later');
-  const commitments=evidence.pending.filter(r=>r.scheduled_at&&paymentInterval(r.scheduled_at,r.scheduled_precision).hi>=now)
-    .map(r=>({at:new Date(Math.max(now,paymentInterval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint,card_id:r.card_id,scheduled_at:r.scheduled_at,precision:r.scheduled_precision}));
+  const commitments=evidence.pending.filter(r=>r.scheduled_at&&interval(r.scheduled_at,r.scheduled_precision).hi>=now)
+    .map(r=>({at:new Date(Math.max(now,interval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint,card_id:r.card_id,scheduled_at:r.scheduled_at,precision:r.scheduled_precision}));
   const unknown=evidence.pending.filter(r=>!commitments.some(c=>c.fingerprint===r.fingerprint));
   if(unknown.length)warnings.push('Unresolved notices without future execution time; review in Activity');
   if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
@@ -201,7 +186,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
-  return {report,schedule,midnight,mode,commitments,recent,unknownExposure:sum(unknown,r=>r.amount_cents+FEE),knownReserve:sum(commitments,r=>r.amount+r.fee),projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
+  return {report,schedule,commitments,recent,unknownExposure:sum(unknown,r=>r.amount_cents+FEE),knownReserve:sum(commitments,r=>r.amount+r.fee),projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
 }
 export function cobaltBudget(settings,now,plans=[]){
   const m=monthBounds(now),r=settings.cobalt;
