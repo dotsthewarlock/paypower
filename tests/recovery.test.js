@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {empty,normalize,serialize,parseText} from '../js/model.js';
-import {balances,interval,earliest,plan,velocity,effectiveMatches,accountEvents,D,H,BUFFER,localMidnight} from '../js/engine.js';
+import {balances,interval,paymentInterval,earliest,plan,velocity,effectiveMatches,accountEvents,D,H,BUFFER,localMidnight} from '../js/engine.js';
 import {simulate,LOAD_FEES} from '../js/planning.js';
 import {fresh,validate,effective,change,undo,parseWorkspace,mergeSource,encode,activeChanges} from '../js/workspace.js';
 
@@ -10,9 +10,9 @@ const c=(id='card-A',suffix='1234',account='Demo-A',more={})=>({card_id:id,card_
 const r=(type,amount,t,bal=null,more={})=>({card_id:'card-A',card_last4:'1234',type,amount_cents:amount,reported_balance_cents:bal,occurred_at:at(t),timestamp_precision:'second',posted:!['bill_created','payment_plan'].includes(type),evidence_status:'confirmed',...more});
 const state=async(records=[],cards=[c()],resolutions=[])=>normalize({...empty(),cards,records,resolutions,coverage:[{from:at(now-35*D),through:at(now),source:'synthetic',complete:true}]});
 const profile=(account='Demo-A',name='Demo Alpha',current=null,archived=false)=>({account,label:name,current,archived});
-test('minute precision covers complete minute and applies one safety buffer',()=>{
+test('minute precision preserves evidence range but payment eligibility uses recorded minute',()=>{
  const e=interval(at(now),'minute');assert.equal(e.hi,now+59999);
- assert.equal(earliest([{...e,amount:100000}],now,100000),now+59999+D+BUFFER);
+ assert.equal(earliest([{...paymentInterval(at(now),'minute'),amount:100000}],now,100000),now+D);
  const d=interval('2026-11-01T00:00:00.000Z','date');
  assert.equal(d.hi-d.lo+1,25*H);
 });

@@ -2,7 +2,8 @@ import {empty,normalize,serialize} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
-import {isoTimestamp} from '../lib/validation.js';
+import {scheduledMidnight,accountEvents} from './engine.js';
+import {nextPayment} from './decisions.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
@@ -10,7 +11,7 @@ const byId=id=>document.getElementById(id);
 const file=byId('file'),commit=byId('commit'),preview=byId('preview');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let incoming=null,previewSnapshot=null,generation=0,busy=false,stale=false,storageFault=false,selected='all',section='overview';
-let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',balanceOverride:null};
+let scenario={amount:100000,horizonDays:30,mode:'immediate',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
@@ -100,7 +101,7 @@ async function restoreSettings(chosen){
 }
 function resetSettings(){if(window.confirm('Delete local planning settings and restore defaults? Transaction data stays unchanged.'))return saveSettings(null,true)}
 function setScenario(next){
-  if(!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>30||
+  if(!['immediate','midnight'].includes(next.mode)||!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>30||
     (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
   scenario=next;render();notify('Illustrative scenario updated; no ledger changes.');
 }
@@ -141,8 +142,9 @@ function savePlan(cardId,amount,when){
   return mutate(async()=>{
     const card=view.data.cards.find(c=>c.card_id===cardId),p=view.profiles.find(p=>!p.archived&&p.selected?.card_id===cardId);
     if(!card||!p||!eligible(card))throw Error('Select a current active reloadable card');
-    const cents=Math.round(Number(amount)*100),validTime=isoTimestamp(when),at=validTime===null?NaN:Date.parse(validTime);
-    if(!Number.isSafeInteger(cents)||cents<1||cents>100000||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(when)||!Number.isFinite(at)||at<=Date.now())throw Error('Enter a future ISO execution time and valid principal');
+    const cents=Math.round(Number(amount)*100),at=scheduledMidnight(when),now=Date.now();
+    if(!Number.isSafeInteger(cents)||cents<1||cents>100000||at<=now)throw Error('Choose a future Toronto midnight and valid principal');
+    if(nextPayment(accountEvents(view.data,card.account_id,now).events,at,cents,at).at!==at)throw Error('Selected midnight conflicts with modeled rolling limits or reservations');
     const record={card_id:cardId,card_last4:card.card_last4,type:'payment_plan',amount_cents:cents,reported_balance_cents:null,
       occurred_at:new Date(Math.floor(Date.now()/1000)*1000).toISOString(),timestamp_precision:'second',posted:false,evidence_status:'user',
       scheduled_at:new Date(at).toISOString(),scheduled_precision:'second',discriminator:'plan-'+crypto.randomUUID().slice(0,30)};

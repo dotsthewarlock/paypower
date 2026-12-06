@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "policy_id": "paypower.bill_pay.velocity",
   "verified_on": "2026-12-04",
   "currency": "CAD",
@@ -39,12 +39,12 @@
   "preferred_payment_principal": 100000,
   "operational_weekly_principal_target": 200000,
   "operational_target_is_hard_limit": false,
-  "known_timestamp_buffer_seconds": 60,
+  "known_timestamp_buffer_seconds": 0,
   "date_only_policy": "local_calendar_offset_then_check_range",
   "pending_policy": "reserve_unknown_or_known_commitments; unknown range prevents confident scheduling",
   "double_buffer": false,
   "payee_receipt_is_separate_from_debit": true,
-  "timestamp_precision_policy": "minute is [minute start, minute end]; second uses stated second; add existing 60-second safety buffer once after latest plausible execution; date uses conservative calendar fallback and elapsed check",
+  "timestamp_precision_policy": "Recorded-minute operational boundary (user-confirmed); seconds use recorded second. Date-only retains conservative Toronto calendar fallback and elapsed upper bound. No additional Bill Pay delay. Original evidence precision retained.",
   "reload_planning": {
     "standard_unit_cents": 50000,
     "maximum_balance_cents": 1000000,
@@ -65,6 +65,19 @@
     ],
     "method_timing": "Load confirmed before modeled payment; $500 unit for all methods, not maximum for Interac/direct deposit; no issuer approval inferred.",
     "primary_card": "Only the primary card can be loaded; current-card selection is user planning metadata, not issuer evidence of primary status.",
-    "minimum_load_cents": 2000
+    "minimum_load_cents": 2000,
+    "known_timestamp_buffer_seconds": 60
+  },
+  "scheduled_trigger": {
+    "timezone": "America/Toronto",
+    "local_time": "00:00",
+    "status": "user-confirmed planning assumption, not independently issuer verified",
+    "actual_posting": "actual issuer debit timestamp remains authoritative",
+    "historical_overnight_cohort": {
+      "count": 40,
+      "median_local": "01:35",
+      "at_minute_35": 38,
+      "classification": "inferred overnight posting; not confirmed scheduled cohort"
+    }
   }
 }
