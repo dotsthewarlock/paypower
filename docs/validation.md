@@ -1,8 +1,17 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.3.5 release — 2026-12-06
+
+**Current authoritative checkpoint: deployed; G8 owner-native acceptance pending; HOLD.**
+
+- Exact forward source `aabc0ef600f43c2f9d88950339caedc1203b83d7`; exact Pages static revision `67e4cc68487e01d35211523e7e880f15ce7ae227`. Expected-head guarded promotion from source `9dbeb56ee12a1014eb52a1016452df6eb0f78f16` and static `1d824efd9b08a730b21fe87447f77bd18a8c8df6`. [Pages run 47615593858](https://github.com/dotsthewarlock/paypower/actions/runs/47615593858) succeeded for the exact static revision. This establishes deployment, not independent issuer behavior or native acceptance.
+- S1–S4/V1–V3: funding-aware bounded 30-day midnight recommendation, prior funding of existing commitments, strict advance-only reload path, explicit reservation save with revalidation, separate current/projected utilization and expiry/count; original scenario and immediate/manual eligibility retained. Existing storage/schema/ZIP/Cobalt/recovery contracts retained. Candidate validation and visual artifact evidence belong to the exact forward candidate; documentation-only successor does not modify runtime or require a repeat deployment.
+- Source rollback for the documentation successor is prepared at `rollback/paypower-v035-doc-source` with the protected v0.3.4 documentation-successor tree and the exact current documentation commit as parent. Original candidate rollback and static rollback retained. Only use guarded expected-head updates and verify actual state; preserve unrelated changes and private backups.
+- G8: owner-native observation remains open. Check recommended date/funding pairing, existing commitments and manual override, explicit reservation save, and distinct current/projected dashboard progress. Midnight remains a planning assumption; no provider calls or automation, no new dependencies or private-data publication. No further implementation or publication authorized.
+
 ## v0.3.4 release and native acceptance — 2026-12-06
 
-**Current authoritative checkpoint: deployed, owner-accepted, HOLD.** Earlier sections below retain historical evidence and status at their respective checkpoints; they do not represent current release authority.
+**Historical checkpoint: deployed, owner-accepted, HOLD at closure.** Earlier sections below retain historical evidence and status at their respective checkpoints; they do not represent current release authority.
 
 - Accepted source `cdc0caa7071326c1dda20954682eb213edff6f25`; [exact-candidate CI run 47611657535](https://github.com/dotsthewarlock/paypower/actions/runs/47611657535) succeeded, including offline regressions (74/74 per prior acceptance record), schema/synthetic validation, advisory check, bounded headless Chromium compatibility and desktop/mobile smoke. G1–G7 retained; no repeated CI or new visual review claimed by this closure.
 - Production static revision `1d824efd9b08a730b21fe87447f77bd18a8c8df6`; [Pages run 47611852378](https://github.com/dotsthewarlock/paypower/actions/runs/47611852378) succeeded. Previously verified 14/14 runtime Git blob matches against the accepted source. Independent live HTTP byte verification remains unavailable; owner native observations are separate evidence. PayPower-specific owner-approved procedural enforcement retained, not server-enforced protection.
