@@ -108,7 +108,7 @@ function addLoads(events,loads,at,n,method){
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
-export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false){
+export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
   if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
   const initial=physical,history=events.slice(),loads=[],result=[];
@@ -120,7 +120,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
   for(let i=0;i<points.length;i++){
     const t=points[i];if(blocked)break;
     const room=reloadRoom(history,t,physical,settings).room;
-    const n=advanceOnly&&rows.some(r=>Date.parse(r.at)===t)?0:Math.min(left,Math.floor(room/LOAD_UNIT));
+    const n=Math.min(left,Math.floor(room/LOAD_UNIT));
     if(n){addLoads(history,loads,t,n,method);physical+=n*LOAD_UNIT;left-=n;const exp=t+30*D+BUFFER;if(exp<=end&&!points.includes(exp)){points.push(exp);points.sort((a,b)=>a-b)}}
     while(idx<rows.length&&Date.parse(rows[idx].at)===t){
       const r=rows[idx++],debit=r.amount+r.fee;cumulative+=debit;
@@ -138,7 +138,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
     let need=r.standard_reload_count;
     while(need>0&&li<loads.length){
       const l=loads[li],take=Math.min(need,l.count-offset);
-      allocated.push({...l,count:take,amount:take*LOAD_UNIT,fee:take*LOAD_FEES[method],deadline:r.at,...(advanceOnly?{paymentKind:r.kind,paymentFingerprint:r.fingerprint??null}:{})});
+      allocated.push({...l,count:take,amount:take*LOAD_UNIT,fee:take*LOAD_FEES[method],deadline:r.at});
       need-=take;offset+=take;if(offset===l.count){li++;offset=0}
     }
   }
@@ -214,45 +214,4 @@ export function cobaltBudget(settings,now,plans=[]){
     if(n>0){allocations.push({...p,count:n,charge:n*unit});available-=n*unit}
   }
   return {known:true,reset:m.end,used,posted:r.posted,pending:r.pending,remaining,projectedRemaining:available,asOf:r.asOf,allocations,assumed:settings.cobaltAssumed};
-}
-
-// No unrelated hypothetical payments compete for recommendation funding.
-export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null}={}){
- const card=state.cards.find(c=>c.card_id===cardId);
- const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
- if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
- const end=now+30*D,evidence=accountEvents(state,card.account_id,now),report=balances(state).find(b=>b.card.card_id===cardId);
- const commitments=evidence.pending.filter(r=>r.scheduled_at&&paymentInterval(r.scheduled_at,r.scheduled_precision).hi>=now).map(r=>({at:new Date(Math.max(now,paymentInterval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint,card_id:r.card_id,scheduled_at:r.scheduled_at,precision:r.scheduled_precision}));
- let existingFunding=null;
- const stop=reason=>({...fail(reason),commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
- if(report.balance===null||!report.as_of||Date.parse(report.as_of)>now)return stop('Balance unavailable or future-dated');
- if(commitments.some(r=>r.card_id!==cardId))return stop('Review funding ownership of existing reservations');
- if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Past scheduled/.test(w)))return stop('Reconcile payment evidence before recommending another reservation');
- if(LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end)))return stop('Existing reservations may exceed modeled limits');
- const fixed=commitments.filter(r=>Date.parse(r.at)<=end),outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee),history=reloadEvents(state,card.account_id);
- existingFunding=fundTimeline(history,fixed,now,report.balance,settings,method,outside,true);
- if(!existingFunding.complete)return stop('Existing reservations require funding review before adding another payment');
- const exact=at!==null;
- let t=exact?at:nextMidnightPayment(evidence.events,now+1,amount,end).at;
- while(t!==null&&t>now&&t<=end){
-  if(midnightAtOrAfter(t)!==t||nextPayment(evidence.events,t,amount,t).at!==t)break;
-  if(!commitments.some(r=>r.amount===amount&&Date.parse(r.scheduled_at)===t)){
-   const candidate={at:new Date(t).toISOString(),amount,fee:FEE,kind:'suggestion'};
-   const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
-   const funding=fundTimeline(history,rows,now,report.balance,settings,method,outside,true);
-   if(funding.complete&&funding.loads.every(l=>Date.parse(l.at)<Date.parse(l.deadline))){
-    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(evidence.events,t,{lo:t,hi:t,date:null,amount,kind:'suggestion'}),conditional:true};
-   }
-  }
-  if(exact)break;
-  t=nextMidnightPayment(evidence.events,t+1,amount,end).at;
- }
- return stop('No fundable eligible midnight within modeled horizon; review balance, reload capacity and reservations');
-}
-export function paymentProgress(events,at,suggestion=null){
- const all=suggestion?[...events,suggestion]:events;
- return LIMITS.map(w=>{
-  const active=all.filter(e=>e.lo<=at&&paymentExpiry(e,w)>at),parts=['posted','pending','uncertain','suggestion'].map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
-  return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
- });
 }

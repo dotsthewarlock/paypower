@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.3.5",
+  "candidate": "0.3.4",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -117,7 +117,7 @@
   },
   "acquisition_timing_refinement": {
     "version": "0.3.4",
-    "status": "deployed_owner_accepted_superseded_by_v035",
+    "status": "deployed_owner_accepted_hold",
     "baseline": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
     "pages_baseline": "3e233bb8816acf7dd7cd449add30675f0234bb53",
     "scope": "T1-T8 I1-I6 C1-C7 and bounded recovery",
@@ -132,22 +132,5 @@
     "native_acceptance": "owner_confirmed_5_of_5_2026-12-06",
     "current_evidence": "docs/validation.md",
     "further_publication_authorized": false
-  },
-  "scheduling_refinement": {
-    "version": "0.3.5",
-    "status": "deployed_native_acceptance_pending_hold",
-    "baseline": "9dbeb56ee12a1014eb52a1016452df6eb0f78f16",
-    "protected_runtime": "cdc0caa7071326c1dda20954682eb213edff6f25",
-    "pages_baseline": "1d824efd9b08a730b21fe87447f77bd18a8c8df6",
-    "scope": "S1-S4 V1-V3 G1-G8",
-    "checkpoint": "docs/v035-spec.md",
-    "publication": "owner_authorized_after_G1_G6",
-    "candidate": "aabc0ef600f43c2f9d88950339caedc1203b83d7",
-    "static_release": "67e4cc68487e01d35211523e7e880f15ce7ae227",
-    "pages_run": 47615593858,
-    "native_acceptance": "pending_owner",
-    "further_publication_authorized": false,
-    "current_evidence": "docs/validation.md",
-    "source_rollback_branch": "rollback/paypower-v035-doc-source"
   }
 }

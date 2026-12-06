@@ -2,14 +2,14 @@
 :root {
  color-scheme:light dark;--bg:#f3f6f7;--surface:#fff;--container:#e4ecf0;--surface-low:#edf2f4;--ink:#17272f;--muted:#485961;--line:#687b84;--divider:#cbd6dc;
  --primary:#355d75;--on-primary:#fff;--primary-container:#dfeaf2;--on-primary-container:#17374b;
- --reserved:#69499b;--suggested:#8a5dbe;--loaded:#28644e;--available:#326b90;--restricted:#845100;--critical:#b3261e;--track:#dce5e9;
+ --loaded:#28644e;--available:#326b90;--restricted:#845100;--critical:#b3261e;--track:#dce5e9;
  --warning-bg:#fff0d6;--warning-ink:#684000;--error-bg:#fce4e1;--error-ink:#851b17;--success-bg:#dceee4;--success-ink:#20543e;
  --focus:#355d75;--touch:48px;--radius:16px;--nav-height:72px;font:16px/1.4 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
 }
 @media(prefers-color-scheme:dark){:root{
  --bg:#111b21;--surface:#1d272d;--container:#2a3943;--surface-low:#243239;--ink:#e4edf2;--muted:#bccbd3;--line:#8b9ca6;--divider:#465762;
  --primary:#a5cbe3;--on-primary:#17374b;--primary-container:#314f63;--on-primary-container:#dfeaf2;
- --reserved:#d1b9ff;--suggested:#b99ae6;--loaded:#b8dac8;--available:#a5cbe3;--restricted:#e3c181;--critical:#ffb4ab;--track:#394b55;
+ --loaded:#b8dac8;--available:#a5cbe3;--restricted:#e3c181;--critical:#ffb4ab;--track:#394b55;
  --warning-bg:#44351e;--warning-ink:#f6d292;--error-bg:#522a29;--error-ink:#ffb4ab;--success-bg:#294b3d;--success-ink:#b8dac8;--focus:#a5cbe3;
 }}
 *{box-sizing:border-box}
@@ -155,17 +155,3 @@ tr:last-child td{border-bottom:0}
 
 /* Destructive workspace action is separate from routine acquisition. */
 button.destructive{color:var(--error-ink);border-color:var(--critical)}
-
-/* Distinct evidence states; labels and meter descriptions remain authoritative. */
-.meter-reserved{fill:var(--reserved)}
-.meter-suggested{fill:var(--suggested)}
-.recommendation{border-inline-start:3px solid var(--reserved);padding:6px 8px;display:grid;gap:4px;min-width:0}
-.recommendation h4{margin:0}
-.recommendation-date,.reservation-text{color:var(--reserved);overflow-wrap:anywhere}
-.recommendation button{justify-self:start}
-.upcoming{display:grid;gap:3px;font-size:.8125rem}
-.reserved-event{border-inline-start:3px solid var(--reserved)}
-.load-event{border-inline-start:3px solid var(--loaded)}
-.suggested-event{border-inline-start:3px dashed var(--suggested)}
-.load-text{color:var(--loaded)}
-.suggestion-text{color:var(--reserved);border-inline-start:2px dashed var(--suggested);padding-inline-start:5px}
