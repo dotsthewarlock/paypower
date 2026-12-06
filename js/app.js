@@ -11,7 +11,8 @@ const file=byId('file'),commit=byId('commit'),preview=byId('preview');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let incoming=null,previewSnapshot=null,generation=0,busy=false,stale=false,storageFault=false,selected='all',section='overview';
 let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',balanceOverride:null};
-let settings=readSettings(localStorage),settingsBusy=false;
+function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
+let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
 const notify=message=>{byId('notice').textContent=message};
 function syncControls(){
@@ -159,8 +160,9 @@ byId('export-canonical').addEventListener('click',()=>{
 });
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
 window.addEventListener('storage',e=>{
-  if(e.key===SETTINGS_KEY){settings=readSettings(localStorage);render();notify('Planning settings refreshed from another tab.');return}
+  if(e.key===SETTINGS_KEY){settings=loadPlanningSettings();render();notify('Planning settings refreshed from another tab.');return}
   if(e.key!==KEY&&e.key!==LEGACY_KEY&&e.key!==null)return;
+  if(e.key===null)settings=loadPlanningSettings();
   stale=true;resetPreview();notify('Workspace changed in another tab. Reload before editing.');
 });
 try{
@@ -170,4 +172,5 @@ try{
   view=await effective(bundle);
   if(snapV1!==null&&snapV2===null)notify('RC2 data loaded without modifying its storage. First v2 save creates a separate workspace.');
 }catch(e){storageFault=true;notify('Stored workspace could not be opened. No changes will be saved: '+e.message)}
+if(settings.error&&!storageFault)notify('Planning settings unreadable; defaults shown. Restore or reset in Workspace.');
 render();syncControls();

@@ -121,3 +121,5 @@ nav {grid-template-columns:repeat(5,minmax(0,1fr))}
 .date-tile {background:var(--surface-soft);padding:7px;border-radius:8px;font-size:.82rem;overflow-wrap:anywhere}
 .date-tile p {margin-top:3px}
 @media(max-width:500px){nav button{font-size:.75rem;padding-inline:2px}.capacity-line{grid-template-columns:86px minmax(35px,1fr) 65px;gap:5px}.date-tile{padding:5px}}
+
+.capacity-meter.threshold progress {accent-color:#b3261e}

@@ -96,7 +96,7 @@ function addLoads(events,loads,at,n,method){
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
 export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
-  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||reserve>physical||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
+  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
   const initial=physical,history=events.slice(),loads=[],result=[];
   const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total+reserve-initial)/LOAD_UNIT);
   let left=target,done=0,previous=0,cumulative=0,idx=0,blocked=false;
@@ -165,6 +165,8 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
   if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D))warnings.push('Recent unexplained balance changes');
+  if(state.cards.filter(c=>c.account_id===account&&c.status==='active'&&c.reloadable===true&&!c.replacement_card_id).length>1)warnings.push('Multiple active cards; verify primary load card and shared balance');
+  if(method==='interac'||method==='direct_deposit')warnings.push('Reload method availability and timing need confirmation');
   if(card.evidence_status!=='confirmed'&&card.evidence_status!=='user')warnings.push('Card lifecycle inferred');
   if(schedule.fixedConflict)warnings.push('Existing fixed events may exceed modeled limits');
   const loads=reloadEvents(state,account);
@@ -177,7 +179,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee);
   const balance=balanceOverride??report.balance;
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
-  const usable=otherCard||balance===null||balance<outside||report.as_of&&Date.parse(report.as_of)>now?null:balance;
+  const usable=otherCard||balance===null||report.as_of&&Date.parse(report.as_of)>now?null:balance;
   const funded=fundTimeline(loads,rows,now,usable,settings,method,outside);
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,usable,settings,funded.rows);

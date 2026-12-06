@@ -9,3 +9,5 @@ Protected source 2f42735de498942d2decc10a057a4210d7b9c8b4; protected Pages a9f87
 - G1-G6 exact candidate syntax/scope, independent solver, funding/capacity/rewards tests, existing regressions, browser responsive/interaction acceptance; G7 guarded exact release; G8 native acceptance. One Node-first batch before browser install; no private fixtures. No production changes until gates pass.
 
 Status: preparation; no acceptance result yet.
+
+Candidate preparation: implemented pure decision model, isolated local settings and two-page UI, independent bounded exhaustive scheduling reference, funding/expiration/Cobalt and storage tests; full v0.3.1 regression retained. One full candidate CI is Node-first, then pinned browser and targeted affected regression. Await actual test results. No production promotion.
