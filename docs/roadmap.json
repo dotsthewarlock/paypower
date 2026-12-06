@@ -91,11 +91,11 @@
     "gates": "G1-G8",
     "publication": "authorized_after_G1_G6",
     "checkpoint": "docs/v032-spec.md",
-    "candidate": "a52b36be6e3ed28b91be281a8166bcb2d4d56e68",
-    "acceptance_run": 47603989825,
+    "candidate": "670c0ff892618eb859336912deade04daeef056f",
+    "acceptance_run": 47604141070,
     "static_release": "5bed26b26a1e5f08b4de1e77433a645f70676090",
     "static_tree": "dc6465bb8570a5fc1ebbf1511a8fc3c6a0274aa3",
-    "source_rollback": "7fa015eae252c3754239e0a27c7e73b066f5c0b6",
+    "source_rollback": "3c686c76a9ed412a6678480de9a534c171cb1842",
     "pages_rollback": "74d0126aa0c6f1a81f3f4e42c12ebe3d1132d36b"
   }
 }
