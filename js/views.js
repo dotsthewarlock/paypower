@@ -308,7 +308,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now()){
   const legend=node('div',undefined,'capacity-legend');for(const [cls,label] of [['loaded','Loaded'],['available','Available'],['restricted','Restricted']])legend.append(node('span',label,'legend-'+cls));root.append(legend);
   const cb=cobaltBudget(settings,now,combined),shared=card('Shared Cobalt · 5×');shared.dataset.resetAt=String(cb.reset);
   if(!cb.known)shared.append(node('p','Unknown utilization — reconcile posted and pending eligible charges.','caution-text'));
-  else{shared.append(meterLine('Monthly 5×',cb.used,250000,settings,{critical:cb.used>=250000,extra:'Posted '+money(cb.posted)+' · pending '+money(cb.pending),exact:true}),row('Reconciled',date(cb.asOf)),row('Reset (ET)',date(cb.reset)+' · '+countdown(cb.reset,now)));
+  else{shared.append(meterLine('Monthly 5×',cb.used,250000,settings,{critical:cb.used>=250000,segments:[['loaded',Math.min(cb.posted,250000)],['restricted',Math.min(cb.pending,Math.max(0,250000-cb.posted))],['available',cb.remaining]],available:cb.remaining,extra:'Posted '+money(cb.posted)+' · pending '+money(cb.pending)+' · remaining '+money(cb.remaining),exact:true}),row('Posted eligible',money(cb.posted)),row('Pending eligible',money(cb.pending)),row('Remaining modeled 5×',money(cb.remaining)),row('Reconciled',date(cb.asOf)),row('Reset (ET)',date(cb.reset)+' · '+countdown(cb.reset,now)));
     if(cb.assumed){const more=disclosure('Hypothetical Cobalt allocation','cobalt-allocation');more.append(row('Remaining after allocation',money(cb.projectedRemaining)));for(const l of cb.allocations)more.append(row(l.profile+' · '+date(l.deadline),l.count+' loads · '+money(l.charge)));shared.append(more)}}
   shared.append(node('p','Eligibility unverified · rewards never delay Bill Pay.','muted'),keyed(button('Reconcile Cobalt',()=>go('workspace','planning-settings')),'reconcile-cobalt'));root.append(shared,node('p','Conditional projections · ET · reload ceilings are not confirmed issuer rules.','muted page-foot'));
 }
@@ -326,9 +326,9 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
     if((posted.value==='')!==(pending.value==='')){handlers.onError('Enter both Cobalt totals or leave both blank.');return}
     handlers.onSave({...settings,rolling:rolling.checked,calendar:calendar.checked,cobaltAssumed:assumed.checked,cobalt:posted.value===''?null:{month:monthKey(now),posted:Math.round(Number(posted.value)*100),pending:Math.round(Number(pending.value)*100),asOf:Date.now()}});
   }));
-  const file=node('input');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Restore planning settings JSON');
-  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset),file,button('Restore planning settings',()=>handlers.onRestore(file.files[0])));
-  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restoring one never changes the other.','muted'),actions);root.append(item);
+  // Restore settings through the unified Workspace importer.
+  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset));
+  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restore via the unified importer. Cobalt snapshots replace only current-month eligible posted and pending totals.','muted'),actions);root.append(item);
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now()){
   const state=view.data,cards=profileCards(view);

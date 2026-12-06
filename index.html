@@ -14,7 +14,7 @@
       <h1>PayPower</h1>
       <p class="muted">Bill Pay & reload planner</p>
     </div>
-    <span class="version">0.3.3</span>
+    <span class="version">0.3.4</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
     <button type="button" data-view="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M6 15h5"/></svg><span>Bill Pay</span></button>
@@ -32,12 +32,12 @@
     <section id="workspace" hidden>
       <h2>Workspace</h2>
       <div class="card">
-        <h3>Import records</h3>
-        <p>Merge canonical JSON or ZIP to add records and skip duplicates. Existing history is retained.</p><p class="muted">A full workspace backup is a separate, explicitly confirmed replacement.</p>
+        <h3>Import records or Cobalt snapshot</h3>
+        <p>Choose JSON or ZIP to validate and import immediately. Existing transaction history is retained; duplicates are skipped. Full backups require confirmation.</p>
         <label for="file">JSON or ZIP file</label>
         <input id="file" type="file" accept="application/json,.json,application/zip,application/x-zip-compressed,.zip">
-        <div id="preview" aria-live="polite"></div>
-        <button class="primary" id="commit" type="button" disabled>Merge import</button>
+        <div class="actions"><button id="undo-import" type="button" disabled>Undo last import</button></div>
+        <p id="recovery-status" class="muted" role="status">Checking recovery…</p>
       </div>
       <details class="card workspace-group" data-disclosure="backup"><summary>Private backups</summary>
         <p>Full backup includes source observations, profile settings, local plans and reversible corrections.</p>
@@ -45,6 +45,7 @@
         <button id="export-canonical" type="button">Export canonical v1</button>
         <p class="muted">Canonical export is for RC2-compatible data portability; it omits local profile labels and correction history. RC2 storage is retained separately.</p>
         <p class="muted">Keep backups privately. Clearing browser data can remove records. Export separate planning settings below as well.</p>
+        <button id="clear-workspace" class="destructive" type="button">Clear current workspace</button><p class="muted">Confirmed clear retains protected RC2 and planning settings, but removes current records, local changes and import undo.</p>
       </details>
       <details class="card workspace-group" data-disclosure="planning"><summary>Planning settings · Cobalt</summary><div id="planning-settings"></div></details>
       <details class="card workspace-group" data-disclosure="management"><summary>Profiles and cards</summary><div id="management"></div></details>
