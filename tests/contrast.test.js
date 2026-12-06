@@ -8,6 +8,6 @@ function ratio(a,b){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.0
 test('semantic text, controls and meter-track contrast in both themes',()=>{
  const split=css.indexOf('@media(prefers-color-scheme:dark)'),light=colors(css.slice(0,split)),dark={...light,...colors(css.slice(split,css.indexOf('*{box-sizing',split)))};
  const textPairs=[['ink','bg'],['ink','surface'],['ink','container'],['ink','surface-low'],['muted','bg'],['muted','surface'],['muted','surface-low'],['primary','bg'],['primary','surface'],['on-primary','primary'],['on-primary-container','primary-container'],['warning-ink','warning-bg'],['warning-ink','surface'],['warning-ink','bg'],['error-ink','error-bg'],['error-ink','surface'],['error-ink','surface-low'],['success-ink','success-bg']];
- const graphicPairs=['primary','loaded','available','restricted','critical','reserved','suggested'].map(x=>[x,'track']).concat([['line','surface'],['focus','surface'],['focus','primary-container']]);
+ const graphicPairs=['primary','loaded','available','restricted','critical'].map(x=>[x,'track']).concat([['line','surface'],['focus','surface'],['focus','primary-container']]);
  for(const [theme,c] of [['light',light],['dark',dark]])for(const [pairs,min] of [[textPairs,4.5],[graphicPairs,3]])for(const [a,b] of pairs){const r=ratio(c[a],c[b]);assert.ok(r>=min,theme+' '+a+'/'+b+' '+r.toFixed(2)+' < '+min)}
 });

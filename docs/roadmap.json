@@ -132,15 +132,5 @@
     "native_acceptance": "owner_confirmed_5_of_5_2026-12-06",
     "current_evidence": "docs/validation.md",
     "further_publication_authorized": false
-  },
-  "scheduling_refinement": {
-    "version": "0.3.5",
-    "status": "candidate_prepared_pre_release_gates_pending",
-    "baseline": "9dbeb56ee12a1014eb52a1016452df6eb0f78f16",
-    "protected_runtime": "cdc0caa7071326c1dda20954682eb213edff6f25",
-    "pages_baseline": "1d824efd9b08a730b21fe87447f77bd18a8c8df6",
-    "scope": "S1-S4 V1-V3 G1-G8",
-    "checkpoint": "docs/v035-spec.md",
-    "publication": "owner_authorized_after_G1_G6"
   }
 }
