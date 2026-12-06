@@ -26,6 +26,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           for f in js/*.js lib/*.js; do node --check "$f"; done
           npm test
+          python -m py_compile tests/browser_v033.py
+          git diff --exit-code 670c0ff892618eb859336912deade04daeef056f HEAD -- js/decisions.js js/engine.js js/planning.js js/model.js js/workspace.js js/settings.js js/zip-import.js lib/storage.js lib/validation.js docs/transaction-schema.json
       - name: Install test-only dependencies
         run: |
           python -m venv "$RUNNER_TEMP/paypower-validate"
