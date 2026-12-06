@@ -21,19 +21,24 @@ function parseJournal(raw){
  if(raw===null)return null;
  if(raw.length>3*MAX_BYTES+65536)throw Error('Oversized import recovery checkpoint');
  const j=JSON.parse(raw);
- if(!exact(j,['format','key','beforeHash','afterHash','legacyHash','previous','next'])||j.format!==RECOVERY_KEY||!targets.includes(j.key)||!hex(j.beforeHash)||!hex(j.afterHash)||!hex(j.legacyHash))throw Error('Unreadable import recovery checkpoint');
+ if(j?.format!==RECOVERY_KEY)throw Error('Unreadable import recovery checkpoint');
+ if(exact(j,['format','active'])){assertCheckpoint(j.active);return j}
+ if(!exact(j,['format','key','beforeHash','afterHash','legacyHash','previous','next'])||!targets.includes(j.key)||!hex(j.beforeHash)||!hex(j.afterHash)||!hex(j.legacyHash))throw Error('Unreadable import recovery checkpoint');
  assertCheckpoint(j.previous);assertCheckpoint(j.next);
  if(j.next&&(j.next.key!==j.key||j.next.afterHash!==j.afterHash||j.next.legacyHash!==j.legacyHash))throw Error('Inconsistent import recovery checkpoint');
  return j;
 }
 export async function recoveryState(storage){
  const raw=storage.getItem(RECOVERY_KEY),j=parseJournal(raw);
- if(!j)return {raw,active:null};
- const target=storage.getItem(j.key),legacy=storage.getItem(LEGACY_KEY),legacyHash=await hash(legacy),current=await hash(target);
- const candidate=legacyHash!==j.legacyHash?null:current===j.afterHash?j.next:current===j.beforeHash?j.previous:null;
- const active=candidate&&candidate.legacyHash===legacyHash&&await hash(storage.getItem(candidate.key))===candidate.afterHash?candidate:null;
- if(storage.getItem(RECOVERY_KEY)!==raw||storage.getItem(j.key)!==target||storage.getItem(LEGACY_KEY)!==legacy)throw Error('Recovery changed in another tab; retry');
- return {raw,active};
+ if(!j)return {raw,active:null,pending:false};
+ const legacy=storage.getItem(LEGACY_KEY),legacyHash=await hash(legacy);
+ const pending=!Object.hasOwn(j,'active'),target=pending?storage.getItem(j.key):null;
+ const current=pending?await hash(target):null;
+ const candidate=pending?(legacyHash!==j.legacyHash?null:current===j.afterHash?j.next:current===j.beforeHash?j.previous:null):j.active;
+ const candidateRaw=candidate?storage.getItem(candidate.key):null;
+ const active=candidate&&candidate.legacyHash===legacyHash&&await hash(candidateRaw)===candidate.afterHash?candidate:null;
+ if(storage.getItem(RECOVERY_KEY)!==raw||(pending&&storage.getItem(j.key)!==target)||storage.getItem(LEGACY_KEY)!==legacy||(candidate&&storage.getItem(candidate.key)!==candidateRaw))throw Error('Recovery changed in another tab; retry');
+ return {raw,active,pending,invalidated:!!candidate&&!active};
 }
 export function withRecoveryLocks(locks,fn){
  if(!locks)throw Error('Automatic import and recovery require browser Web Locks; use a supported secure browser');
@@ -43,34 +48,47 @@ function check(storage,key,expected,legacy){
  if(!targets.includes(key)||!rawOK(expected)||storage.getItem(key)!==expected||storage.getItem(LEGACY_KEY)!==legacy)throw Error('Workspace or settings changed in another tab; reload');
 }
 function write(storage,key,value){if(value===null)storage.removeItem(key);else storage.setItem(key,value)}
-// Caller holds both locks and has validated both the next state and undo preimage.
+// Settle pending markers before ANY subsequent mutation under both locks.
+// This prevents a later return to identical bytes from reviving a spent undo.
+export async function settleRecovery(storage){
+ const s=await recoveryState(storage);
+ if(s.pending||s.invalidated){
+   if(storage.getItem(RECOVERY_KEY)!==s.raw)throw Error('Recovery changed in another tab; reload');
+   write(storage,RECOVERY_KEY,s.active?JSON.stringify({format:RECOVERY_KEY,active:s.active}):null);
+   return {raw:storage.getItem(RECOVERY_KEY),active:s.active,pending:false};
+ }
+ return s;
+}
+// Caller holds both locks and validates target state and undo preimage.
 export async function transition(storage,key,expected,next,legacy,kind='import'){
- if(!rawOK(next)||!['import','undo'].includes(kind))throw Error('Invalid import transition');
+ if(!rawOK(next)||!['import','undo','replace','clear'].includes(kind))throw Error('Invalid import transition');
  check(storage,key,expected,legacy);
- if(expected===next)return false;
- const state=await recoveryState(storage);
+ if(expected===next&&kind!=='clear')return {changed:false,cleanupPending:false};
+ let state;
+ try{state=await settleRecovery(storage)}catch(e){
+   if(kind!=='clear')throw e;
+   // Explicit clear may discard an unreadable journal, but never replay it.
+   state={raw:storage.getItem(RECOVERY_KEY),active:null};
+ }
  const beforeHash=await hash(expected),afterHash=await hash(next),legacyHash=await hash(legacy);
  const checkpoint=kind==='import'?{key,before:expected,afterHash,legacyHash}:null;
  const j={format:RECOVERY_KEY,key,beforeHash,afterHash,legacyHash,previous:state.active,next:checkpoint};
  if(kind==='undo'&&(!state.active||state.active.key!==key||state.active.before!==next))throw Error('Last import is no longer safely reversible');
  check(storage,key,expected,legacy);
  if(storage.getItem(RECOVERY_KEY)!==state.raw)throw Error('Recovery changed in another tab; reload');
- // No target write if marker fails (quota). If target write fails, beforeHash
- // still selects the previous checkpoint. If it succeeds, afterHash selects next.
+ // If the marker fails, the target is untouched. If target write fails,
+ // the marker selects previous. If target succeeds, marker selects next.
  storage.setItem(RECOVERY_KEY,JSON.stringify(j));
  write(storage,key,next);
- return true;
+ // Finalization is housekeeping after the target commit, not part of its
+ // success criterion. A failed cleanup is resolved before the next mutation.
+ try{write(storage,RECOVERY_KEY,checkpoint?JSON.stringify({format:RECOVERY_KEY,active:checkpoint}):null)}
+ catch(e){return {changed:expected!==next,cleanupPending:true}}
+ return {changed:expected!==next,cleanupPending:false};
 }
-// Clear is explicit and non-undoable, and must not allow legacy resurrection.
-// Remove checkpoint before writing; if marker removal fails, abort. On a
-// subsequent target write failure the ledger is intact but undo is discarded.
 export function clearCurrent(storage,expected,emptyPayload,legacy){
- check(storage,KEY,expected,legacy);
  if(!rawOK(emptyPayload)||emptyPayload===null)throw Error('Invalid clear marker');
- // The empty v2 marker normally fits even near quota. Write first: a crash
- // before cleanup leaves an invalidated ledger checkpoint, not replayable data.
- storage.setItem(KEY,emptyPayload);
- storage.removeItem(RECOVERY_KEY);
+ return transition(storage,KEY,expected,emptyPayload,legacy,'clear');
 }
 export function cobaltSnapshot(raw,settings,now=Date.now()){
  if(!exact(raw,['format','month','currency','posted_cents','pending_cents','as_of'])||raw.format!=='paypower.cobalt.v1'||raw.currency!=='CAD'||raw.month!==monthKey(now))throw Error('Invalid Cobalt snapshot or not current Toronto month');

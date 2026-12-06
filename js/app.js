@@ -7,11 +7,11 @@ import {nextPayment} from './decisions.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
-import {RECOVERY_KEY,recoveryState,withRecoveryLocks,transition,clearCurrent,cobaltSnapshot} from './import-recovery.js';
+import {RECOVERY_KEY,recoveryState,settleRecovery,withRecoveryLocks,transition,clearCurrent,cobaltSnapshot} from './import-recovery.js';
 const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
-let recoveryProbe=0,busy=false,stale=false,storageFault=false,selected='all',section='overview';
+let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview';
 let scenario={amount:100000,horizonDays:30,mode:'immediate',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
@@ -24,6 +24,7 @@ function noticeKind(message){
   return 'info';
 }
 function notify(message,kind=noticeKind(message)){
+  if(recoveryCleanupPending){message+=' Recovery cleanup pending; next edit will retry safely.';kind='warning';recoveryCleanupPending=false}
   clearTimeout(noticeTimer);const el=byId('notice');el.dataset.kind=kind;el.textContent=message;el.hidden=false;
   if(kind==='success')noticeTimer=setTimeout(()=>{el.hidden=true;el.textContent=''},5500);
 }
@@ -91,7 +92,13 @@ async function saveSettings(next,repair=false){
   if(settingsStale){notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
   if(settings.error&&!repair){notify('Settings need explicit restore or reset before editing.');return}
   settingsBusy=true;syncControls();notify('Saving planning settings…');
-  try{settings=await writeSettings(localStorage,settings.raw,next,navigator.locks);render();notify('Planning settings saved; transaction data unchanged.')}
+  try{
+    if(navigator.locks)await withRecoveryLocks(navigator.locks,async()=>{
+      await settleRecovery(localStorage);settings=await writeSettings(localStorage,settings.raw,next,null);try{await settleRecovery(localStorage)}catch(e){recoveryCleanupPending=true}
+    });
+    else {if(localStorage.getItem(RECOVERY_KEY)!==null)throw Error('Recovery requires Web Locks; reopen in a supported browser');settings=await writeSettings(localStorage,settings.raw,next,null)}
+    render();notify('Planning settings saved; transaction data unchanged.');
+  }
   catch(e){notify('Planning settings not saved: '+e.message)}
   finally{settingsBusy=false;syncControls()}
 }
@@ -115,8 +122,8 @@ async function persist(next){
     localStorage.setItem(KEY,payload);
     bundle=next;view=nextView;snapV2=payload;
   };
-  if(navigator.locks)await navigator.locks.request(LEGACY_KEY,{mode:'exclusive'},write);
-  else write();
+  if(navigator.locks)await withRecoveryLocks(navigator.locks,async()=>{await settleRecovery(localStorage);write();try{await settleRecovery(localStorage)}catch(e){recoveryCleanupPending=true}});
+  else {if(localStorage.getItem(RECOVERY_KEY)!==null)throw Error('Recovery requires Web Locks; reopen in a supported browser');write()}
   resetPreview();render();
 }
 async function mutate(operation,prefix){
@@ -167,7 +174,7 @@ async function importWorkspace(next){
   await withRecoveryLocks(navigator.locks,async()=>{
     assertSnapshots();
     if(JSON.stringify(bundle)===payload)return;
-    await transition(localStorage,KEY,snapV2,payload,snapV1);
+    const outcome=await transition(localStorage,KEY,snapV2,payload,snapV1);recoveryCleanupPending=outcome.cleanupPending;
     acceptWorkspace(payload,prepared);
   });
 }
@@ -178,7 +185,7 @@ async function importSettings(next,snapshot=false){
     assertSnapshots();
     if(localStorage.getItem(SETTINGS_KEY)!==settings.raw)throw Error('Planning settings changed in another tab; reload');
     if(JSON.stringify(settings.value)===payload&&!settings.error)return;
-    await transition(localStorage,SETTINGS_KEY,settings.raw,payload,snapV1);
+    const outcome=await transition(localStorage,SETTINGS_KEY,settings.raw,payload,snapV1,settings.error?'replace':'import');recoveryCleanupPending=outcome.cleanupPending;
     settings={raw:payload,value:next,error:null};settingsStale=false;
   });
 }
@@ -209,16 +216,16 @@ file.addEventListener('change',()=>{
 });
 undoImportButton.addEventListener('click',()=>mutate(async()=>{
   await withRecoveryLocks(navigator.locks,async()=>{
-    assertSnapshots();const {active}=await recoveryState(localStorage);
+    assertSnapshots();const {active}=await settleRecovery(localStorage);
     if(!active)throw Error('No safely reversible import; subsequent changes may have invalidated it');
     if(active.key===KEY){
       const prepared=await preparedWorkspace(active.before,snapV1);
-      await transition(localStorage,KEY,snapV2,active.before,snapV1,'undo');
+      const outcome=await transition(localStorage,KEY,snapV2,active.before,snapV1,'undo');recoveryCleanupPending=outcome.cleanupPending;
       acceptWorkspace(active.before,prepared);
     }else{
       if(settingsStale||localStorage.getItem(SETTINGS_KEY)!==settings.raw)throw Error('Planning settings changed in another tab; reload');
-      const restored=active.before===null?null:validateSettings(JSON.parse(active.before));
-      await transition(localStorage,SETTINGS_KEY,settings.raw,active.before,snapV1,'undo');
+      if(active.before!==null)validateSettings(JSON.parse(active.before));
+      const outcome=await transition(localStorage,SETTINGS_KEY,settings.raw,active.before,snapV1,'undo');recoveryCleanupPending=outcome.cleanupPending;
       settings=readSettings(localStorage);settingsStale=false;
     }
   });
@@ -231,7 +238,7 @@ clearButton.addEventListener('click',()=>{
     const payload=JSON.stringify(fresh()),prepared=await preparedWorkspace(payload,snapV1);
     await withRecoveryLocks(navigator.locks,async()=>{
       assertSnapshots();
-      clearCurrent(localStorage,snapV2,payload,snapV1);
+      const outcome=await clearCurrent(localStorage,snapV2,payload,snapV1);recoveryCleanupPending=outcome.cleanupPending;
       acceptWorkspace(payload,prepared);
     });
     notify('Current workspace cleared. Planning settings and protected RC2 retained.');render();
