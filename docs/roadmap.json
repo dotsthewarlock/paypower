@@ -97,5 +97,14 @@
     "static_tree": "dc6465bb8570a5fc1ebbf1511a8fc3c6a0274aa3",
     "source_rollback": "7fa015eae252c3754239e0a27c7e73b066f5c0b6",
     "pages_rollback": "74d0126aa0c6f1a81f3f4e42c12ebe3d1132d36b"
+  },
+  "presentation_refinement": {
+    "version": "0.3.3",
+    "status": "isolated_preparation",
+    "baseline": "670c0ff892618eb859336912deade04daeef056f",
+    "pages_baseline": "5bed26b26a1e5f08b4de1e77433a645f70676090",
+    "scope": "M1-M6 U1-U7 P1-P6 G1-G8",
+    "publication": "authorized_after_G1_G6",
+    "checkpoint": "docs/v033-spec.md"
   }
 }
