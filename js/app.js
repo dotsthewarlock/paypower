@@ -14,37 +14,7 @@ let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',bal
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
-let noticeTimer=0,refreshTimer=0,initialized=false,settingsStale=false;
-function noticeKind(message){
-  if(/not saved|rejected|could not|cannot|invalid|unreadable|unavailable|^enter both|^choose a settings/i.test(message))return 'error';
-  if(/changed in another tab|need explicit|reload before editing|^RC2 data loaded/i.test(message))return 'warning';
-  if(/saved|restored|imported|download initiated|export initiated|registered|reversed|reopened|updated|stored locally|refreshed/i.test(message))return 'success';
-  return 'info';
-}
-function notify(message,kind=noticeKind(message)){
-  clearTimeout(noticeTimer);const el=byId('notice');el.dataset.kind=kind;el.textContent=message;el.hidden=false;
-  if(kind==='success')noticeTimer=setTimeout(()=>{el.hidden=true;el.textContent=''},5500);
-}
-function decisionPage(){return section==='overview'||section==='reload'}
-function queueRefresh(){
-  clearTimeout(refreshTimer);if(!initialized||!decisionPage()||document.hidden)return;
-  const now=Date.now(),boundaries=[now+60000-now%60000];
-  for(const e of byId(section).querySelectorAll('[data-refresh-at],[data-reset-at]'))for(const v of [e.dataset.refreshAt,e.dataset.resetAt]){const t=Number(v);if(Number.isFinite(t)&&t>now)boundaries.push(t+1)}
-  refreshTimer=setTimeout(refreshDecision,Math.max(20,Math.min(...boundaries)-now));
-}
-function refreshDecision(){if(!initialized||document.hidden||!decisionPage())return;if(!busy&&!settingsBusy)render();else queueRefresh()}
-function rememberInteraction(root){
-  const open=[...root.querySelectorAll('details[data-disclosure][open]')].map(d=>d.dataset.disclosure);
-  const active=document.activeElement;
-  const focus=root.contains(active)?active.dataset.focusKey||null:null;
-  const summary=root.contains(active)&&active.tagName==='SUMMARY'?active.parentElement.dataset.disclosure:null;
-  return {open,focus,summary,x:scrollX,y:scrollY};
-}
-function restoreInteraction(root,m){
-  for(const d of root.querySelectorAll('details[data-disclosure]'))if(m.open.includes(d.dataset.disclosure))d.open=true;
-  const target=m.focus?[...root.querySelectorAll('[data-focus-key]')].find(x=>x.dataset.focusKey===m.focus):m.summary?[...root.querySelectorAll('details[data-disclosure]')].find(x=>x.dataset.disclosure===m.summary)?.querySelector('summary'):null;
-  if(target)target.focus({preventScroll:true});if(decisionPage())window.scrollTo(m.x,m.y);
-}
+const notify=message=>{byId('notice').textContent=message};
 function syncControls(){
   file.disabled=busy||storageFault||stale;
   commit.disabled=busy||storageFault||stale||!incoming;
@@ -54,15 +24,13 @@ function syncControls(){
 function resetPreview(){
   generation++;incoming=null;previewSnapshot=null;file.value='';preview.replaceChildren();commit.textContent='Merge import';syncControls();
 }
-function go(next,anchor=null){
-  if(settingsStale){settings=loadPlanningSettings();settingsStale=false}
+function go(next){
   section=next;
   for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
-  render();window.scrollTo(0,0);
-  if(anchor){const target=byId(anchor);if(target){const d=target.closest('details');if(d)d.open=true;target.scrollIntoView({block:'start'});d?.querySelector('summary')?.focus({preventScroll:true})}}
+  render();
 }
 function render(){
-  const now=Date.now(),root=byId(section),memory=rememberInteraction(root);
+  const now=Date.now();
   try{
     if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now);
     else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
@@ -76,12 +44,10 @@ function render(){
       onCard:(before,after)=>performChange('card',{before,after},'Card correction saved.',
         'Apply card •'+before.card_last4+' correction? '+before.account_id+' / '+before.status+' → '+after.account_id+' / '+after.status+'. Original observations remain unchanged.')
     });}
-  }catch(e){notify('View could not be rendered: '+e.message,'error')}
-  finally{restoreInteraction(root,memory);queueRefresh()}
+  }catch(e){notify('View could not be rendered: '+e.message)}
 }
 async function saveSettings(next,repair=false){
   if(settingsBusy)return;
-  if(settingsStale){notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
   if(settings.error&&!repair){notify('Settings need explicit restore or reset before editing.');return}
   settingsBusy=true;notify('Saving planning settings…');
   try{settings=await writeSettings(localStorage,settings.raw,next,navigator.locks);render();notify('Planning settings saved; transaction data unchanged.')}
@@ -194,7 +160,7 @@ byId('export-canonical').addEventListener('click',()=>{
 });
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
 window.addEventListener('storage',e=>{
-  if(e.key===SETTINGS_KEY){if(decisionPage()){settings=loadPlanningSettings();render()}else settingsStale=true;notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
+  if(e.key===SETTINGS_KEY){settings=loadPlanningSettings();render();notify('Planning settings refreshed from another tab.');return}
   if(e.key!==KEY&&e.key!==LEGACY_KEY&&e.key!==null)return;
   if(e.key===null)settings=loadPlanningSettings();
   stale=true;resetPreview();notify('Workspace changed in another tab. Reload before editing.');
@@ -207,6 +173,4 @@ try{
   if(snapV1!==null&&snapV2===null)notify('RC2 data loaded without modifying its storage. First v2 save creates a separate workspace.');
 }catch(e){storageFault=true;notify('Stored workspace could not be opened. No changes will be saved: '+e.message)}
 if(settings.error&&!storageFault)notify('Planning settings unreadable; defaults shown. Restore or reset in Workspace.');
-initialized=true;render();syncControls();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(refreshTimer);else refreshDecision()});
-window.addEventListener('focus',refreshDecision);
+render();syncControls();
