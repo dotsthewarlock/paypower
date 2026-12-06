@@ -149,15 +149,5 @@
     "further_publication_authorized": false,
     "current_evidence": "docs/validation.md",
     "source_rollback_branch": "rollback/paypower-v035-doc-source"
-  },
-  "reconciliation_refinement": {
-    "version": "0.3.6",
-    "status": "candidate_pending_pre_release_gates",
-    "baseline": "1a07001d538c7c65f79030241a7e0f9b808b3ac6",
-    "protected_runtime": "aabc0ef600f43c2f9d88950339caedc1203b83d7",
-    "static_baseline": "67e4cc68487e01d35211523e7e880f15ce7ae227",
-    "scope": "R1-R8 G1-G8",
-    "publication": "authorized_after_G1_G6",
-    "checkpoint": "docs/v036-spec.md"
   }
 }

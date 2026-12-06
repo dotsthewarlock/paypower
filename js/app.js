@@ -2,6 +2,8 @@ import {empty,normalize,serialize} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
+import {scheduledMidnight,accountEvents} from './engine.js';
+import {nextPayment,recommendPayment} from './decisions.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
@@ -10,6 +12,8 @@ const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview';
+let planDraft={};
+function openPlan(cardId){planDraft={cardId,amount:'1000',manual:false};go('planner','plan-entry')}
 let scenario={amount:100000,horizonDays:30,mode:'immediate',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
@@ -70,9 +74,9 @@ function go(next,anchor=null){
 function render(){
   const now=Date.now(),root=byId(section),memory=rememberInteraction(root);
   try{
-    if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now);
+    if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now,openPlan);
     else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
-    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now);
+    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onPlan:savePlan,onScenario:setScenario,draft:planDraft,onDraft:d=>{planDraft=d}},settings.value,now);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
       onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
     });
@@ -110,13 +114,14 @@ function setScenario(next){
     (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
   scenario=next;render();notify('Illustrative scenario updated; no ledger changes.');
 }
-async function persist(next){
+async function persist(next,guardSettings=false){
   if(storageFault||stale)throw Error('Workspace unavailable or stale; reload before editing');
   const nextView=await effective(next),payload=JSON.stringify(next);encode(next);
   const write=()=>{
     if(localStorage.getItem(KEY)!==snapV2||localStorage.getItem(LEGACY_KEY)!==snapV1){
       stale=true;throw Error('Workspace changed in another tab; reload before editing');
     }
+    if(guardSettings&&localStorage.getItem(SETTINGS_KEY)!==settings.raw)throw Error('Planning settings changed; reopen before saving a plan');
     localStorage.setItem(KEY,payload);
     bundle=next;view=nextView;snapV2=payload;
   };
@@ -142,6 +147,23 @@ function reopen(r){return performChange('resolution',{before:r,after:null},'Noti
 function reverse(id){
   if(!window.confirm('Reverse this correction? Dependent changes may need to be reversed first.'))return;
   return mutate(async()=>{await persist(await undo(bundle,id));notify('Correction reversed.')},'Reversal not saved: ');
+}
+function savePlan(cardId,amount,when){
+  return mutate(async()=>{
+    const card=view.data.cards.find(c=>c.card_id===cardId),p=view.profiles.find(p=>!p.archived&&p.selected?.card_id===cardId);
+    if(!card||!p||!eligible(card))throw Error('Select a current active reloadable card');
+    const cents=Math.round(Number(amount)*100),at=scheduledMidnight(when),now=Date.now();
+    if(!Number.isSafeInteger(cents)||cents<1||cents>100000||at<=now)throw Error('Choose a future Toronto midnight and valid principal');
+    if(nextPayment(accountEvents(view.data,card.account_id,now).events,at,cents,at).at!==at)throw Error('Selected midnight conflicts with modeled rolling limits or reservations');
+    const pending=accountEvents(view.data,card.account_id,now).pending;
+    if(pending.some(r=>r.amount_cents===cents&&r.scheduled_at&&Date.parse(r.scheduled_at)===at))throw Error('An identical reservation already exists');
+    const checked=recommendPayment(view.data,cardId,settings.value,{now,amount:cents,at});
+    if(checked.at!==at)throw Error(checked.reason||'Funding not verified; choose another eligible date');
+    const record={card_id:cardId,card_last4:card.card_last4,type:'payment_plan',amount_cents:cents,reported_balance_cents:null,
+      occurred_at:new Date(Math.floor(Date.now()/1000)*1000).toISOString(),timestamp_precision:'second',posted:false,evidence_status:'user',
+      scheduled_at:new Date(at).toISOString(),scheduled_precision:'second',discriminator:'plan-'+crypto.randomUUID().slice(0,30)};
+    await persist(await change(bundle,'plan',{record}),true);planDraft={};render();notify('Plan stored locally; no payment sent.');
+  },'Plan not saved: ');
 }
 async function preparedWorkspace(raw,legacy){
   const next=raw!==null?await validate(JSON.parse(raw)):legacy!==null?await validate(fresh(await normalize(JSON.parse(legacy)))):fresh();
