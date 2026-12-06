@@ -109,11 +109,20 @@
   },
   "acquisition_timing_refinement": {
     "version": "0.3.4",
-    "status": "isolated_preparation",
+    "status": "deployed_hold_G8",
     "baseline": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
     "pages_baseline": "3e233bb8816acf7dd7cd449add30675f0234bb53",
     "scope": "T1-T8 I1-I6 C1-C7 and bounded recovery",
     "checkpoint": "docs/v034-spec.md",
-    "publication": "authorized_after_acceptance"
+    "publication": "authorized_after_acceptance",
+    "candidate": "cdc0caa7071326c1dda20954682eb213edff6f25",
+    "acceptance_run": 47611657535,
+    "visual_artifact": 15971901409,
+    "static_release": "1d824efd9b08a730b21fe87447f77bd18a8c8df6",
+    "pages_run": 47611852378,
+    "source_rollback": "98af9855d219bd9d65b4985c1257507510b754f0",
+    "pages_rollback": "6abc413807a9e339e558bb0b6544afb2779c4da4",
+    "native_acceptance": "pending",
+    "live_bytes": "unverified_DNS_failure"
   }
 }
