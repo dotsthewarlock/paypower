@@ -108,13 +108,10 @@ function addLoads(events,loads,at,n,method){
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
-export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false){
+export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
   if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
   const initial=physical,history=events.slice(),loads=[],result=[];
-  const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0,initialReserve=reserve+committed;
-  let futureReserve=initialReserve,hypotheticalDebit=0;
-  if(prefundedCommitments&&initial<initialReserve)return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Reported balance does not cover scheduled principal and fees; reconcile evidence, not reload recommendations'};
   const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total+reserve-initial)/LOAD_UNIT);
   let left=target,done=0,previous=0,cumulative=0,idx=0,blocked=false;
   const end=rows.length?Date.parse(rows.at(-1).at):now;
@@ -127,14 +124,10 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
     if(n){addLoads(history,loads,t,n,method);physical+=n*LOAD_UNIT;left-=n;const exp=t+30*D+BUFFER;if(exp<=end&&!points.includes(exp)){points.push(exp);points.sort((a,b)=>a-b)}}
     while(idx<rows.length&&Date.parse(rows[idx].at)===t){
       const r=rows[idx++],debit=r.amount+r.fee;cumulative+=debit;
-      const fixed=prefundedCommitments&&r.kind==='commitment';
-      if(fixed)futureReserve-=debit;else hypotheticalDebit+=debit;
-      const basis=prefundedCommitments?hypotheticalDebit+initialReserve:cumulative+reserve;
-      const needed=Math.ceil(positive(basis-initial)/LOAD_UNIT),quantity=fixed?0:positive(needed-previous);
-      const protectedReserve=prefundedCommitments?futureReserve:reserve;
-      if(physical<debit+protectedReserve){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:fixed?null:debit+protectedReserve-physical,projectedBalance:null,loadDeadline:fixed?null:r.at});break}
+      const needed=Math.ceil(positive(cumulative+reserve-initial)/LOAD_UNIT),quantity=positive(needed-previous);
+      if(physical<debit+reserve){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:debit+reserve-physical,projectedBalance:null,loadDeadline:r.at});break}
       physical-=debit;previous=needed;done++;
-      result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:fixed?0:positive(basis-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
+      result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:positive(cumulative+reserve-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
     }
   }
   for(;idx<rows.length;idx++)result.push({...rows[idx],funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null});
@@ -170,18 +163,19 @@ export function monthCapacity(events,now,balance,settings,rows=[]){
   }
   return {...used,available:n*LOAD_UNIT,restricted:positive(budget-n*LOAD_UNIT),rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,over:positive(used.monthly-RELOAD_CAP),reason:null};
 }
-export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null}={}){
+export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate'}={}){
   if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>30)throw Error('Invalid horizon');
   const card=state.cards.find(c=>c.card_id===cardId);
   if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)throw Error('Select active reloadable card');
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
-  const evidence=sharedEvidence??accountEvents(state,account,now),end=now+horizonDays*D;
+  const evidence=accountEvents(state,account,now),end=now+horizonDays*D;
   const schedule=paymentSchedule(evidence.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:nextMidnightPayment(evidence.events,now+1,amount,end),report=balances(state).find(b=>b.card.card_id===cardId);
   const warnings=[...evidence.warnings];
   if(mode==='midnight')warnings.push('Midnight trigger is a planning assumption; actual posting can occur later');
-  const commitments=evidence.commitments,unknown=evidence.uncertain.map(e=>e.record);
-  const knownReserve=sum(commitments,r=>r.amount+r.fee),recentUncertain=evidence.recentUncertain.length>0;
-  if(unknown.length)warnings.push('Unresolved notices; review in Activity');
+  const commitments=evidence.pending.filter(r=>r.scheduled_at&&paymentInterval(r.scheduled_at,r.scheduled_precision).hi>=now)
+    .map(r=>({at:new Date(Math.max(now,paymentInterval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint,card_id:r.card_id,scheduled_at:r.scheduled_at,precision:r.scheduled_precision}));
+  const unknown=evidence.pending.filter(r=>!commitments.some(c=>c.fingerprint===r.fingerprint));
+  if(unknown.length)warnings.push('Unresolved notices without future execution time; review in Activity');
   if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
@@ -200,14 +194,14 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee);
   const balance=balanceOverride??report.balance;
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
-  const usable=otherCard||recentUncertain||evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence/.test(w))||balance===null||report.as_of&&Date.parse(report.as_of)>now?null:balance;
-  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside,false,true);
+  const usable=otherCard||balance===null||report.as_of&&Date.parse(report.as_of)>now?null:balance;
+  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside);
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
-  const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows);
+  const capacity=monthCapacity(loads,now,usable,settings,funded.rows);
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
-  return {report,schedule,midnight,mode,commitments,recent,unknownExposure:sum(unknown,r=>r.amount_cents+FEE),knownReserve,uncommittedBalance:report.balance===null?null:report.balance-knownReserve,reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
+  return {report,schedule,midnight,mode,commitments,recent,unknownExposure:sum(unknown,r=>r.amount_cents+FEE),knownReserve:sum(commitments,r=>r.amount+r.fee),projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
 }
 export function cobaltBudget(settings,now,plans=[]){
   const m=monthBounds(now),r=settings.cobalt;
@@ -223,31 +217,30 @@ export function cobaltBudget(settings,now,plans=[]){
 }
 
 // No unrelated hypothetical payments compete for recommendation funding.
-export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null,sharedEvidence=null}={}){
+export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
  if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
- const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now),report=balances(state).find(b=>b.card.card_id===cardId);
- const commitments=evidence.commitments;
+ const end=now+30*D,evidence=accountEvents(state,card.account_id,now),report=balances(state).find(b=>b.card.card_id===cardId);
+ const commitments=evidence.pending.filter(r=>r.scheduled_at&&paymentInterval(r.scheduled_at,r.scheduled_precision).hi>=now).map(r=>({at:new Date(Math.max(now,paymentInterval(r.scheduled_at,r.scheduled_precision).lo)).toISOString(),amount:r.amount_cents,fee:FEE,kind:'commitment',fingerprint:r.fingerprint,card_id:r.card_id,scheduled_at:r.scheduled_at,precision:r.scheduled_precision}));
  let existingFunding=null;
  const stop=reason=>({...fail(reason),commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
  if(report.balance===null||!report.as_of||Date.parse(report.as_of)>now)return stop('Balance unavailable or future-dated');
  if(commitments.some(r=>r.card_id!==cardId))return stop('Review funding ownership of existing reservations');
- if(evidence.recentUncertain.length||evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence/.test(w)))return stop('Reconcile recent uncertain payment notices before further funding');
- if(report.balance<sum(commitments,r=>r.amount+r.fee))return stop('Reported balance does not cover scheduled principal and fees; reconcile issuer evidence');
+ if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Past scheduled/.test(w)))return stop('Reconcile payment evidence before recommending another reservation');
  if(LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end)))return stop('Existing reservations may exceed modeled limits');
  const fixed=commitments.filter(r=>Date.parse(r.at)<=end),outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee),history=reloadEvents(state,card.account_id);
- existingFunding=fundTimeline(history,fixed,now,report.balance,settings,method,outside,true,true);
+ existingFunding=fundTimeline(history,fixed,now,report.balance,settings,method,outside,true);
  if(!existingFunding.complete)return stop('Existing reservations require funding review before adding another payment');
- const exact=at!==null,afterCommitments=Math.max(now+1,...commitments.map(c=>Date.parse(c.at)+1));
- let t=exact?at:afterCommitments<=end?nextMidnightPayment(evidence.events,afterCommitments,amount,end).at:null;
+ const exact=at!==null;
+ let t=exact?at:nextMidnightPayment(evidence.events,now+1,amount,end).at;
  while(t!==null&&t>now&&t<=end){
   if(midnightAtOrAfter(t)!==t||nextPayment(evidence.events,t,amount,t).at!==t)break;
   if(!commitments.some(r=>r.amount===amount&&Date.parse(r.scheduled_at)===t)){
    const candidate={at:new Date(t).toISOString(),amount,fee:FEE,kind:'suggestion'};
    const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
-   const funding=fundTimeline(history,rows,now,report.balance,settings,method,outside,true,true);
-   if(funding.complete&&funding.loads.every(l=>l.paymentKind==='suggestion'&&Date.parse(l.at)<Date.parse(l.deadline))){
+   const funding=fundTimeline(history,rows,now,report.balance,settings,method,outside,true);
+   if(funding.complete&&funding.loads.every(l=>Date.parse(l.at)<Date.parse(l.deadline))){
     return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(evidence.events,t,{lo:t,hi:t,date:null,amount,kind:'suggestion'}),conditional:true};
    }
   }
