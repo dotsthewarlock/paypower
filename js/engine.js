@@ -194,6 +194,9 @@ export function accountEvents(state,account,now=Date.now()){
  const recentUncertain=uncertain.filter(e=>observed(e.record)>=now-30*D||e.forecast?.hi>=now-30*D);
  if(recentUncertain.length)warnings.push('Recent uncertain notice exposure; review before further funding');
  if(uncertain.length>recentUncertain.length)warnings.push('Historical unresolved notices retained for review');
+ if(open.some(x=>x.legacyConflict))warnings.push('Possible duplicate scheduled reservations; issuer notice overlaps a historical local plan');
+ const seenExplicit=new Set();
+ for(const x of open){const p=x.record;if(!p.scheduled_at)continue;const k=p.amount_cents+'|'+p.scheduled_at+'|'+p.scheduled_precision;if(seenExplicit.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seenExplicit.add(k)}
  const seen=new Set();
  for(const c of commitments){const k=c.card_id+'|'+c.amount+'|'+c.forecastDay;if(seen.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seen.add(k)}
  return {events,warnings:[...new Set(warnings)],pending,commitments,uncertain,recentUncertain,reconciliation};
