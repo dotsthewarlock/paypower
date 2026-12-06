@@ -100,11 +100,34 @@
   },
   "presentation_refinement": {
     "version": "0.3.3",
-    "status": "isolated_preparation",
+    "status": "deployed_hold_G8",
     "baseline": "670c0ff892618eb859336912deade04daeef056f",
     "pages_baseline": "5bed26b26a1e5f08b4de1e77433a645f70676090",
     "scope": "M1-M6 U1-U7 P1-P6 G1-G8",
     "publication": "authorized_after_G1_G6",
-    "checkpoint": "docs/v033-spec.md"
+    "checkpoint": "docs/v033-spec.md",
+    "candidate": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
+    "acceptance_run": 47607784122,
+    "visual_artifact": 15970340210,
+    "static_release": "3e233bb8816acf7dd7cd449add30675f0234bb53",
+    "pages_run": 47607971251,
+    "source_rollback": "ea45c53b9fd8b8460b672b3d1eda4240e7489f6a",
+    "pages_rollback": "91953940b086694b1942dfd53e4e127d793a7f09",
+    "native_acceptance": "pending",
+    "live_bytes": "unverified_DNS_failure",
+    "measurements": {
+      "bill_pay": {
+        "before": 2095,
+        "after": 915
+      },
+      "reload": {
+        "before": 1757,
+        "after": 1071
+      },
+      "schedule": {
+        "before": 5812,
+        "after": 1753
+      }
+    }
   }
 }
