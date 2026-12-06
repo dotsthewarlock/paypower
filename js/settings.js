@@ -13,8 +13,8 @@ export function validateSettings(v){
   return structuredClone(v);
 }
 export function readSettings(storage){
-  try{const raw=storage.getItem(SETTINGS_KEY);return {raw,value:raw===null?defaults():validateSettings(JSON.parse(raw)),error:null}}
-  catch(e){return {raw:null,value:defaults(),error:e.message}}
+  let raw=null;try{raw=storage.getItem(SETTINGS_KEY);return {raw,value:raw===null?defaults():validateSettings(JSON.parse(raw)),error:null}}
+  catch(e){return {raw,value:defaults(),error:e.message}}
 }
 export async function writeSettings(storage,expected,value,locks){
   const next=value===null?null:validateSettings(value),raw=next===null?null:JSON.stringify(next);

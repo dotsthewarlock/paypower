@@ -26,7 +26,7 @@ export function blockedSpans(events,w,amount){
   const times=[...points.keys()].sort((a,b)=>a-b);let used=0,count=0,out=[];
   for(let i=0;i<times.length-1;i++){
     const t=times[i],p=points.get(t);used+=p[0];count+=p[1];
-    const reasons=[];if(used+amount>w.amount)reasons.push('principal');if(count+1>w.count)reasons.push('count');
+    const reasons=[];if(used+amount>w.amount)reasons.push('principal');if(count+(amount>0?1:0)>w.count)reasons.push('count');
     if(reasons.length)out.push({lo:t,hi:times[i+1],hours:w.hours,reasons});
   }
   return out;
@@ -94,11 +94,11 @@ function addLoads(events,loads,at,n,method){
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
-export function fundTimeline(events,rows,now,physical,settings,method='in_store'){
+export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
-  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
+  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||reserve>physical||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
   const initial=physical,history=events.slice(),loads=[],result=[];
-  const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total-initial)/LOAD_UNIT);
+  const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total+reserve-initial)/LOAD_UNIT);
   let left=target,done=0,previous=0,cumulative=0,idx=0,blocked=false;
   const end=rows.length?Date.parse(rows.at(-1).at):now;
   const points=slots(events,now,end,rows);
@@ -110,10 +110,10 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
     if(n){addLoads(history,loads,t,n,method);physical+=n*LOAD_UNIT;left-=n;const exp=t+30*D+BUFFER;if(exp<=end&&!points.includes(exp)){points.push(exp);points.sort((a,b)=>a-b)}}
     while(idx<rows.length&&Date.parse(rows[idx].at)===t){
       const r=rows[idx++],debit=r.amount+r.fee;cumulative+=debit;
-      const needed=Math.ceil(positive(cumulative-initial)/LOAD_UNIT),quantity=positive(needed-previous);
-      if(physical<debit){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:debit-physical,projectedBalance:null,loadDeadline:r.at});break}
+      const needed=Math.ceil(positive(cumulative+reserve-initial)/LOAD_UNIT),quantity=positive(needed-previous);
+      if(physical<debit+reserve){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:debit+reserve-physical,projectedBalance:null,loadDeadline:r.at});break}
       physical-=debit;previous=needed;done++;
-      result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:positive(cumulative-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
+      result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:positive(cumulative+reserve-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
     }
   }
   for(;idx<rows.length;idx++)result.push({...rows[idx],funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null});
@@ -128,6 +128,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
       need-=take;offset+=take;if(offset===l.count){li++;offset=0}
     }
   }
+  let remainingPhysical=initial;for(const r of result){if(!r.funded)continue;remainingPhysical=initial+sum(allocated.filter(l=>Date.parse(l.at)<=Date.parse(r.at)),l=>l.amount)-sum(result.filter(x=>x.funded&&result.indexOf(x)<=result.indexOf(r)),x=>x.amount+x.fee);r.projectedBalance=remainingPhysical;}
   return {rows:result,loads:allocated,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
 }
 export function monthCapacity(events,now,balance,settings,rows=[]){
@@ -176,8 +177,8 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee);
   const balance=balanceOverride??report.balance;
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
-  const usable=otherCard||balance===null||balance<outside||report.as_of&&Date.parse(report.as_of)>now?null:balance-outside;
-  const funded=fundTimeline(loads,rows,now,usable,settings,method);
+  const usable=otherCard||balance===null||balance<outside||report.as_of&&Date.parse(report.as_of)>now?null:balance;
+  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside);
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,usable,settings,funded.rows);
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);

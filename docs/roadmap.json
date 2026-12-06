@@ -81,5 +81,15 @@
     "pages_rollback": "a6c093d32ae15cbbd2d5968684727a0bdb90566d",
     "native_acceptance": "post-deployment",
     "browser_provisioning": false
+  },
+  "velocity_refinement": {
+    "version": "0.3.2",
+    "status": "candidate_preparation",
+    "baseline": "2f42735de498942d2decc10a057a4210d7b9c8b4",
+    "pages_baseline": "a9f8759e5765cc4f6dd65c4a65b16f8431d9a0a4",
+    "scope": "B1-B8 R1-R6 U1-U2 D1-D2",
+    "gates": "G1-G8",
+    "publication": "authorized_after_G1_G6",
+    "checkpoint": "docs/v032-spec.md"
   }
 }

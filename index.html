@@ -12,12 +12,13 @@
   <header class="shell">
     <div class="brand">
       <h1>PayPower</h1>
-      <p class="muted">Personal card workspace</p>
+      <p class="muted">Bill Pay & reload planner</p>
     </div>
-    <span class="version">0.3.1</span>
+    <span class="version">0.3.2</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
-    <button type="button" data-view="overview" aria-current="page">Dashboard</button>
+    <button type="button" data-view="overview" aria-current="page">Bill Pay</button>
+    <button type="button" data-view="reload">Reload</button>
     <button type="button" data-view="planner">Schedule</button>
     <button type="button" data-view="records">Activity</button>
     <button type="button" data-view="workspace">Workspace</button>
@@ -25,6 +26,7 @@
   <main class="shell">
     <p id="notice" role="status" aria-live="polite"></p>
     <section id="overview"></section>
+    <section id="reload" hidden></section>
     <section id="planner" hidden></section>
     <section id="records" hidden></section>
     <section id="workspace" hidden>
@@ -45,6 +47,7 @@
         <p class="muted">Canonical export is for RC2-compatible data portability; it omits local profile labels and correction history. RC2 storage is retained separately.</p>
         <p class="muted">Keep backups privately. Clearing browser data can remove records.</p>
       </div>
+      <div id="planning-settings"></div>
       <div id="management"></div>
       <details class="card">
         <summary>Privacy and limitations</summary>

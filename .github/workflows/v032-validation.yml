@@ -1,0 +1,119 @@
+name: v0.3.2 decision acceptance (no deployment)
+on:
+  push:
+    branches:
+      - 'candidate/v032'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Offline regression tests
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for f in js/*.js lib/*.js; do node --check "$f"; done
+          npm test
+      - name: Install test-only dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/paypower-validate"
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: pip==26.3
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: playwright==1.65.3 greenlet==3.5.6 jsonschema==4.23.0
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip check
+          echo "$RUNNER_TEMP/paypower-validate/bin" >> "$GITHUB_PATH"
+      - name: Schema and synthetic fixture validation
+        run: |
+          python - <<'PY'
+          import json, jsonschema
+          schema=json.load(open('docs/transaction-schema.json'))
+          jsonschema.Draft202012Validator.check_schema(schema)
+          jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
+          print('PASS: schema and synthetic fixture')
+          PY
+      - name: Check test environment advisories
+        run: |
+          python - <<'PY'
+          import json, subprocess, urllib.request
+          packages=json.loads(subprocess.check_output(["python","-m","pip","list","--format=json"]))
+          req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=json.dumps({"queries":[{"package":{"ecosystem":"PyPI","name":p["name"]},"version":p["version"]} for p in packages]}).encode(),headers={"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=60) as response: results=json.load(response)["results"]
+          assert len(results)==len(packages)
+          findings=[]
+          for p,r in zip(packages,results):
+              ids=[v["id"] for v in r.get("vulns",[])]
+              print(p["name"],p["version"],ids)
+              if ids: findings.append((p,ids))
+          assert not findings,("Advisories require applicability review",findings)
+          PY
+      # Adapted from Labs Library tools/CI-EXAMPLE.yml, using maintained browser pins; jsonschema remains a test-only dependency.
+      - name: Bounded headless-only Chromium compatibility
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/paypower-browser-probe.py" <<'PY'
+          import json, os, pathlib, sys
+          import playwright
+          from playwright.sync_api import sync_playwright
+
+          mode = sys.argv[1]
+          registry = pathlib.Path(playwright.__file__).parent / "driver/package/browsers.json"
+          entries = {b["name"]: b for b in json.loads(registry.read_text())["browsers"]}
+          entry = entries["chromium-headless-shell" if mode == "shell" else "chromium"]
+          expected = entry["browserVersion"]
+          with sync_playwright() as p:
+              if mode == "shell":
+                  root = pathlib.Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+                  candidates = [f for d in root.glob("chromium_headless_shell-*")
+                                for f in d.rglob("*")
+                                if f.name in ("headless_shell", "chrome-headless-shell")
+                                and f.is_file() and os.access(f, os.X_OK)]
+                  assert len(candidates) == 1, candidates
+                  executable = str(candidates[0])
+              else:
+                  executable = p.chromium.executable_path
+              assert pathlib.Path(executable).is_file(), executable
+              browser = p.chromium.launch(executable_path=executable, headless=True)
+              try:
+                  print("BROWSER_PROBE", mode, browser.version, "expected", expected)
+                  assert browser.version == expected, (browser.version, expected)
+                  page = browser.new_page()
+                  page.set_content("<title>compatibility probe</title>")
+                  assert page.title() == "compatibility probe"
+              finally:
+                  browser.close()
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              out.write("CHROMIUM=" + executable + "\n")
+          PY
+          if python -m playwright install --with-deps --only-shell chromium && python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+            echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
+          else
+            echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
+            python -m playwright install --with-deps chromium
+            python "$RUNNER_TEMP/paypower-browser-probe.py" full
+          fi
+      - name: Chromium desktop and mobile smoke
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          test -x "$CHROMIUM"
+          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v032-visual"
+          python tests/browser_v032.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paypower-v032-visual
+          path: ${{ runner.temp }}/paypower-v032-visual
+          if-no-files-found: error

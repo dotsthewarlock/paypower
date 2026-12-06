@@ -96,3 +96,28 @@ progress {width:100%;height:8px;display:block;accent-color:var(--primary);border
 #management {margin-top:20px}
 #management details > summary {overflow-wrap:anywhere}
 button {overflow-wrap:anywhere}
+
+/* Compact M3-style decision surface, shared capacity geometry. */
+nav {grid-template-columns:repeat(5,minmax(0,1fr))}
+.compact-card > * + * {margin-top:7px}
+.compact-card h4 {margin:12px 0 0;font-size:.86rem}
+.compact-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.compact-head .amount {font-size:1.3rem}
+.compact-card .row {padding-block:3px;font-size:.83rem;gap:4px 8px}
+.decision-controls {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.segmented {display:inline-flex;border:1px solid var(--outline);border-radius:22px;overflow:hidden}
+.segmented button {border:0;border-radius:0;padding:6px 12px;min-height:44px;font-size:.84rem}
+.segmented button[aria-pressed="true"] {background:var(--selected);font-weight:700}
+.capacity-line {display:grid;grid-template-columns:minmax(82px,1fr) minmax(56px,1.6fr) 72px;align-items:center;gap:7px;margin-block:4px}
+.capacity-value {font-size:.85rem;font-variant-numeric:tabular-nums;text-align:right}
+.capacity-meter {height:9px;background:var(--surface-soft);border-radius:4px;display:flex;overflow:hidden;min-width:0}
+.capacity-meter progress {height:9px;width:100%;accent-color:var(--primary);border-radius:4px}
+.capacity-meter.caution progress {accent-color:#b37616}
+.capacity-meter .segment {min-width:0;flex-basis:0}
+.segment.loaded {background:var(--primary)}
+.segment.available {background:#8bb9df}
+.segment.restricted {background:#c58a32}
+.next-dates {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.date-tile {background:var(--surface-soft);padding:7px;border-radius:8px;font-size:.82rem;overflow-wrap:anywhere}
+.date-tile p {margin-top:3px}
+@media(max-width:500px){nav button{font-size:.75rem;padding-inline:2px}.capacity-line{grid-template-columns:86px minmax(35px,1fr) 65px;gap:5px}.date-tile{padding:5px}}

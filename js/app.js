@@ -3,13 +3,15 @@ import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,K
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
 import {isoTimestamp} from '../lib/validation.js';
-import {node,renderDashboard,renderSchedule,renderActivity,renderManagement} from './views.js';
+import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
+import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
 const byId=id=>document.getElementById(id);
 const file=byId('file'),commit=byId('commit'),preview=byId('preview');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let incoming=null,previewSnapshot=null,generation=0,busy=false,stale=false,storageFault=false,selected='all',section='overview';
 let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',balanceOverride:null};
+let settings=readSettings(localStorage),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
 const notify=message=>{byId('notice').textContent=message};
 function syncControls(){
@@ -29,19 +31,39 @@ function go(next){
 function render(){
   const now=Date.now();
   try{
-    if(section==='overview')renderDashboard(byId('overview'),view,go,now);
-    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onPlan:savePlan,onScenario:setScenario},now);
+    if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now);
+    else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
+    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onPlan:savePlan,onScenario:setScenario},settings.value,now);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
       onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
     });
-    else renderManagement(byId('management'),view,{
+    else {renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onRestore:restoreSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
       onRegister:c=>performChange('register',{card:c},'Card registered.','Register this local card as user-supplied evidence?'),
       onCard:(before,after)=>performChange('card',{before,after},'Card correction saved.',
         'Apply card •'+before.card_last4+' correction? '+before.account_id+' / '+before.status+' → '+after.account_id+' / '+after.status+'. Original observations remain unchanged.')
-    });
+    });}
   }catch(e){notify('View could not be rendered: '+e.message)}
 }
+async function saveSettings(next,repair=false){
+  if(settingsBusy)return;
+  if(settings.error&&!repair){notify('Settings need explicit restore or reset before editing.');return}
+  settingsBusy=true;
+  try{settings=await writeSettings(localStorage,settings.raw,next,navigator.locks);render();notify('Planning settings saved; transaction data unchanged.')}
+  catch(e){notify('Planning settings not saved: '+e.message)}
+  finally{settingsBusy=false}
+}
+function exportSettings(){
+  if(settings.error){notify('Cannot export unreadable settings; restore or reset.');return}
+  download('paypower-settings-v1.json',JSON.stringify(settings.value,null,2)+'\n');
+}
+async function restoreSettings(chosen){
+  try{if(!chosen||chosen.size>16384)throw Error('Choose a settings JSON file under 16 KiB');
+    const next=validateSettings(JSON.parse(await chosen.text()));
+    if(window.confirm('Replace only planning settings? Transaction data stays unchanged.'))await saveSettings(next,true)
+  }catch(e){notify('Planning settings restore rejected: '+e.message)}
+}
+function resetSettings(){if(window.confirm('Delete local planning settings and restore defaults? Transaction data stays unchanged.'))return saveSettings(null,true)}
 function setScenario(next){
   if(!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>30||
     (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
@@ -137,6 +159,7 @@ byId('export-canonical').addEventListener('click',()=>{
 });
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
 window.addEventListener('storage',e=>{
+  if(e.key===SETTINGS_KEY){settings=readSettings(localStorage);render();notify('Planning settings refreshed from another tab.');return}
   if(e.key!==KEY&&e.key!==LEGACY_KEY&&e.key!==null)return;
   stale=true;resetPreview();notify('Workspace changed in another tab. Reload before editing.');
 });
