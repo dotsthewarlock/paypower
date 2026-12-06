@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.2.0-rc.2",
+  "candidate": "0.3.4",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,7 +31,7 @@
       "scope": "standard GitHub Pages publication",
       "authorized": true,
       "conditional": true,
-      "status": "rc2_accepted_pages_publication_pending",
+      "status": "rc2_release_superseded_by_v034",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
       "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
       "procedural_enforcement": "owner_approved_paypower_specific",
@@ -55,7 +55,7 @@
   "financial_data_publication": false,
   "product_recovery": {
     "version": "0.3.0",
-    "status": "candidate_accepted_hold_no_publication",
+    "status": "historical_candidate_accepted_superseded_by_v034",
     "baseline": "15459e8dabfe28fc936e21bcea933a1e1f8a6052",
     "interrupted_checkpoint": "5c3768d46fc39319c57a047fbc9d6f42e75d6a03",
     "scope": "L1-L6 F1-F8 G1-G10",
@@ -63,7 +63,7 @@
     "source_format": "1.0.0",
     "workspace_format": "paypower.workspace.v2",
     "holds": [
-      "RC2 production and operational acceptance",
+      "RC2 production checkpoint superseded; preserve protected RC2",
       "no Gmail/automation/backend",
       "container security hold"
     ],
@@ -74,7 +74,7 @@
   },
   "zip_import": {
     "version": "0.3.1",
-    "status": "validated_publication_authorized",
+    "status": "historical_release_superseded_by_v034",
     "candidate": "09557ecfcb69e058ebe47922c437d9802dbb0eba",
     "run": 47441164312,
     "static_release": "a9f8759e5765cc4f6dd65c4a65b16f8431d9a0a4",
@@ -84,36 +84,53 @@
   },
   "velocity_refinement": {
     "version": "0.3.2",
-    "status": "candidate_pending_G6",
+    "status": "deployed_superseded_by_v034",
     "baseline": "2f42735de498942d2decc10a057a4210d7b9c8b4",
     "pages_baseline": "a9f8759e5765cc4f6dd65c4a65b16f8431d9a0a4",
     "scope": "B1-B8 R1-R6 U1-U2 D1-D2",
     "gates": "G1-G8",
     "publication": "authorized_after_G1_G6",
     "checkpoint": "docs/v032-spec.md",
-    "candidate": "a52b36be6e3ed28b91be281a8166bcb2d4d56e68",
-    "acceptance_run": 47603989825,
+    "candidate": "670c0ff892618eb859336912deade04daeef056f",
+    "acceptance_run": 47604141070,
     "static_release": "5bed26b26a1e5f08b4de1e77433a645f70676090",
     "static_tree": "dc6465bb8570a5fc1ebbf1511a8fc3c6a0274aa3",
     "source_rollback": "7fa015eae252c3754239e0a27c7e73b066f5c0b6",
-    "pages_rollback": "74d0126aa0c6f1a81f3f4e42c12ebe3d1132d36b"
+    "pages_rollback": "74d0126aa0c6f1a81f3f4e42c12ebe3d1132d36b",
+    "pages_run": 47605241534,
+    "prior_failed_candidate": "a52b36be6e3ed28b91be281a8166bcb2d4d56e68",
+    "prior_failed_run": 47603989825
   },
   "presentation_refinement": {
     "version": "0.3.3",
-    "status": "isolated_preparation",
+    "status": "deployed_owner_accepted_superseded_by_v034",
     "baseline": "670c0ff892618eb859336912deade04daeef056f",
     "pages_baseline": "5bed26b26a1e5f08b4de1e77433a645f70676090",
     "scope": "M1-M6 U1-U7 P1-P6 G1-G8",
     "publication": "authorized_after_G1_G6",
-    "checkpoint": "docs/v033-spec.md"
+    "checkpoint": "docs/v033-spec.md",
+    "candidate": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
+    "acceptance_run": 47607784122,
+    "static_release": "3e233bb8816acf7dd7cd449add30675f0234bb53",
+    "pages_run": 47607971251,
+    "native_acceptance": "owner_confirmed_5_of_5"
   },
   "acquisition_timing_refinement": {
     "version": "0.3.4",
-    "status": "isolated_preparation",
+    "status": "deployed_owner_accepted_hold",
     "baseline": "fd3eecae6fd72f6130fd9ff5d9424bd50e339966",
     "pages_baseline": "3e233bb8816acf7dd7cd449add30675f0234bb53",
     "scope": "T1-T8 I1-I6 C1-C7 and bounded recovery",
     "checkpoint": "docs/v034-spec.md",
-    "publication": "authorized_after_acceptance"
+    "publication": "authorized_after_acceptance",
+    "candidate": "cdc0caa7071326c1dda20954682eb213edff6f25",
+    "acceptance_run": 47611657535,
+    "static_release": "1d824efd9b08a730b21fe87447f77bd18a8c8df6",
+    "pages_run": 47611852378,
+    "source_rollback": "98af9855d219bd9d65b4985c1257507510b754f0",
+    "pages_rollback": "6abc413807a9e339e558bb0b6544afb2779c4da4",
+    "native_acceptance": "owner_confirmed_5_of_5_2026-12-06",
+    "current_evidence": "docs/validation.md",
+    "further_publication_authorized": false
   }
 }
