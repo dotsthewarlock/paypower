@@ -58,8 +58,9 @@ test('minute/date precision, Toronto DST, exact 30d and tied limiters',()=>{
   const tied=[event(N-D+1000,100000),event(N-7*D+1000,150000)];
   const r=nextPayment(tied,N);assert.ok(r.at>=N+1000);
 });
-test('30-day max principal plan and existing count-cap equality not a conflict',()=>{
-  const p=paymentSchedule([],N);assert.equal(p.dates.length,5);
+test('30-day inclusive horizon can include the next exact expiry; rolling cap unchanged',()=>{
+  const p=paymentSchedule([],N);assert.equal(p.dates.length,6);assert.equal(Date.parse(p.dates.at(-1).at),N+30*D);
+  assert.equal(paymentSchedule([],N,P,N+30*D-1).dates.length,5);
   assert.equal(p.fixedConflict,false);
   assert.equal(paymentSchedule(Array.from({length:5},(_,i)=>event(N-H+i*1000,100)),N).fixedConflict,false);
 });
@@ -136,7 +137,9 @@ test('midnight solver rechecks future reservations and elapsed DST boundaries',(
  const now=Date.parse('2026-12-05T19:35:00Z'),future=Date.parse('2026-12-07T06:00:00Z');
  assert.equal(nextPayment([event(now)],now+1,P).at,now+D);
  assert.equal(nextMidnightPayment([event(now)],now+1,P).at,Date.parse('2026-12-07T05:00:00Z'));
- assert.equal(nextMidnightPayment([event(now),event(future)],now+1,P).at,Date.parse('2026-12-09T05:00:00Z'));
+ // Two $1k fixed payments also bind the $2.5k seven-day window.
+ assert.equal(nextMidnightPayment([event(now),event(future)],now+1,P).at,Date.parse('2026-12-13T05:00:00Z'));
+ assert.equal(nextMidnightPayment([event(now),event(future,50000)],now+1,P).at,Date.parse('2026-12-09T05:00:00Z'));
  const schedule=paymentSchedule([],now,50000,now+9*D,'midnight');
  assert.ok(schedule.dates.every(r=>[4,5].includes(new Date(r.at).getUTCHours())&&r.at.endsWith(':00:00.000Z')));
 });
