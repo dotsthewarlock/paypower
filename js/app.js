@@ -14,7 +14,7 @@ let scenario={amount:100000,horizonDays:30,method:'in_store',overrideCard:'',bal
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
-let noticeTimer=0,refreshTimer=0,initialized=false;
+let noticeTimer=0,refreshTimer=0,initialized=false,settingsStale=false;
 function noticeKind(message){
   if(/not saved|rejected|could not|cannot|invalid|unreadable|unavailable|^enter both|^choose a settings/i.test(message))return 'error';
   if(/changed in another tab|need explicit|reload before editing|^RC2 data loaded/i.test(message))return 'warning';
@@ -55,6 +55,7 @@ function resetPreview(){
   generation++;incoming=null;previewSnapshot=null;file.value='';preview.replaceChildren();commit.textContent='Merge import';syncControls();
 }
 function go(next,anchor=null){
+  if(settingsStale){settings=loadPlanningSettings();settingsStale=false}
   section=next;
   for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
   render();window.scrollTo(0,0);
@@ -80,6 +81,7 @@ function render(){
 }
 async function saveSettings(next,repair=false){
   if(settingsBusy)return;
+  if(settingsStale){notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
   if(settings.error&&!repair){notify('Settings need explicit restore or reset before editing.');return}
   settingsBusy=true;notify('Saving planning settings…');
   try{settings=await writeSettings(localStorage,settings.raw,next,navigator.locks);render();notify('Planning settings saved; transaction data unchanged.')}
@@ -192,7 +194,7 @@ byId('export-canonical').addEventListener('click',()=>{
 });
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
 window.addEventListener('storage',e=>{
-  if(e.key===SETTINGS_KEY){settings=loadPlanningSettings();if(decisionPage())render();notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
+  if(e.key===SETTINGS_KEY){if(decisionPage()){settings=loadPlanningSettings();render()}else settingsStale=true;notify('Planning settings changed in another tab; reopen settings before editing.','warning');return}
   if(e.key!==KEY&&e.key!==LEGACY_KEY&&e.key!==null)return;
   if(e.key===null)settings=loadPlanningSettings();
   stale=true;resetPreview();notify('Workspace changed in another tab. Reload before editing.');

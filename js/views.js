@@ -171,7 +171,7 @@ function textInput(value,name,limit=48){
   const e=node('input');e.value=value;e.required=true;e.maxLength=limit;e.setAttribute('aria-label',name);return e;
 }
 function evidenceDetails(p,b){
-  const details=node('details');details.append(node('summary','Evidence and constraints'));
+  const details=node('details');details.dataset.disclosure='evidence-'+(b?.card?.card_id??'scenario');details.append(node('summary','Evidence and constraints'));
   if(b){
     details.append(row('Issuer report',date(b.as_of)));
     for(const g of b.discrepancies)details.append(node('p',g.type.replaceAll('_',' ')+' · '+date(g.at)+(g.delta===undefined?'':' · difference '+money(g.delta)),'muted'));
@@ -234,7 +234,7 @@ function inactiveProfiles(root,profiles,go){
   const inactive=profiles.filter(x=>!x.data);if(!inactive.length)return;
   const d=disclosure('Profiles requiring attention ('+inactive.length+')','inactive-profiles');
   for(const {profile:p} of inactive)d.append(row(p.label,p.selectionIssue?'Choose current card':'No active reloadable card'));
-  d.append(button('Manage profiles',()=>go('workspace','management')));root.append(d);
+  d.append(keyed(button('Manage profiles',()=>go('workspace','management')),'manage-inactive'));root.append(d);
 }
 function compactHistory(item,d){
   item.append(node('h4','Completed · latest 3'));
@@ -259,12 +259,12 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
     const at=node('div',undefined,'decision-at');
     at.append(node('strong',n?(first.release<=now?'Now':shortDate(n.at)+' · '+shortTime(n.at)):'No date within horizon','decision-time'));
     if(first.release>now&&n){at.append(node('span',countdown(first.release,now),'countdown'));decision.dataset.refreshAt=String(first.release)}
-    decision.append(node('span','', 'sr-only'),at,node('p',first.release===now?'Limits permit now':lim.length?'Limiter: '+first.limiters.map(l=>windowName(l.hours)+' '+l.reasons.join('/')).join(', '):'Review limits','decision-label'));
+    decision.append(at,node('p',first.release===now?'Limits permit now':lim.length?'Limiter: '+first.limiters.map(l=>windowName(l.hours)+' '+l.reasons.join('/')).join(', '):'Review limits','decision-label'));
     const funding=n?(n.funded?(n.standard_reload_count===0?'Funding: modeled sufficient':'Funding: '+n.standard_reload_count+' × $500 needed'):'Funding: blocked or unknown'):'Funding: no next payment modeled';
     decision.append(node('p',funding,'funding-state'+(n&&!n.funded?' critical-text':'')));item.append(decision);evidenceState(item,d);
     const meters=node('div',undefined,'compact-meters');
     for(const w of d.schedule.windows.filter(w=>settings.filter==='all'||lim.includes(w.hours))){
-      meters.append(meterLine(windowName(w.hours),w.used,w.cap,settings,{warning:lim.includes(w.hours),critical:w.used>=w.cap||w.count>=w.countCap,extra:money(w.remaining)+' left · '+w.count+'/'+w.countCap+' payments',exact:lim.includes(w.hours)||w.remaining<110000||w.count>=w.countCap-1}));
+      meters.append(meterLine(windowName(w.hours),w.used,w.cap,settings,{warning:lim.includes(w.hours),critical:w.used>=w.cap||w.count>=w.countCap,extra:money(w.used)+' used · '+money(w.remaining)+' left · '+w.count+'/'+w.countCap+' payments',exact:lim.includes(w.hours)||w.remaining<110000||w.count>=w.countCap-1}));
     }
     if(settings.filter==='limiter'&&!lim.length)meters.append(node('p','No modeled rolling limiter','muted'));item.append(meters);
     const dates=node('div',undefined,'next-dates');dates.setAttribute('aria-label','Next 3 modeled payments');
