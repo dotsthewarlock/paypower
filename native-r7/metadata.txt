@@ -1,0 +1,21 @@
+// ==UserScript==
+// @name         PayPower R7 Native Transport Probe — SYNTHETIC ONLY
+// @namespace    urn:paypower:r7-native-probe
+// @version      0.1.0
+// @description  Loopback-only synthetic transport test
+// @match        http://127.0.0.1:8766/
+// @match        http://127.0.0.1:8767/worker*
+// @noframes
+// @run-at       document-idle
+// @sandbox      DOM
+// @grant        GM_info
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_addValueChangeListener
+// @grant        GM_removeValueChangeListener
+// @grant        GM_openInTab
+// @grant        GM_registerMenuCommand
+// @updateURL    none
+// @downloadURL  none
+// ==/UserScript==
