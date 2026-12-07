@@ -100,7 +100,7 @@ test('exact legacy attribution never leaves an additional issuer reserve after p
 
 test('ambiguous explicit dates cannot be silently taken by a group inference',async()=>{
  const t=M+35*60000,attrs={scheduled_at:iso(t),scheduled_precision:'minute'};
- const s=await state([base[0],rec('bill_created',P,N,null,attrs),rec('payment_plan',P,N-1000,null,{...attrs,evidence_status:'user'}),rec('bill_payment',-P,t,49805)]);
+ const s=await state([base[0],rec('bill_created',P,N,null,attrs),rec('payment_plan',P,N-1000,null,{...attrs,timestamp_precision:'second',evidence_status:'user'}),rec('bill_payment',-P,t,49805)]);
  const a=accountEvents(s,'A',t+1000);assert.equal(a.reconciliation.matches.length,0);assert.equal(a.commitments.length,0);
 });
 test('creation funding shortfall uses prior observed reserve and does not assert cancellation',async()=>{
