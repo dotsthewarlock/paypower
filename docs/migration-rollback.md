@@ -23,8 +23,3 @@ Additive record-type compatibility is forward only: the new runtime reads existi
 ## v0.3.8 policy-only compatibility
 
 No change to canonical records, fingerprint identity, workspace keys, schema or manual resolutions. Temporary imported rules are memory-only and never enter backups. v0.3.7 remains compatible with the stored record types. Export a private full backup before rollback; restore exact protected source/Pages trees using the guarded commits in validation.md and expected-head protection. Code rollback is not a data rollback.
-
-
-## v0.3.9 presentation-only compatibility
-
-No change to model, policy, source records, workspace schema or storage keys. v0.3.8 remains compatible. Use exact guarded source/Pages rollback and expected-head checks in validation.md; export private backups, never clear unrelated storage.
