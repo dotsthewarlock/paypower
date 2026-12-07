@@ -169,12 +169,5 @@
     "native_acceptance": "pending_owner",
     "current_evidence": "docs/validation.md",
     "further_publication_authorized": false
-  },
-  "acquisition_reconciliation": {
-    "version": "0.3.7",
-    "status": "candidate_pending_validation",
-    "baseline": "8af54950bd9341f2b818a4017e0690e1341cc1fe",
-    "scope": "A1-A6 G1-G7",
-    "checkpoint": "docs/v037-spec.md"
   }
 }

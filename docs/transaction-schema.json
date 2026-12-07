@@ -158,7 +158,6 @@
               "other_credit",
               "other_debit",
               "bill_created",
-              "bill_cancelled",
               "card_status_notice",
               "card_order_notice",
               "payment_plan"
