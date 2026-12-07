@@ -57,6 +57,11 @@ export function buildAcquisition(messages,request,threads){
  if(!Array.isArray(messages)||messages.length>250||!Number.isInteger(threads)||threads<0||threads>50)parseFail('limit');
  const records=[];let excluded=0;
  for(const msg of messages){const record=parseAlert(msg,request.cards);if(record)records.push(record);else excluded++}
+ return finalizeAcquisition(records,excluded,request,threads);
+}
+export function finalizeAcquisition(records,excluded,request,threads){
+ acqRequest(request);
+ if(!Array.isArray(records)||!Number.isSafeInteger(excluded)||excluded<0||records.length+excluded>250||!Number.isInteger(threads)||threads<0||threads>50)parseFail('limit');
  // Fee classification needs separate principal evidence on same physical card,
  // exact processing minute and exact reported balance. Never guess a lone $1.95.
  const groups=new Map();
@@ -73,7 +78,7 @@ export function buildAcquisition(messages,request,threads){
   const k=JSON.stringify([row.card_last4,row.type,row.occurred_at,row.timestamp_precision,row.amount_cents,row.reported_balance_cents]);
   if(keys.has(k))parseFail('identity');keys.add(k);
  }
- return {status:'ok',source:{schema_version:'1.0.0',cards:request.cards,records,coverage:[{from:request.from,through:request.through,source:'email',complete:false}],resolutions:[]},stats:{threads,messages:messages.length,excluded}};
+ return {status:'ok',source:{schema_version:'1.0.0',cards:request.cards,records,coverage:[{from:request.from,through:request.through,source:'email',complete:false}],resolutions:[]},stats:{threads,messages:records.length+excluded,excluded}};
 }
 // Portable one-entry stored ZIP, no dependencies. The existing importer checks CRC.
 export function storedZip(text){

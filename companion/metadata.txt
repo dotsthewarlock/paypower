@@ -1,0 +1,20 @@
+// ==UserScript==
+// @name         PayPower R7 companion (local feasibility candidate)
+// @namespace    https://github.com/dotsthewarlock/paypower
+// @version      0.4.0-rc.1
+// @description  On-demand local PayPower acquisition; no production activation
+// @match        http://127.0.0.1:8765/*
+// @match        https://mail.google.com/mail/*
+// @noframes
+// @run-at       document-idle
+// @sandbox      DOM
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_addValueChangeListener
+// @grant        GM_removeValueChangeListener
+// @grant        GM_openInTab
+// @grant        GM_registerMenuCommand
+// @updateURL    none
+// @downloadURL  none
+// ==/UserScript==

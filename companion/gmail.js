@@ -1,5 +1,5 @@
 import {acqShape,acqIsSecret,acqRequest} from '../js/acquisition-protocol.js';
-import {GMAIL_SUBJECT,buildAcquisition,parseFail} from './parser.js';
+import {GMAIL_SUBJECT,parseAlert,finalizeAcquisition,parseFail} from './parser.js';
 // Browser UI only. Narrow English Gmail DOM adapter; no private APIs.
 // Native compatibility is intentionally NOT asserted by synthetic fixtures.
 export const validEmail=s=>typeof s==='string'&&s.length<=254&&/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s);
@@ -37,10 +37,10 @@ export async function collectGmail(request,config,guard){
  await waitFor(()=>allVisible(document,'[aria-label^="Google Account"]').length,guard,'account');checkAccount(config);
  if(location.hash!==hash)location.hash=hash;
  const readRows=()=>location.hash===hash?searchRows():null;
- const rows=await waitFor(readRows,guard,'search');const total=rows.length,messages=[];
+ const rows=await waitFor(readRows,guard,'search');const total=rows.length,records=[];let excluded=0;
  for(let i=0;i<total;i++){
   await guard();checkAccount(config);const current=await waitFor(readRows,guard,'search');if(current.length!==total)parseFail('search');
-  const row=current[i],countText=row.querySelector('.bqe')?.innerText.trim(),count=countText?Number(countText):1;
+  const row=current[i],countText=row.querySelector('.bqe')?.innerText.trim(),count=countText?Number(countText.replace(/^\(|\)$/g,'')):1;
   if(!Number.isInteger(count)||count<1||count>250)parseFail('limit');
   // Require a stable visible row order on return; no message IDs are exported.
   const sig=current.map(e=>e.innerText);row.click();
@@ -55,12 +55,13 @@ export async function collectGmail(request,config,guard){
    if(sender!==config.sender.toLowerCase())continue;
    const bodies=allVisible(part,'.a3s');if(bodies.length!==1)parseFail('search');
    const noticeStamp=part.querySelector('time[datetime]')?.getAttribute('datetime')??part.querySelector('.g3[title]')?.getAttribute('title')??null;
-   messages.push({subject:GMAIL_SUBJECT,body:bodies[0].innerText,noticeStamp});matched++;
-   if(messages.length>250)parseFail('limit');
+   const record=parseAlert({subject:GMAIL_SUBJECT,body:bodies[0].innerText,noticeStamp},request.cards);
+   if(record)records.push(record);else excluded++;matched++;
+   if(records.length+excluded>250)parseFail('limit');
   }
   if(!matched)parseFail('search');
   location.hash=hash;const returned=await waitFor(readRows,guard,'search');
   if(returned.length!==total||returned.some((e,j)=>e.innerText!==sig[j]))parseFail('search');
  }
- await guard();checkAccount(config);return buildAcquisition(messages,request,total);
+ await guard();checkAccount(config);return finalizeAcquisition(records,excluded,request,total);
 }
