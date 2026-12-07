@@ -1,5 +1,9 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.3.7 acquisition and reconciliation — candidate checkpoint
+
+**HOLD on production promotion until G1–G6 verified.** Authorized A1–A6/G1–G7. Protected source `8af54950bd9341f2b818a4017e0690e1341cc1fe`; deployed static `904f31580509c1398ae13c2b7f844b505020b6df`. See [spec](v037-spec.md). Existing v0.3.6 duplicate-reservation defect is a release blocker until affected validation passes. Cancellation import is additive to schema 1.0.0; pre-import private backup required for rollback to a runtime that cannot read the new type. Private evidence remains outside source control. Exact candidate CI and rollback readiness pending.
+
 ## v0.3.6 corrective release — 2026-12-06
 
 **Historical checkpoint: deployed; G8 was not owner-native accepted; superseded by v0.3.6.** The v0.3.5 local scheduling workflow was not operationally accepted and is superseded; v0.3.4 remains the last owner-native accepted predecessor.

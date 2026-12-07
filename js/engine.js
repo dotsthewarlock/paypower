@@ -100,6 +100,7 @@ function matching(plans,posts,forecasts,resolutions,cancels=[]){
  const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>compatibleExact(r,x)):[],'exact');
  for(const m of exact.matches){resolved.add(m.pending_fingerprint);used.add(m.posted_fingerprint)}
  const matches=[...exact.matches],closed=new Map(),groups=[],possible=new Map(),edges=new Map(),reverse=new Map(),byId=new Map();
+ const exactContenders=new Set([...exact.byPlan.values()].flat().map(x=>x.fingerprint));
  const postsByAmount=candidateIndex(posts,r=>-r.amount_cents),cancelByAmount=candidateIndex(cancels,r=>r.amount_cents);
  const closeCancel=(r,c)=>c.card_id===r.card_id&&observed(c)>=observed(r)&&observed(c)<=observed(r)+MATCH_DAYS*D;
  // Prefer contemporaneous cancellation contenders if they exist. Never use a
@@ -117,7 +118,7 @@ function matching(plans,posts,forecasts,resolutions,cancels=[]){
   // evidence: it must never leave an additional active issuer reserve.
   possible.set(r.fingerprint,candidates);
   if(resolved.has(r.fingerprint)||r.type!=='bill_created'||r.evidence_status!=='confirmed'||r.timestamp_precision==='date')continue;
-  const a=candidates.filter(x=>!used.has(x.fingerprint)&&(Math.abs(observed(x)-observed(r))<=120000||overnight(observed(x))));
+  const a=r.scheduled_at?[]:candidates.filter(x=>!used.has(x.fingerprint)&&!exactContenders.has(x.fingerprint)&&(Math.abs(observed(x)-observed(r))<=120000||overnight(observed(x))));
   const cs=range(cancelByAmount.get(r.amount_cents)??[],observed(r),observed(r)+MATCH_DAYS*D).filter(x=>cancelTargets.get(x.fingerprint)?.has(r.fingerprint));
   possible.set(r.fingerprint,[...candidates,...cs]);
   const es=[...a,...cs];edges.set(r.fingerprint,es);byId.set(r.fingerprint,r);
@@ -181,21 +182,22 @@ export function reconcilePayments(state,account,now=Date.now()){
  const planIds=new Set(plans.map(r=>r.fingerprint)),postIds=new Map(posts.map(r=>[r.fingerprint,r]));
  const resolvedAt=t=>state.resolutions.filter(r=>planIds.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=t&&(r.status!=='matched'||(postIds.has(r.posted_fingerprint)&&observed(postIds.get(r.posted_fingerprint))<=t)));
  const resolutions=resolvedAt(now);
- const forecasts=new Map(),prior=[];
+ const forecasts=new Map(),prior=[],priorReserves=new Map();
  for(const p of plans){
   const anchor=observed(p);
   const history=range(paymentRows,anchor-31*D,anchor).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'}));
   // Only information observable at creation enters its forecast. Reconstruct
   // still-live earlier commitments; do not use a later match to alter this anchor.
   const active=prior.filter(q=>forecasts.get(q.fingerprint)?.hi>=anchor);
+  let earlierReserve=0;
   if(active.length){
    const known=matching(prior.filter(q=>observed(q)>=anchor-37*D),range(posts,anchor-37*D,anchor),forecasts,resolvedAt(anchor),range(cancels,anchor-37*D,anchor));
    const done=new Set([...known.matches,...resolvedAt(anchor)].map(x=>x.pending_fingerprint).concat([...known.closed.keys()]));
    for(const q of active)if(!done.has(q.fingerprint)&&!(q.type==='payment_plan'&&p.type==='bill_created'&&q.amount_cents===p.amount_cents&&anchor-observed(q)<=MATCH_DAYS*D)){
-    const f=forecasts.get(q.fingerprint);history.push({...f,amount:q.amount_cents,kind:'pending'});
+    const f=forecasts.get(q.fingerprint);history.push({...f,amount:q.amount_cents,kind:'pending'});if(q.card_id===p.card_id)earlierReserve+=q.amount_cents+FEE;
    }
   }
-  forecasts.set(p.fingerprint,forecastAt(p,history));prior.push(p);
+  forecasts.set(p.fingerprint,forecastAt(p,history));priorReserves.set(p.fingerprint,earlierReserve);prior.push(p);
  }
  const result=matching(plans,posts,forecasts,resolutions,cancels);
  const byMatch=new Map(result.matches.map(x=>[x.pending_fingerprint,x])),manual=new Map(resolutions.map(x=>[x.pending_fingerprint,x]));
@@ -205,7 +207,17 @@ export function reconcilePayments(state,account,now=Date.now()){
   const legacyConflict=p.type==='payment_plan'&&plans.some(q=>q.type==='bill_created'&&q.amount_cents===p.amount_cents&&Math.abs(observed(q)-observed(p))<=MATCH_DAYS*D);
   const group=result.closed.get(p.fingerprint);
   const status=m?m.status:pair?'matched':group?group.status:legacyConflict||possible.length?'ambiguous':!f?'unknown':f.hi<now?'overdue':'pending';
-  return {record:p,forecast:f,status,match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??null};
+  // Funding evidence is descriptive, never a cancellation or manufactured debit.
+  let creationFunding=null;
+  if(p.type==='bill_created'&&!m&&!pair&&!group&&!possible.length&&p.evidence_status==='confirmed'){
+   const anchor=observed(p),card=state.cards.find(c=>c.card_id===p.card_id);
+   const snapshot=balances({cards:[card],records:rows.filter(r=>r.card_id===p.card_id&&isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).hi<=anchor)})[0];
+   if(snapshot.balance!==null&&snapshot.as_of&&anchor-Date.parse(snapshot.as_of)<=D&&!snapshot.discrepancies.some(g=>g.type==='unreported_activity'||g.type==='uncertain_order'&&g.at===snapshot.as_of)){
+    const priorReserve=priorReserves.get(p.fingerprint)??0,required=priorReserve+p.amount_cents+FEE;
+    creationFunding={balance:snapshot.balance,asOf:snapshot.as_of,priorReserve,required,shortfall:Math.max(0,required-snapshot.balance)};
+   }
+  }
+  return {record:p,forecast:f,status,creationFunding,match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??null};
  });
  return {entries,matches:result.matches,groups:result.groups};
 }

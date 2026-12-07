@@ -97,3 +97,14 @@ test('exact legacy attribution never leaves an additional issuer reserve after p
  const s=await state([...base,plan,rec('bill_payment',-P,M+35*60000,49805)]),a=accountEvents(s,'A',M+H);
  assert.equal(a.reconciliation.matches.length,1);assert.equal(a.commitments.length,0);assert.equal(a.events.filter(x=>x.kind==='posted').length,1);
 });
+
+test('ambiguous explicit dates cannot be silently taken by a group inference',async()=>{
+ const t=M+35*60000,attrs={scheduled_at:iso(t),scheduled_precision:'minute'};
+ const s=await state([base[0],rec('bill_created',P,N,null,attrs),rec('payment_plan',P,N-1000,null,{...attrs,evidence_status:'user'}),rec('bill_payment',-P,t,49805)]);
+ const a=accountEvents(s,'A',t+1000);assert.equal(a.reconciliation.matches.length,0);assert.equal(a.commitments.length,0);
+});
+test('creation funding shortfall uses prior observed reserve and does not assert cancellation',async()=>{
+ const s=await state([rec('reload',150000,N-H,150000),rec('bill_created',P,N),rec('bill_created',P,N+1000)]);
+ const a=reconcilePayments(s,'A',N+2000);assert.equal(a.entries[1].creationFunding.shortfall,50390);assert.equal(a.entries[1].status,'pending');
+ const old=reconcilePayments(s,'A',N+40*D);assert.equal(old.entries[1].status,'overdue');assert.equal(old.entries[1].creationFunding.shortfall,50390);
+});
