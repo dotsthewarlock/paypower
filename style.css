@@ -172,6 +172,3 @@ button.destructive{color:var(--error-ink);border-color:var(--critical)}
 
 .pending-entry{border-inline-start:3px solid var(--reserved);padding-inline-start:8px;display:grid;gap:2px;min-width:0}
 .suggestion-text{color:var(--muted)}
-
-/* M3 text actions; preserve existing focus, touch and theme tokens. */
-.policy-actions{gap:4px;margin-top:4px}.policy-actions button{border:0;background:transparent;color:var(--primary);min-height:48px;padding-inline:12px;border-radius:24px}.policy-actions button:not(:disabled):hover{background:var(--container)}.policy-comparison{border-top:1px solid var(--divider);margin-top:8px;padding-top:8px;overflow-wrap:anywhere}
