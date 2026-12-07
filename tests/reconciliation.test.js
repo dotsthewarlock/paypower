@@ -74,3 +74,26 @@ test('prefunded future commitments protected even if another hypothetical paymen
  const r=fundTimeline([],rows,N,150000,settings,'in_store',0,true,true);
  assert.equal(r.complete,true);assert.equal(r.rows[1].standard_reload_count,0);assert.equal(r.rows[0].standard_reload_count,2);assert.ok(r.loads.every(x=>x.paymentKind==='suggestion'));
 });
+
+const cancel=(t,amount=P)=>rec('bill_cancelled',amount,t,null,{posted:false,timestamp_precision:'second'});
+test('native cancellation import is nonmonetary and closes a unique creation',async()=>{
+ const s=await state([...base,cancel(N+10000)]),a=accountEvents(s,'A',N+20000);
+ assert.equal(a.reconciliation.entries[0].status,'cancelled');assert.equal(a.commitments.length,0);assert.equal(a.events.length,0);
+ assert.equal(decisions(s,'a',settings,{now:N+20000}).report.balance,150000);
+ await assert.rejects(state([...base,{...cancel(N+10000),posted:true}]));
+ await assert.rejects(state([...base,{...cancel(N+10000),amount_cents:-P}]));
+});
+test('long-window equal-amount group closes only as a group, not invented pairs',async()=>{
+ const s=await state([...base,rec('bill_created',P,N+1000),rec('bill_payment',-P,M+35*60000,49805),rec('bill_payment',-P,localMidnight('2026-12-25')+35*60000,0)]);
+ const a=accountEvents(s,'A',localMidnight('2026-12-26'));
+ assert.equal(a.reconciliation.matches.length,0);assert.ok(a.reconciliation.entries.every(x=>x.status==='group_reconciled'));assert.equal(a.commitments.length,0);assert.equal(a.uncertain.length,0);assert.equal(a.events.filter(x=>x.kind==='posted').length,2);
+});
+test('same-minute debit and cancellation can close at most one creation; posted money stays authoritative',async()=>{
+ const s=await state([...base,cancel(N+10000),rec('bill_payment',-P,N,49805)]),a=accountEvents(s,'A',N+20000);
+ assert.equal(a.reconciliation.groups[0].possibleResolved,1);assert.equal(a.commitments.length,0);assert.equal(a.events.filter(x=>x.kind==='posted').length,1);assert.equal(decisions(s,'a',settings,{now:N+20000}).report.balance,49805);
+});
+test('exact legacy attribution never leaves an additional issuer reserve after posting',async()=>{
+ const plan=rec('payment_plan',P,N-1000,null,{scheduled_at:iso(M+35*60000),scheduled_precision:'second',timestamp_precision:'second',evidence_status:'user'});
+ const s=await state([...base,plan,rec('bill_payment',-P,M+35*60000,49805)]),a=accountEvents(s,'A',M+H);
+ assert.equal(a.reconciliation.matches.length,1);assert.equal(a.commitments.length,0);assert.equal(a.events.filter(x=>x.kind==='posted').length,1);
+});

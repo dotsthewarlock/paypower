@@ -62,8 +62,8 @@ export function balances(state) {
 }
 export function transfers(state){let r=state.records.filter(x=>x.type==='reissue_transfer'&&isPosted(x)),out=[],used=new Set();for(let a of r.filter(x=>x.amount_cents<0)){const eligible=b=>b.card_id!==a.card_id&&b.amount_cents===-a.amount_cents&&((a.transfer_id&&a.transfer_id===b.transfer_id)||(!a.transfer_id&&!b.transfer_id&&a.occurred_at===b.occurred_at));let candidates=r.filter(eligible);if(candidates.length===1){let b=candidates[0],inverse=r.filter(x=>x.card_id!==b.card_id&&x.amount_cents===-b.amount_cents&&((b.transfer_id&&x.transfer_id===b.transfer_id)||(!b.transfer_id&&!x.transfer_id&&x.occurred_at===b.occurred_at)));if(inverse.length===1&&!used.has(b.fingerprint)){used.add(a.fingerprint);used.add(b.fingerprint);out.push({from:a,to:b,amount:-a.amount_cents,linked:state.cards.find(c=>c.card_id===a.card_id)?.account_id===state.cards.find(c=>c.card_id===b.card_id)?.account_id});}}}return {pairs:out,unpaired:r.filter(x=>!used.has(x.fingerprint))};}
 // Derived issuer reconciliation. Source records, resolutions and fingerprints are immutable.
-// The 7-day window and overnight batch are evidence heuristics, not issuer guarantees.
-export const MATCH_DAYS=7;
+// The 30-day correlation window and overnight batch are heuristics, not issuer guarantees.
+export const MATCH_DAYS=30;
 const observed=r=>paymentInterval(r.occurred_at,r.timestamp_precision).lo;
 const chronological=(p,q)=>observed(q)>=observed(p)-(p.type==='bill_created'?120000:0);
 const exactAmount=(p,q)=>p.amount_cents===-q.amount_cents;
@@ -92,28 +92,74 @@ function uniquePairs(plans,posts,edge,confidence){
  for(const p of plans){const a=byPlan.get(p.fingerprint);if(a.length===1&&byPost.get(a[0].fingerprint)===1)matches.push({pending_fingerprint:p.fingerprint,posted_fingerprint:a[0].fingerprint,confidence})}
  return {matches,byPlan};
 }
-function matching(plans,posts,forecasts,resolutions){
+// Match connected evidence groups without persisting arbitrary individual identities.
+// Exact/manual links retain priority. A debit or cancellation has capacity one.
+function matching(plans,posts,forecasts,resolutions,cancels=[]){
  const resolved=new Set(resolutions.map(x=>x.pending_fingerprint)),used=new Set(resolutions.filter(x=>x.status==='matched').map(x=>x.posted_fingerprint));
- let p=plans.filter(x=>!resolved.has(x.fingerprint)),q=posts.filter(x=>!used.has(x.fingerprint));
+ const p=plans.filter(x=>!resolved.has(x.fingerprint)),q=posts.filter(x=>!used.has(x.fingerprint));
  const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>compatibleExact(r,x)):[],'exact');
  for(const m of exact.matches){resolved.add(m.pending_fingerprint);used.add(m.posted_fingerprint)}
- p=p.filter(x=>!resolved.has(x.fingerprint));q=q.filter(x=>!used.has(x.fingerprint));
- // Include explicit/legacy contenders in the ambiguity graph so a post cannot
- // be silently assigned to an undated notice instead of a plausible reservation.
- const plausible=uniquePairs(p,q,(r,ps)=>r.timestamp_precision==='date'?[]:range(ps,observed(r)-(r.type==='bill_created'?120000:0),observed(r)+MATCH_DAYS*D).filter(x=>x.timestamp_precision!=='date'),'inferred');
- const byId=new Map(p.map(x=>[x.fingerprint,x])),postId=new Map(q.map(x=>[x.fingerprint,x]));
- const inferred=plausible.matches.filter(m=>{
-  const a=byId.get(m.pending_fingerprint),b=postId.get(m.posted_fingerprint),f=forecasts.get(a.fingerprint);
-  if(a.type!=='bill_created'||a.scheduled_at)return false;
-  // A contemporaneous creation notice may follow a recorded-minute debit.
-  const near=Math.abs(observed(b)-observed(a))<=120000;
-  return near||Boolean(f&&f.day===paymentDay(observed(b))&&overnight(observed(b)));
- });
- return {matches:[...exact.matches,...inferred],possible:plausible.byPlan,exactPossible:exact.byPlan};
+ const matches=[...exact.matches],closed=new Map(),groups=[],possible=new Map(),edges=new Map(),reverse=new Map(),byId=new Map();
+ const postsByAmount=candidateIndex(posts,r=>-r.amount_cents),cancelByAmount=candidateIndex(cancels,r=>r.amount_cents);
+ const closeCancel=(r,c)=>c.card_id===r.card_id&&observed(c)>=observed(r)&&observed(c)<=observed(r)+MATCH_DAYS*D;
+ // Prefer contemporaneous cancellation contenders if they exist. Never use a
+ // cancellation a second time after an explicit manual cancellation.
+ const cancelTargets=new Map();
+ for(const c of cancels){
+  const candidates=plans.filter(r=>r.type==='bill_created'&&r.amount_cents===c.amount_cents&&closeCancel(r,c));
+  const near=candidates.filter(r=>observed(c)-observed(r)<=120000);
+  const eligible=near.length?near:candidates;
+  if(!eligible.some(r=>resolutions.some(m=>m.pending_fingerprint===r.fingerprint&&m.status==='cancelled')))cancelTargets.set(c.fingerprint,new Set(eligible.map(r=>r.fingerprint)));
+ }
+ for(const r of plans){
+  const candidates=range(postsByAmount.get(r.amount_cents)??[],observed(r)-(r.type==='bill_created'?120000:0),observed(r)+MATCH_DAYS*D).filter(x=>x.timestamp_precision!=='date'&&(r.type==='payment_plan'||r.card_id===x.card_id));
+  // Even a debit already attributed to a legacy plan remains competing
+  // evidence: it must never leave an additional active issuer reserve.
+  possible.set(r.fingerprint,candidates);
+  if(resolved.has(r.fingerprint)||r.type!=='bill_created'||r.evidence_status!=='confirmed'||r.timestamp_precision==='date')continue;
+  const a=candidates.filter(x=>!used.has(x.fingerprint)&&(Math.abs(observed(x)-observed(r))<=120000||overnight(observed(x))));
+  const cs=range(cancelByAmount.get(r.amount_cents)??[],observed(r),observed(r)+MATCH_DAYS*D).filter(x=>cancelTargets.get(x.fingerprint)?.has(r.fingerprint));
+  possible.set(r.fingerprint,[...candidates,...cs]);
+  const es=[...a,...cs];edges.set(r.fingerprint,es);byId.set(r.fingerprint,r);
+  for(const x of es){if(!reverse.has(x.fingerprint))reverse.set(x.fingerprint,[]);reverse.get(x.fingerprint).push(r.fingerprint)}
+ }
+ const visited=new Set();
+ for(const id of edges.keys()){
+  if(visited.has(id)||!edges.get(id).length)continue;
+  const members=[],outcomes=new Map(),queue=[id];visited.add(id);
+  for(let i=0;i<queue.length;i++){const u=queue[i];members.push(u);for(const x of edges.get(u)){outcomes.set(x.fingerprint,x);for(const v of reverse.get(x.fingerprint))if(!visited.has(v)){visited.add(v);queue.push(v)}}}
+  // Iterative augmenting paths, posting outcomes first. A maximum assignment
+  // is evidence of possible aggregate fulfillment, not a factual identity.
+  const owner=new Map(),assigned=new Map();
+  for(const root of members){
+   const todo=[root],seen=new Set([root]),parent=new Map();let terminal=null,last=null;
+   for(let i=0;i<todo.length&&!terminal;i++){
+    const u=todo[i];for(const x of edges.get(u)){
+     const v=owner.get(x.fingerprint);
+     if(v===undefined){terminal=x;last=u;break}
+     if(!seen.has(v)){seen.add(v);parent.set(v,{u,x});todo.push(v)}
+    }
+   }
+   if(terminal){let u=last,x=terminal;while(true){owner.set(x.fingerprint,u);assigned.set(u,x);if(u===root)break;const prev=parent.get(u);u=prev.u;x=prev.x}}
+  }
+  const full=assigned.size===members.length;
+  const postedCount=[...assigned.values()].filter(x=>x.type==='bill_payment').length;
+  const group={members,outcomes:[...outcomes.keys()],possibleResolved:assigned.size,postedCount,cancelCount:assigned.size-postedCount,full};
+  groups.push(group);
+  if(!full)continue;
+  if(members.length===1&&outcomes.size===1){
+   const r=byId.get(id),x=assigned.get(id);
+   if(x.type==='bill_payment'){matches.push({pending_fingerprint:id,posted_fingerprint:x.fingerprint,confidence:'inferred'})}
+   else closed.set(id,{status:'cancelled',confidence:'issuer cancellation',group});
+  }else{
+   for(const u of members)closed.set(u,{status:'group_reconciled',confidence:'aggregate correlation',group});
+  }
+ }
+ return {matches,possible,exactPossible:exact.byPlan,closed,groups};
 }
 function forecastAt(p,priorEvents){
  if(p.scheduled_at){const e=paymentInterval(p.scheduled_at,p.scheduled_precision);return {...e,day:p.scheduled_precision==='date'?p.scheduled_at.slice(0,10):paymentDay(e.lo),basis:'explicit'};}
- if(p.type!=='bill_created'||p.timestamp_precision==='date'||p.amount_cents<1||p.amount_cents>100000)return null;
+ if(p.type!=='bill_created'||p.evidence_status!=='confirmed'||p.timestamp_precision==='date'||p.amount_cents<1||p.amount_cents>100000)return null;
  const anchor=observed(p),end=anchor+30*D;
  for(let t=midnightAtOrAfter(anchor+1);t<=end;t=localMidnight(paymentDay(t),1)){
   if(earliest(priorEvents,t,p.amount_cents,t)===t){
@@ -131,8 +177,10 @@ export function reconcilePayments(state,account,now=Date.now()){
  const plans=rows.filter(r=>isPending(r)&&observed(r)<=now).sort(sort);
  const posts=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)&&observed(r)<=now).sort(sort);
  const paymentRows=rows.filter(r=>r.type==='bill_payment'&&observed(r)<=now).sort(sort);
- const planIds=new Set(plans.map(r=>r.fingerprint));
- const resolutions=state.resolutions.filter(r=>planIds.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=now);
+ const cancels=rows.filter(r=>r.type==='bill_cancelled'&&r.evidence_status==='confirmed'&&observed(r)<=now).sort(sort);
+ const planIds=new Set(plans.map(r=>r.fingerprint)),postIds=new Map(posts.map(r=>[r.fingerprint,r]));
+ const resolvedAt=t=>state.resolutions.filter(r=>planIds.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=t&&(r.status!=='matched'||(postIds.has(r.posted_fingerprint)&&observed(postIds.get(r.posted_fingerprint))<=t)));
+ const resolutions=resolvedAt(now);
  const forecasts=new Map(),prior=[];
  for(const p of plans){
   const anchor=observed(p);
@@ -141,30 +189,31 @@ export function reconcilePayments(state,account,now=Date.now()){
   // still-live earlier commitments; do not use a later match to alter this anchor.
   const active=prior.filter(q=>forecasts.get(q.fingerprint)?.hi>=anchor);
   if(active.length){
-   const known=matching(prior.filter(q=>observed(q)>=anchor-37*D),range(posts,anchor-37*D,anchor),forecasts,resolutions.filter(r=>Date.parse(r.resolved_at)<=anchor));
-   const done=new Set([...known.matches,...resolutions.filter(r=>Date.parse(r.resolved_at)<=anchor)].map(x=>x.pending_fingerprint));
+   const known=matching(prior.filter(q=>observed(q)>=anchor-37*D),range(posts,anchor-37*D,anchor),forecasts,resolvedAt(anchor),range(cancels,anchor-37*D,anchor));
+   const done=new Set([...known.matches,...resolvedAt(anchor)].map(x=>x.pending_fingerprint).concat([...known.closed.keys()]));
    for(const q of active)if(!done.has(q.fingerprint)&&!(q.type==='payment_plan'&&p.type==='bill_created'&&q.amount_cents===p.amount_cents&&anchor-observed(q)<=MATCH_DAYS*D)){
     const f=forecasts.get(q.fingerprint);history.push({...f,amount:q.amount_cents,kind:'pending'});
    }
   }
   forecasts.set(p.fingerprint,forecastAt(p,history));prior.push(p);
  }
- const result=matching(plans,posts,forecasts,resolutions);
+ const result=matching(plans,posts,forecasts,resolutions,cancels);
  const byMatch=new Map(result.matches.map(x=>[x.pending_fingerprint,x])),manual=new Map(resolutions.map(x=>[x.pending_fingerprint,x]));
  const entries=plans.map(p=>{
   const f=forecasts.get(p.fingerprint),m=manual.get(p.fingerprint),pair=byMatch.get(p.fingerprint);
   const possible=[...new Set([...(result.possible.get(p.fingerprint)??[]),...(result.exactPossible.get(p.fingerprint)??[])].map(x=>x.fingerprint))];
   const legacyConflict=p.type==='payment_plan'&&plans.some(q=>q.type==='bill_created'&&q.amount_cents===p.amount_cents&&Math.abs(observed(q)-observed(p))<=MATCH_DAYS*D);
-  const status=m?m.status:pair?'matched':legacyConflict||possible.length?'ambiguous':!f?'unknown':f.hi<now?'overdue':'pending';
-  return {record:p,forecast:f,status,match:m??pair??null,confidence:m?'explicit':pair?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict};
+  const group=result.closed.get(p.fingerprint);
+  const status=m?m.status:pair?'matched':group?group.status:legacyConflict||possible.length?'ambiguous':!f?'unknown':f.hi<now?'overdue':'pending';
+  return {record:p,forecast:f,status,match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??null};
  });
- return {entries,matches:result.matches};
+ return {entries,matches:result.matches,groups:result.groups};
 }
 export function effectiveMatches(state,now=Date.now()){
  return [...new Set(state.cards.map(c=>c.account_id))].flatMap(a=>reconcilePayments(state,a,now).matches);
 }
 export function unresolved(state,account,now=Date.now()){
- return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending'].includes(e.status)).map(e=>e.record);
+ return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status)).map(e=>e.record);
 }
 export function matchCandidates(state,p){
  const account=state.cards.find(c=>c.card_id===p.card_id)?.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
@@ -178,7 +227,7 @@ export function accountEvents(state,account,now=Date.now()){
   if(t.lo>now){warnings.push('Future-dated posted payment');continue}
   if(t.hi>=now-31*D){events.push({...t,amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'});if(!isPosted(r))warnings.push('Uncertain payment evidence')}
  }
- const reconciliation=reconcilePayments(state,account,now),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending'].includes(e.status));
+ const reconciliation=reconcilePayments(state,account,now),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status));
  const pending=open.map(e=>e.record),commitments=[],uncertain=[];
  for(const e of open){
   const p=e.record,f=e.forecast;
