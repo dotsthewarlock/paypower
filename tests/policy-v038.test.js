@@ -59,14 +59,14 @@ test('immediate debit is observed first, eligibility is checked and no second re
 });
 test('NSF corroboration, provisional velocity-only retention, late contradictory posting reopens',async()=>{
  const created=at('2026-10-29',12),t=at('2026-11-03',12),after=at('2026-11-04',12);
- const records=[rec('reload',50000,created-H,50000),rec('bill_created',P,created),rec('maintenance_fee',-100,t,49900),rec('reload',10000,after,59900)];
+ const records=[rec('reload',50000,at('2026-10-27',12),50000),rec('bill_created',P,created),rec('maintenance_fee',-100,t,49900),rec('reload',10000,after,59900)];
  const s=await st(records),before=JSON.stringify(s),m=accountEvents(s,'A',after+60000);
  assert.equal(m.reconciliation.entries[0].status,'probable_nsf');assert.equal(m.reconciliation.entries[0].nsf.maxBalance,50000);assert.equal(m.events.filter(e=>e.velocityOnly).length,1);assert.equal(m.commitments.length,0);assert.equal(m.uncertain.length,0);
  const earlier=accountEvents(s,'A',created+1000);assert.equal(earlier.reconciliation.entries[0].status,'pending');assert.equal(earlier.reconciliation.entries[0].nsf,null);
  const off=clone();off.reconciliation.nsf_retention='off';assert.equal(accountEvents(s,'A',after+60000,validatePolicy(off)).events.filter(e=>e.velocityOnly).length,0);
  assert.equal(accountEvents(s,'A',at('2026-12-01')).events.filter(e=>e.velocityOnly).length,0);
  assert.equal(JSON.stringify(s),before);
- const late=await st([...records,rec('bill_payment',-P,at('2026-11-06',0,35),0)]);assert.notEqual(reconcilePayments(late,'A',at('2026-11-07'))[0]?.status,'probable_nsf');assert.equal(reconcilePayments(late,'A',at('2026-11-07')).entries[0].status,'matched');
+ const late=await st([...records,rec('bill_payment',-P,at('2026-11-06',0,35),0)]);assert.equal(reconcilePayments(late,'A',at('2026-11-07')).entries[0].status,'matched');
  const gap=await st([records[0],records[1],{...records[2],reported_balance_cents:40000},records[3]]);assert.equal(reconcilePayments(gap,'A',after+60000).entries[0].status,'overdue');
  const funded=await st([...records.slice(0,2),rec('reload',100000,at('2026-10-30',2),150000),rec('maintenance_fee',-100,t,149900),rec('reload',10000,after,159900)]);assert.equal(reconcilePayments(funded,'A',after+60000).entries[0].status,'overdue');
  const warm=await st(records,at('2026-10-25'));assert.equal(reconcilePayments(warm,'A',after+60000).entries[0].status,'overdue');assert.equal(reconcilePayments(warm,'A',after+60000).entries[0].warmup,true);
