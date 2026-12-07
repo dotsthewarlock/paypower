@@ -65,10 +65,12 @@ function renderPending(state,onResolve,now=Date.now()){
   const {entries}=reconcilePayments(state,account,now);
   for(const e of entries){
    const r=e.record;
-   if(['cancelled','not_pending'].includes(e.status)||e.status==='matched'&&e.confidence==='explicit')continue;
+   if(e.status==='not_pending'||e.status==='cancelled'&&e.confidence==='explicit'||e.status==='matched'&&e.confidence==='explicit')continue;
    const detail=node('div',undefined,'notice-item');
-   const status=e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · pending'):e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
+   const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · pending'):e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
    detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
+   if(e.group)detail.append(node('p',e.group.possibleResolved+'/'+e.group.members.length+' notices correlate with distinct posting/cancellation evidence; individual identity not established.','muted'));
+   if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','caution-text'));
    if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · overnight possible, time unconfirmed':''),'muted'));
    if(e.match?.posted_fingerprint){const post=records.get(e.match.posted_fingerprint);if(post)detail.append(node('p','Actual posting: '+eventDate(post)+' · '+money(-post.amount_cents),'muted'))}
    const actions=node('div',undefined,'actions'),matches=matchCandidates(state,r);
