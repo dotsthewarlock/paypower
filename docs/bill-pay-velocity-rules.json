@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.3.0",
+  "schema_version": "1.2.0",
   "policy_id": "paypower.bill_pay.velocity",
   "verified_on": "2026-12-04",
   "currency": "CAD",
@@ -78,23 +78,6 @@
       "median_local": "01:35",
       "at_minute_35": 38,
       "classification": "inferred overnight posting; not confirmed scheduled cohort"
-    },
-    "processing_envelope": {
-      "earliest": "00:30",
-      "latest": "05:40",
-      "status": "empirical planning assumption; not guaranteed issuer window"
     }
-  },
-  "reconciliation": {
-    "warmup_days": 30,
-    "preferred_tolerance_days": 2,
-    "max_correlation_days": 30,
-    "near_seconds": 120,
-    "nsf_retention": "inferred_trigger",
-    "nsf_retention_status": "provisional issuer-side velocity scenario; not a debit or active obligation"
-  },
-  "projection": {
-    "overnight_count": 7,
-    "horizon_days": 90
   }
 }

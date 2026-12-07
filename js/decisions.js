@@ -1,7 +1,6 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility} from './engine.js';
+import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter} from './engine.js';
 import {isPosted} from './model.js';
-import {DURABLE_POLICY} from './policy.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';
 export const RELOAD_CAP=1000000,CAUTION=800000,COBALT_CAP=250000;
 const tz='America/Toronto';
@@ -49,26 +48,25 @@ export function nextPayment(events,now,amount=100000,horizon=now+30*D){
 // Midnight selection is a local calendar operation; each candidate is rechecked
 // against every elapsed rolling window and all future reservations.
 export function nextMidnightPayment(events,from,amount=100000,horizon=from+30*D){
- return nextOvernight(events,from,amount,horizon);
+ let t=midnightAtOrAfter(from),limiters=[];
+ while(t<=horizon){
+   const n=nextPayment(events,t,amount,horizon);
+   if(n.at===t)return {...n,limiters:limiters.length?limiters:n.limiters};
+   if(n.at===null)return n;
+   limiters=n.limiters;t=midnightAtOrAfter(n.at);
+ }
+ return {at:null,release:t,limiters};
 }
 export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='immediate'){
-  const maxDays=mode==='midnight'?DURABLE_POLICY.projection.horizon_days:30;
-  if(horizon<now||horizon>now+maxDays*D)throw Error('Payment horizon exceeds modeled bound');
+  if(horizon<now||horizon>now+30*D)throw Error('Payment horizon must be within 30 days');
   if(!['immediate','midnight'].includes(mode))throw Error('Invalid payment mode');
-  const fixed=events.slice(),dates=[];
-  let first;
-  if(mode==='midnight'){
-   first=nextOvernight(fixed,now+1,amount,horizon);
-   for(const n of overnightSchedule(fixed,now,amount,DURABLE_POLICY,horizon)){
-    dates.push({at:new Date(n.at).toISOString(),earliest:new Date(n.lo).toISOString(),latest:new Date(n.hi).toISOString(),amount,fee:FEE,kind:'projection',limiters:n.limiters});
-   }
-  }else{
-   let start=now;first=nextPayment(fixed,start,amount,horizon);
-   for(let i=0;i<30;i++){
-    const n=nextPayment(fixed,start,amount,horizon);if(n.at===null)break;
+  const fixed=events.slice(),dates=[];let start=mode==='midnight'?now+1:now;
+  const solve=mode==='midnight'?nextMidnightPayment:nextPayment;
+  const first=solve(fixed,start,amount,horizon);
+  for(let i=0;i<30;i++){
+    const n=solve(fixed,start,amount,horizon);if(n.at===null)break;
     dates.push({at:new Date(n.at).toISOString(),amount,fee:FEE,kind:'projection',limiters:n.limiters});
     fixed.push({lo:n.at,hi:n.at,date:null,amount,kind:'projection'});start=n.at;
-   }
   }
   return {dates,first,windows:LIMITS.map(w=>{
     const active=events.filter(e=>e.lo<=now&&expiry(e,w)>now),used=sum(active,e=>e.amount),count=active.length;
@@ -98,7 +96,7 @@ function slots(events,from,through,debits=[]){
   const points=new Set([from,through]);
   for(let t=localMidnight(dayKey(from),1);t<=through;t=localMidnight(dayKey(t),1))points.add(t);
   for(const e of events){const t=loadExpiry(e);if(t>=from&&t<=through)points.add(t)}
-  for(const e of debits){const t=Date.parse(e.at);if(t>=from&&t<=through){points.add(t);if(t<through)points.add(t+1)}const release=Date.parse(e.latest??e.at)+1;if(release>=from&&release<=through)points.add(release)}
+  for(const e of debits){const t=Date.parse(e.at);if(t>=from&&t<=through){points.add(t);if(t<through)points.add(t+1)}}
   return [...points].sort((a,b)=>a-b);
 }
 function addLoads(events,loads,at,n,method){
@@ -124,10 +122,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
   // Include expirations of planned reloads, even near the 30-day boundary.
   for(let i=0;i<points.length;i++){
     const t=points[i];if(blocked)break;
-    // Funding uses earliest deadline; reload headroom must assume outstanding
-    // projected debits have not yet occurred until their latest bound passes.
-    const held=sum(result.filter(r=>r.funded&&r.latest&&Date.parse(r.latest)>=t),r=>r.amount+r.fee);
-    const room=reloadRoom(history,t,physical+held,settings).room;
+    const room=reloadRoom(history,t,physical,settings).room;
     const n=advanceOnly&&rows.some(r=>Date.parse(r.at)===t)?0:Math.min(left,Math.floor(room/LOAD_UNIT));
     if(n){addLoads(history,loads,t,n,method);physical+=n*LOAD_UNIT;left-=n;const exp=t+30*D+BUFFER;if(exp<=end&&!points.includes(exp)){points.push(exp);points.sort((a,b)=>a-b)}}
     while(idx<rows.length&&Date.parse(rows[idx].at)===t){
@@ -167,8 +162,7 @@ export function monthCapacity(events,now,balance,settings,rows=[]){
   const points=slots(events,now,m.end-1,future);
   // Conditional capacity assumes projected debits actually execute.
   for(const t of points){
-    const held=sum(future.slice(0,idx).filter(r=>r.latest&&Date.parse(r.latest)>=t),r=>r.amount+r.fee);
-    const take=Math.min(Math.floor(budget/LOAD_UNIT)-n,Math.floor(reloadRoom(history,t,physical+held,settings).room/LOAD_UNIT));
+    const take=Math.min(Math.floor(budget/LOAD_UNIT)-n,Math.floor(reloadRoom(history,t,physical,settings).room/LOAD_UNIT));
     if(take>0){addLoads(history,loads,t,take,'in_store');n+=take;physical+=take*LOAD_UNIT}
     while(idx<future.length&&Date.parse(future[idx].at)===t){
       physical-=future[idx].amount+future[idx].fee;idx++;if(physical<0)return {...used,available:null,restricted:null,rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,reason:'Projected debits cannot be funded'};
@@ -177,14 +171,14 @@ export function monthCapacity(events,now,balance,settings,rows=[]){
   return {...used,available:n*LOAD_UNIT,restricted:positive(budget-n*LOAD_UNIT),rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,over:positive(used.monthly-RELOAD_CAP),reason:null};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null}={}){
-  if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>(mode==='midnight'?DURABLE_POLICY.projection.horizon_days:30))throw Error('Invalid horizon');
+  if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>30)throw Error('Invalid horizon');
   const card=state.cards.find(c=>c.card_id===cardId);
   if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)throw Error('Select active reloadable card');
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
   const evidence=sharedEvidence??accountEvents(state,account,now),end=now+horizonDays*D;
   const schedule=paymentSchedule(evidence.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:nextMidnightPayment(evidence.events,now+1,amount,end),report=balances(state).find(b=>b.card.card_id===cardId);
   const warnings=[...evidence.warnings];
-  if(mode==='midnight')warnings.push('Overnight 00:30–05:40 ET processing envelope is an empirical assumption; not guaranteed');
+  if(mode==='midnight')warnings.push('Midnight trigger is a planning assumption; actual posting can occur later');
   const commitments=evidence.commitments,unknown=evidence.uncertain.map(e=>e.record);
   const knownReserve=sum(commitments,r=>r.amount+r.fee),recentUncertain=evidence.recentUncertain.length>0;
   if(unknown.length)warnings.push('Unresolved notices; review in Activity');
@@ -248,14 +242,13 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
  const exact=at!==null,afterCommitments=Math.max(now+1,...commitments.map(c=>Date.parse(c.at)+1));
  let t=exact?at:afterCommitments<=end?nextMidnightPayment(evidence.events,afterCommitments,amount,end).at:null;
  while(t!==null&&t>now&&t<=end){
-  const f=overnightInterval(dayKey(t));
-  if(midnightAtOrAfter(t)!==t||f.hi>end||!intervalEligibility(evidence.events,{...f,amount}).safe)break;
+  if(midnightAtOrAfter(t)!==t||nextPayment(evidence.events,t,amount,t).at!==t)break;
   if(!commitments.some(r=>r.amount===amount&&Date.parse(r.scheduled_at)===t)){
-   const candidate={at:new Date(t).toISOString(),earliest:new Date(f.lo).toISOString(),latest:new Date(f.hi).toISOString(),amount,fee:FEE,kind:'suggestion'};
+   const candidate={at:new Date(t).toISOString(),amount,fee:FEE,kind:'suggestion'};
    const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
    const funding=fundTimeline(history,rows,now,report.balance,settings,method,outside,true,true);
    if(funding.complete&&funding.loads.every(l=>l.paymentKind==='suggestion'&&Date.parse(l.at)<Date.parse(l.deadline))){
-    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(evidence.events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true};
+    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(evidence.events,t,{lo:t,hi:t,date:null,amount,kind:'suggestion'}),conditional:true};
    }
   }
   if(exact)break;
