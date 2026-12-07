@@ -368,7 +368,7 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now()){
   const state=view.data,cards=profileCards(view);
-  root.replaceChildren(node('h2','Schedule'),node('p','Conditional timeline · ET · '+(scenario.mode==='midnight'?'Next seven overnight opportunities · 00:30–05:40 ET assumed.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
+  root.replaceChildren(node('h2','Schedule','page-title'),node('p','Conditional timeline · ET · '+(scenario.mode==='midnight'?'Next seven overnight opportunities · 00:30–05:40 ET assumed.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
   const controls=disclosure('Scenario settings','scenario'),amount=numberField(scenario.amount/100,0.01,1000,0.01,'Scenario principal CAD'),
     horizon=numberField(scenario.horizonDays,1,DURABLE_POLICY.projection.horizon_days,1,'Horizon days'),
     mode=selectOf([['immediate','Immediate / manual'],['midnight','Overnight · next seven']],scenario.mode,'Payment timing'),
@@ -425,8 +425,8 @@ function correctionLabel(x){
 }
 export function renderActivity(root,view,bundle,selected,handlers){
   root.replaceChildren(node('h2','Activity','page-title'));
-  const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
   const pending=disclosure('Payment notice reconciliation','pending',[renderPending(view.data,handlers.onResolve)]);pending.id='pending-review';root.append(pending);
+  const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
   const resolutions=disclosure('Reviewed payment notices','resolutions');
   for(const r of view.data.resolutions){
     const item=node('div',undefined,'notice-item');item.append(node('p',r.status+' · '+date(r.resolved_at)+' · '+r.evidence_status));

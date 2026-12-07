@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.on('request',lambda q:external.append(q.url) if not q.url.startswith(('http://127.0.0.1:8765/','blob:')) else None)
             page.on('dialog',lambda d:(dialogs.append(d.message),d.dismiss()))
             page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
-            expect(page.locator('.version')).to_have_text('0.3.9')
+            expect(page.locator('.version')).to_have_text('0.4.1')
             expect(page.locator('#overview h2')).to_have_text('Bill Pay')
             expect(page.locator('#overview .overnight-dates')).to_have_count(0)
             def nav(name):page.get_by_role('navigation',name='Workspace sections').get_by_role('button',name=name,exact=True).click()
