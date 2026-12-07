@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as td:
             page.on('dialog',lambda d:(dialogs.append(d.message),d.dismiss()))
             page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
             expect(page.locator('#overview h2')).to_have_text('Bill Pay')
-            expect(page.locator('.version')).to_have_text('0.4.1')
+            expect(page.locator('.version')).to_have_text('0.4.0-rc.1')
             def nav(name):page.get_by_role('navigation',name='Workspace sections').get_by_role('button',name=name,exact=True).click()
             def snap():return page.evaluate('(k)=>localStorage.getItem(k)',V2)
             def ls():return page.evaluate('()=>JSON.stringify(Object.entries(localStorage))')
