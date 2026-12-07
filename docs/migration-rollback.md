@@ -18,8 +18,3 @@ The new key `paypower.workspace.v2` stores a versioned envelope. If absent, read
 ## v0.3.7 cancellation-aware compatibility
 
 Additive record-type compatibility is forward only: the new runtime reads existing canonical v1 and workspace v2 records without changing existing fingerprints or keys; pre-v0.3.7 runtimes reject `bill_cancelled`. Before importing cancellation-aware data, preserve a private full v2 backup and canonical export. If rollback becomes necessary, preserve the latest full backup/export separately (including new evidence), and use the compatible pre-import backup in a trusted separate browser profile if the predecessor cannot read the current workspace. Never delete or strip cancellation evidence, clear unrelated storage or assume code rollback undoes data changes. Guarded source/Pages rollback commits and exact identities are recorded in `docs/validation.md`. Restore only the intended protected baseline, never overwrite unrelated work.
-
-
-## v0.3.8 policy-only compatibility
-
-No change to canonical records, fingerprint identity, workspace keys, schema or manual resolutions. Temporary imported rules are memory-only and never enter backups. v0.3.7 remains compatible with the stored record types. Export a private full backup before rollback; restore exact protected source/Pages trees using the guarded commits in validation.md and expected-head protection. Code rollback is not a data rollback.

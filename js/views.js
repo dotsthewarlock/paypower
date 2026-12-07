@@ -4,7 +4,6 @@ import {
 import {simulate,LOAD_FEES} from './planning.js';
 import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress} from './decisions.js';
 import {eligible,activeChanges} from './workspace.js';
-import {DURABLE_POLICY} from './policy.js';
 
 const moneyFormat = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
 const dateFormat = new Intl.DateTimeFormat('en-CA', {
@@ -68,14 +67,11 @@ function renderPending(state,onResolve,now=Date.now()){
    const r=e.record;
    if(e.status==='not_pending'||e.status==='cancelled'&&e.confidence==='explicit'||e.status==='matched'&&e.confidence==='explicit')continue;
    const detail=node('div',undefined,'notice-item');
-   const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · pending'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
+   const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · pending'):e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
    detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
    if(e.group)detail.append(node('p',e.group.possibleResolved+'/'+e.group.members.length+' notices correlate with distinct posting/cancellation evidence; individual identity not established.','muted'));
-   if(e.warmup)detail.append(node('p','Initial 30-day warm-up · prior rolling history may be missing','muted'));
-   if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'caution-text'));
-   if(e.triggerFunding)detail.append(node('p','NSF risk near modeled trigger: '+money(e.triggerFunding.shortfall)+' shortfall; not a confirmed failure','caution-text'));
    if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','caution-text'));
-   if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':e.forecast.basis==='immediate'?'Immediate debit candidate: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · 00:30–05:40 assumed':e.forecast.eligibility?' · observed-history eligibility '+(e.forecast.eligibility.safe?'passes':'conflicts'):''),'muted'));
+   if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · overnight possible, time unconfirmed':''),'muted'));
    if(e.match?.posted_fingerprint){const post=records.get(e.match.posted_fingerprint);if(post)detail.append(node('p','Actual posting: '+eventDate(post)+' · '+money(-post.amount_cents),'muted'))}
    const actions=node('div',undefined,'actions'),matches=matchCandidates(state,r);
    if(matches.length){
@@ -223,13 +219,12 @@ function recommendationBlock(item,p,d,go){
    box.append(entry);
   }
  }else box.append(node('p','No detected future scheduled payment','muted'));
- if(d.reconciliation.entries.some(e=>e.triggerFunding))box.append(node('p','NSF risk near modeled trigger · review reported balance','critical-text'));
  if(d.recentUncertain)box.append(node('p','Recent ambiguous or overdue notices require review before further funding.','caution-text'),keyed(button('Review payment notices',()=>go('records','pending-review')),'review-'+p.id));
  box.append(node('h4','Next unscheduled payment'));
  if(r.at===null)box.append(node('p',r.reason,'caution-text'));
  else{
   const first=r.loads[0],own=r.loads.reduce((n,l)=>n+l.count,0);
-  box.append(node('strong',shortDate(r.at)+' · overnight ET · '+money(r.payment.amount),'decision-time'),
+  box.append(node('strong',shortDate(r.at)+' · 00:00 ET · '+money(r.payment.amount),'decision-time'),
    node('p',own?own+' × $500 reloads for the next unscheduled payment':'No additional reload needed','funding-state'));
   if(first)box.append(node('p','First reload opportunity: '+date(first.at)+' ET · before '+date(first.deadline),'muted'));
   box.append(node('p','Conditional opportunity only; schedule at issuer after funding.','muted'));
@@ -239,7 +234,7 @@ function recommendationBlock(item,p,d,go){
  item.append(box);
 }
 function projectedProgress(item,d,settings,id){
- const r=d.recommendation,first=d.commitments[0],at=first?Date.parse(first.earliest??first.at):r.at;
+ const r=d.recommendation,first=d.commitments[0],at=first?Date.parse(first.at):r.at;
  if(at===null||at===undefined)return;
  const detail=disclosure(first?'Projected at pending date · '+shortDate(at):'Hypothetical utilization · '+shortDate(at),'projected-'+id);
  detail.append(node('p',first?'Pending reservation at modeled date; expired posted usage removed.':'Hypothetical next opportunity; not scheduled.', 'muted'));
@@ -288,9 +283,9 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
     }
     if(settings.filter==='limiter'&&!lim.length)meters.append(node('p','No modeled rolling limiter','muted'));item.append(node('p','Current rolling utilization · posted / pending / uncertain','muted'),meters);projectedProgress(item,d,settings,p.id);
     const more=disclosure('Payment details · history · evidence','bill-'+p.id);
-    more.append(row('Latest issuer report',date(d.report.as_of)),row('Next modeled manual eligibility',n?date(n.at):'Unknown'),row('Limiter release',date(first.release)),row('First eligible midnight for unscheduled payment',date(d.midnight.at)),node('p','Recorded minute is authoritative. Overnight 00:30–05:40 ET is a provisional processing envelope; midnight is the funding deadline, not a posting time.','muted'),row('Additional funds for next unscheduled payment',money(d.recommendation.payment?.minimum_additional_funds??null)),row('Planned $500 loads',d.recommendation.payment?.standard_reload_count==null?'Unknown':String(d.recommendation.payment.standard_reload_count)));
+    more.append(row('Latest issuer report',date(d.report.as_of)),row('Next modeled manual eligibility',n?date(n.at):'Unknown'),row('Limiter release',date(first.release)),row('First eligible midnight for unscheduled payment',date(d.midnight.at)),node('p','Recorded minute is the eligibility boundary; midnight is an assumed trigger, not a posting time. Confirm actual debit evidence.','muted'),row('Additional funds for next unscheduled payment',money(d.recommendation.payment?.minimum_additional_funds??null)),row('Planned $500 loads',d.recommendation.payment?.standard_reload_count==null?'Unknown':String(d.recommendation.payment.standard_reload_count)));
     for(const w of d.schedule.windows)more.append(row(windowName(w.hours),money(w.used)+' / '+money(w.cap)+' · '+w.count+'/'+w.countCap));
-    more.append(node('h4','Next 3 manual opportunities'));
+    more.append(node('h4','Next 3 modeled payments'));
     for(const r of d.projected.slice(0,3))more.append(row(date(r.at),r.standard_reload_count==null?'Funding unknown':r.standard_reload_count+' × $500'+(r.funded?'':' · blocked')));
     more.append(row('7d / 30d funded projection',money(d.totals7.principal)+' / '+money(d.totals30.principal)),row('7d / 30d limit-only opportunities',d.totals7.opportunities+' / '+d.totals30.opportunities),node('p','Projection horizons include their exact endpoints; a payment at expiry can be included without exceeding a rolling limit.','muted'));
     compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),evidenceDetails(d,d.report),keyed(button('Open schedule',()=>go('planner')),'schedule-'+p.id));
@@ -348,17 +343,17 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now()){
   const state=view.data,cards=profileCards(view);
-  root.replaceChildren(node('h2','Schedule'),node('p','Conditional timeline · ET · '+(scenario.mode==='midnight'?'Next seven overnight opportunities · 00:30–05:40 ET assumed.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
+  root.replaceChildren(node('h2','Schedule'),node('p','Conditional timeline · ET · '+(scenario.mode==='midnight'?'Midnight triggers assumed; actual posting may be later.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
   const controls=disclosure('Scenario settings','scenario'),amount=numberField(scenario.amount/100,0.01,1000,0.01,'Scenario principal CAD'),
-    horizon=numberField(scenario.horizonDays,1,DURABLE_POLICY.projection.horizon_days,1,'Horizon days'),
-    mode=selectOf([['immediate','Immediate / manual'],['midnight','Overnight · next seven']],scenario.mode,'Payment timing'),
+    horizon=numberField(scenario.horizonDays,1,30,1,'Horizon days'),
+    mode=selectOf([['immediate','Immediate / manual'],['midnight','Future · 00:00 ET']],scenario.mode,'Payment timing'),
     method=selectOf(Object.entries(methodNames),scenario.method,'Reload method'),
     overrideCard=selectOf([['','No balance override'],...cards.map(c=>[c.card_id,cardName(c)])],scenario.overrideCard,'Override card'),
     override=numberField(scenario.balanceOverride===null?0:scenario.balanceOverride/100,0,10000,0.01,'Illustrative balance CAD');
   override.required=false;
   controls.append(submitForm([field('Payment principal (CAD)',amount),field('Projection days',horizon),field('Payment timing',mode),field('Load method',method),
     field('Hypothetical balance for',overrideCard),field('Illustrative balance (CAD)',override)],'Apply scenario',()=>{
-      handlers.onScenario({amount:Math.round(Number(amount.value)*100),horizonDays:mode.value==='immediate'?Math.min(30,Number(horizon.value)):Number(horizon.value),mode:mode.value,method:method.value,
+      handlers.onScenario({amount:Math.round(Number(amount.value)*100),horizonDays:Number(horizon.value),mode:mode.value,method:method.value,
         overrideCard:overrideCard.value,balanceOverride:overrideCard.value?Math.round(Number(override.value)*100):null});
     }),node('p','Scenario edits do not change issuer balances or save payment plans. $500 planning unit for every method; fees estimated outside card balance.','muted'));
   root.append(controls);
@@ -385,11 +380,11 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const day=shortDate(r.at);if(day!==previous){schedule.append(node('h4',day,'timeline-day'));previous=day}
     const item=node('details',undefined,'timeline-item '+(r.kind==='commitment'?'reserved-event':r.kind==='load'?'load-event':'suggested-event'));item.dataset.disclosure='event-'+r.profile+'-'+r.kind+'-'+r.at+'-'+(r.deadline??r.amount);
     const summary=node('summary',undefined,'event-summary');
-    summary.append(node('span',(r.kind==='commitment'&&r.basis==='inferred'?'Overnight ET (forecast)':r.kind==='projection'&&r.latest?'00:30–05:40 ET (assumed)':r.kind==='commitment'&&r.precision==='date'?'Time unknown':shortTime(r.at))+' · '+r.profile+' •'+r.card,'muted'),node('strong',r.kind==='load'?'Advance reload · '+r.count+' × $500':(r.kind==='commitment'?(r.legacy?'Historical local plan':'Scheduled at issuer (pending)'):'Hypothetical payment')+' · '+money(r.amount)));
+    summary.append(node('span',(r.kind==='commitment'&&r.basis==='inferred'?'Overnight ET (forecast)':r.kind==='commitment'&&r.precision==='date'?'Time unknown':shortTime(r.at))+' · '+r.profile+' •'+r.card,'muted'),node('strong',r.kind==='load'?'Advance reload · '+r.count+' × $500':(r.kind==='commitment'?(r.legacy?'Historical local plan':'Scheduled at issuer (pending)'):'Hypothetical payment')+' · '+money(r.amount)));
     if(r.kind!=='load'&&!r.funded)summary.append(node('span','Funding blocked or unknown','critical-text'));
     item.append(summary);
     if(r.kind==='load')item.append(row('Needed by',date(r.deadline)),row('Estimated reload fees',money(r.fee)));
-    else item.append(row(r.kind==='commitment'?'Expected / reported date':'Modeled execution time',r.kind==='commitment'?commitmentDate(r):r.latest?date(r.earliest)+' – '+shortTime(r.latest)+' ET':date(r.at)),row('Payment fee',money(r.fee)),row('Additional funds',money(r.minimum_additional_funds)),row('Load quantity',r.standard_reload_count===null?'Unknown':r.standard_reload_count+' × $500'),row('Reload deadline',r.loadDeadline?date(r.loadDeadline):'None'),row('Modeled balance after',money(r.projectedBalance)));
+    else item.append(row(r.kind==='commitment'?'Expected / reported date':'Modeled execution time',r.kind==='commitment'?commitmentDate(r):date(r.at)),row('Payment fee',money(r.fee)),row('Additional funds',money(r.minimum_additional_funds)),row('Load quantity',r.standard_reload_count===null?'Unknown':r.standard_reload_count+' × $500'),row('Reload deadline',r.loadDeadline?date(r.loadDeadline):'None'),row('Modeled balance after',money(r.projectedBalance)));
     schedule.append(item);
   }
   schedule.append(node('p','Scheduled reservations and hypothetical payments are distinct. Reloads precede modeled payments; rewards allocation is secondary. Dates are conditional, not issuer instructions.','muted'));
