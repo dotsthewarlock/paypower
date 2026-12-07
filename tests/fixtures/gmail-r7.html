@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Synthetic Gmail UI</title></head>
+<body><button aria-label="Google Account: Synthetic (owner@example.test)">Account</button><div class="Dj"></div><main role="main"></main>
+<script>
+const payload=__PAYLOAD__;
+const main=document.querySelector('main'),range=document.querySelector('.Dj');
+const search=location.hash;
+document.querySelector('button').setAttribute('aria-label','Google Account: Synthetic ('+payload.account+')');
+function render(){
+ const match=location.hash.match(/\/fixture-(\d+)$/);
+ main.replaceChildren();
+ if(match){
+  range.textContent='';
+  const h=document.createElement('h2');h.className='hP';h.textContent=payload.subject;main.append(h);
+  const msg=payload.messages[+match[1]],part=document.createElement('article');part.className='adn';
+  const sender=document.createElement('span');sender.className='gD';sender.setAttribute('email',msg.sender);sender.textContent='Synthetic sender';part.append(sender);
+  const t=document.createElement('time');if(msg.noticeStamp)t.setAttribute('datetime',msg.noticeStamp);t.textContent='Synthetic time';part.append(t);
+  const body=document.createElement('div');body.className='a3s';body.style.whiteSpace='pre-wrap';body.textContent=msg.body;part.append(body);main.append(part);
+ }else{
+  const n=payload.messages.length;range.textContent=n?'1–'+n+' of '+n:'';
+  if(!n){main.textContent='No conversations found';return}
+  const table=document.createElement('table');for(let i=0;i<n;i++){const tr=document.createElement('tr');tr.className='zA';const td=document.createElement('td');td.textContent='Synthetic alert '+(i+1);tr.append(td);tr.addEventListener('click',()=>{location.hash=search+'/fixture-'+i});table.append(tr)}main.append(table);
+ }
+}
+window.addEventListener('hashchange',render);render();
+</script></body></html>
