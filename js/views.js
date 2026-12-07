@@ -260,7 +260,7 @@ function overnightPreview(box,d,now){
   tile.dataset.at=new Date(n.at).toISOString();tile.dataset.state=s.state;time.dateTime=day;
   time.setAttribute('aria-label',new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',dateStyle:'long'}).format(new Date(n.lo)));
   tile.append(time);if(day.slice(0,4)!==year)tile.append(node('span',day.slice(0,4),'state-year'));
-  tile.append(node('span',stateLabels[s.state],'state-label'));
+  tile.append(node('span',s.state==='reload'&&s.allocated>0?'Part funded':stateLabels[s.state],'state-label'));
   if(s.allocated!==null&&s.state!=='projected'){tile.append(fundingProgress(s.allocated,s.required),node('span',Math.floor(s.allocated/s.required*100)+'%','state-label'))}
   list.append(tile);
  }
@@ -268,7 +268,10 @@ function overnightPreview(box,d,now){
 }
 function nextAction(d,now){
  const r=d.recommendation,first=r.loads[0],count=r.loads.reduce((n,l)=>n+l.count,0),amount=r.loads.reduce((n,l)=>n+l.amount,0);
- if(r.at===null)return {kind:'blocked',title:'Review funding evidence',reason:r.reason,notice:/uncertain payment notices|reservations.*reconcile|funding ownership/i.test(r.reason??'')};
+ if(r.at===null){
+  if(r.commitmentsFunded===true&&d.commitments.length&&/^No fundable eligible midnight/.test(r.reason??''))return {kind:'scheduled',title:'Await posting',reason:'Existing reservations covered; no additional fundable opportunity established.'};
+  return {kind:'blocked',title:'Review funding evidence',reason:r.reason,notice:/uncertain payment notices|reservations.*reconcile|funding ownership/i.test(r.reason??'')};
+ }
  if(count)return {kind:'reload',title:'Reload '+money(amount),first,count,amount};
  return {kind:'funded',title:'Wait until '+shortDate(r.at),reason:'No additional reload needed'};
 }
@@ -288,14 +291,14 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
  }else{
   summary.append(node('p',action.reason??'Funding could not be established','action-date'));
   if(action.notice)summary.append(keyed(button('Review payment notices',()=>go('records','pending-review')),'review-'+p.id));
-  else if(dashboardNow!==null)summary.append(keyed(button('Open reload details',()=>go('reload')),'reload-review-'+p.id));
+  else if(dashboardNow!==null&&action.kind==='blocked')summary.append(keyed(button('Open reload details',()=>go('reload')),'reload-review-'+p.id));
  }
  box.append(summary);
  if(d.commitments.length){
   const funded=r.commitmentsFunded===true&&d.report.balance!==null&&d.report.balance>=d.knownReserve&&d.commitments.every(c=>c.card_id===p.selected.card_id);
   box.append(node('h4','Outstanding commitments'),row('Reserved including fees',money(d.knownReserve)),row('Uncommitted reported balance',money(d.uncommittedBalance)));
   for(const c of d.commitments){
-   const entry=node('div',undefined,'pending-entry payment-state state-scheduled');
+   const entry=node('div',undefined,'pending-entry payment-state state-scheduled');entry.dataset.state='scheduled';
    entry.append(node('strong',(c.legacy?'Historical local plan':'Pending · awaiting posting')+' · '+money(c.amount)),node('p',commitmentDate(c),'action-date'),node('p',funded?'Reported balance covers reserve':'Balance / funding needs reconciliation','action-date'));
    if(funded)entry.append(fundingProgress(c.amount+c.fee,c.amount+c.fee));
    if(d.reconciliation.entries.some(e=>e.record.fingerprint===c.fingerprint&&e.triggerFunding))entry.append(node('p','NSF risk near modeled trigger · review reported balance','critical-text'));
@@ -363,6 +366,7 @@ function pageStart(root,title,view,settings,onSettings,now,bill){
 export function renderDashboard(root,view,go,settings,onSettings,now=Date.now()){
   pageStart(root,'Bill Pay',view,settings,onSettings,now,true);
   const profiles=groupPlans(view,settings,now),grid=node('div',undefined,'grid decision-grid');
+  const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funded, wait'],['scheduled','Await posting'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
   if(!profiles.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d),n=d.projected[0],first=d.schedule.first,lim=first.limiters.map(l=>l.hours);

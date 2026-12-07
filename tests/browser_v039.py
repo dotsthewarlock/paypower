@@ -85,6 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
             upload(increment,'Imported 2 new records')
             current=storage();after_dates=assert_parity()
             expect(pa.locator('.pending-entry')).to_have_count(0)
+            expect(pa.get_by_role('button',name='Review payment notices')).to_have_count(0)
             expect(pa.locator('.amount')).to_have_text('$498.05')
             assert before_post_dates['DemoA']!=after_dates['DemoA']
             assert before_post_dates['DemoB']==after_dates['DemoB']

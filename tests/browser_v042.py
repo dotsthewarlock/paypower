@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as tmp:
             for name,id in zip(NAV,IDS):
                 for page in pages:nav(page,name)
                 if id not in ('overview','reload'):assert semantic(old,id)==semantic(new,id),(name,'unchanged destination parity')
-            nav(new,'Bill Pay');expect(new.locator('.next-action')).to_have_count(2)
+            nav(new,'Bill Pay');expect(new.locator('#overview .next-action')).to_have_count(2)
             expect(new.locator('.overnight-dates li')).to_have_count(10)
             assert new.locator('.overnight-dates progress').evaluate_all('els=>els.every(e=>e.value>=0&&e.value<=e.max)')
             nav(new,'Reload');expect(new.locator('.reload-batch')).to_have_count(1)

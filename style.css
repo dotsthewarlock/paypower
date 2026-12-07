@@ -257,3 +257,4 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .reload-batch .row{border-color:var(--line)}
 .evidence-state{font-size:.8125rem}
 @media(max-width:599px){.next-action,.reload-batch{padding:10px}.action-title{font-size:1.125rem}}
+.action-summary{gap:6px}.summary-chip{border-radius:18px;padding:5px 10px;font-size:.8125rem;font-weight:600}
