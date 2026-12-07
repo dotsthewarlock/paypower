@@ -175,9 +175,3 @@ button.destructive{color:var(--error-ink);border-color:var(--critical)}
 
 /* M3 text actions; preserve existing focus, touch and theme tokens. */
 .policy-actions{gap:4px;margin-top:4px}.policy-actions button{border:0;background:transparent;color:var(--primary);min-height:48px;padding-inline:12px;border-radius:24px}.policy-actions button:not(:disabled):hover{background:var(--container)}.policy-comparison{border-top:1px solid var(--divider);margin-top:8px;padding-top:8px;overflow-wrap:anywhere}
-
-/* v0.3.9: compact noninteractive dates, responsive to the profile width and text size. */
-.overnight-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,3.4rem),1fr));gap:4px;list-style:none;margin:0;padding:0;min-width:0}
-.overnight-dates .date-tile{align-items:center;justify-content:center;text-align:center;min-height:32px;padding:6px 3px;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
-.overnight-dates .date-tile:first-child{background:var(--container)}
-.overnight-dates .date-tile time{overflow-wrap:anywhere}
