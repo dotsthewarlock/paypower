@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.3.6",
+  "candidate": "0.3.7",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -152,7 +152,7 @@
   },
   "reconciliation_refinement": {
     "version": "0.3.6",
-    "status": "deployed_native_acceptance_pending_hold",
+    "status": "superseded_by_v037_owner_native_not_accepted",
     "baseline": "1a07001d538c7c65f79030241a7e0f9b808b3ac6",
     "protected_runtime": "aabc0ef600f43c2f9d88950339caedc1203b83d7",
     "static_baseline": "67e4cc68487e01d35211523e7e880f15ce7ae227",
@@ -172,9 +172,20 @@
   },
   "acquisition_reconciliation": {
     "version": "0.3.7",
-    "status": "candidate_pending_validation",
+    "status": "deployed_native_acceptance_pending_hold",
     "baseline": "8af54950bd9341f2b818a4017e0690e1341cc1fe",
     "scope": "A1-A6 G1-G7",
-    "checkpoint": "docs/v037-spec.md"
+    "checkpoint": "docs/v037-spec.md",
+    "candidate": "2edee24fbfe6d453fb1d59463c486065513cb909",
+    "static_release": "17e9fab90c3075da1ad25a27e1930d6d6aa60ec5",
+    "pages_baseline": "904f31580509c1398ae13c2b7f844b505020b6df",
+    "acceptance_run": 47739825715,
+    "pages_run": 47740234702,
+    "source_rollback": "3fde254c2623b39fef69469bb9ff4bfdadd9c722",
+    "pages_rollback": "87db08a59734f3083a5919744a06d8a3a4b554f9",
+    "source_rollback_branch": "rollback/paypower-v037-doc-source",
+    "native_acceptance": "pending_owner",
+    "current_evidence": "docs/validation.md",
+    "further_publication_authorized": false
   }
 }
