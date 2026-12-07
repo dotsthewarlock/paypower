@@ -34,10 +34,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 page=ctx.new_page();pages.append(page);page.clock.set_fixed_time(NOW)
                 page.on('pageerror',lambda e:errors.append(str(e)))
                 origin='http://127.0.0.1:'+str(port)+'/'
-                def route(r,origin=origin):
-                    if r.request.url.startswith(origin):r.continue_()
-                    else:external.append(r.request.url);r.abort()
-                ctx.route('**/*',route)
+                def local_only(allowed):
+                    def route(r):
+                        if r.request.url.startswith(allowed):r.continue_()
+                        else:external.append(r.request.url);r.abort()
+                    return route
+                ctx.route('**/*',local_only(origin))
                 page.goto(origin,wait_until='networkidle');nav(page,'Workspace')
                 expect(page.locator('#acq-pair')).to_be_disabled();expect(page.locator('#acq-refresh')).to_be_disabled();expect(page.locator('#acq-key')).to_be_disabled()
                 expect(page.locator('#acq-status')).to_contain_text('unavailable')
