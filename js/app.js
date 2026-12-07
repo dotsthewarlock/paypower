@@ -2,6 +2,8 @@ import {empty,normalize,serialize} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
+import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
+import {accountEvents,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
@@ -10,10 +12,59 @@ const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview';
-let scenario={amount:100000,horizonDays:30,mode:'immediate',method:'in_store',overrideCard:'',balanceOverride:null};
+let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'midnight',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
+// Debug policy is deliberately not part of workspace, settings, or backups.
+let testPolicy=null,policyEpoch=0;
+function renderPolicyTesting(now=Date.now()){
+ const root=byId('policy-result'),status=byId('policy-status');
+ root.replaceChildren();status.textContent=testPolicy?'Temporary test rules active · not saved · production unchanged':'Durable rules v'+DURABLE_POLICY.schema_version+' · 24h / 7d / 30d';
+ byId('policy-reset').disabled=!testPolicy;
+ if(!testPolicy)return;
+ const profiles=view.profiles.filter(p=>!p.archived&&p.selected);
+ if(!profiles.length){root.append(node('p','No active profile to compare. Import records separately.','muted'));return}
+ for(const p of profiles){
+  const item=node('div',undefined,'policy-comparison');
+  item.append(node('strong',p.label+' · •'+p.selected.card_last4));
+  const results=[];
+  for(const [label,policy] of [['Durable',DURABLE_POLICY],['Test',testPolicy]]){
+   const evidence=accountEvents(view.data,p.selected.account_id,now,policy);
+   results.push(evidence.reconciliation.entries);
+   const counts={};for(const e of evidence.reconciliation.entries)counts[e.status]=(counts[e.status]??0)+1;
+   const dates=overnightSchedule(evidence.events,now,100000,policy).map(n=>paymentDay(n.lo));
+   item.append(node('p',label+': '+(Object.entries(counts).map(([k,v])=>k.replaceAll('_',' ')+' '+v).join(' · ')||'No notices'),'muted'));
+   item.append(node('p',label+' next $1,000 dates: '+(dates.join(' · ')||'None')+(evidence.recentUncertain.length?' · unresolved exposure; not actionable':'')+' · limit-only','muted'));
+  }
+  const original=new Map(results[0].map(e=>[e.record.fingerprint,e]));
+  const changed=results[1].filter(e=>{const b=original.get(e.record.fingerprint);return !b||e.status!==b.status||e.forecast?.day!==b.forecast?.day||e.forecast?.basis!==b.forecast?.basis||e.nsf?.retained!==b.nsf?.retained});
+  item.append(node('p',changed.length+' notice forecast/classification changes · production unchanged','muted'));
+  if(changed.length){
+   const detail=node('details');detail.append(node('summary','Changed notices'));
+   for(const e of changed){const b=original.get(e.record.fingerprint);detail.append(node('p',e.record.occurred_at+' · '+(b?.forecast?.day??'unknown')+' / '+(b?.status??'none')+' → '+(e.forecast?.day??'unknown')+' / '+e.status,'muted'))}
+   item.append(detail);
+  }
+  root.append(item);
+ }
+}
+byId('policy-download').addEventListener('click',()=>{download('bill-pay-velocity-rules.json',durablePolicyText());notify('Durable policy download initiated.')});
+byId('policy-import').addEventListener('click',()=>byId('policy-file').click());
+byId('policy-file').addEventListener('change',async()=>{
+ const input=byId('policy-file'),chosen=input.files[0],epoch=++policyEpoch;input.value='';
+ if(!chosen)return;
+ try{
+  if(chosen.size>POLICY_BYTES)throw Error('Policy exceeds 64 KiB');
+  const next=parsePolicy(await chosen.text());if(epoch!==policyEpoch)return;
+  const old=testPolicy;testPolicy=next;
+  try{renderPolicyTesting()}catch(e){testPolicy=old;renderPolicyTesting();throw e}
+  notify('Temporary test rules imported. Durable rules unchanged.');
+ }catch(e){if(epoch===policyEpoch)notify('Test policy rejected: '+e.message,'error')}
+});
+function resetPolicy(){policyEpoch++;testPolicy=null;byId('policy-file').value='';renderPolicyTesting()}
+byId('policy-reset').addEventListener('click',()=>{resetPolicy();notify('Temporary test rules cleared.')});
+window.addEventListener('pagehide',resetPolicy);
+
 let noticeTimer=0,refreshTimer=0,initialized=false,settingsStale=false;
 function noticeKind(message){
   if(/not saved|rejected|could not|cannot|invalid|unreadable|unavailable|^enter both|^choose a settings/i.test(message))return 'error';
@@ -76,7 +127,7 @@ function render(){
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
       onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
     });
-    else {renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
+    else {renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
       onRegister:c=>performChange('register',{card:c},'Card registered.','Register this local card as user-supplied evidence?'),
       onCard:(before,after)=>performChange('card',{before,after},'Card correction saved.',
@@ -106,7 +157,7 @@ function exportSettings(){
 }
 function resetSettings(){if(window.confirm('Delete local planning settings and restore defaults? Transaction data stays unchanged.'))return saveSettings(null,true)}
 function setScenario(next){
-  if(!['immediate','midnight'].includes(next.mode)||!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>30||
+  if(!['immediate','midnight'].includes(next.mode)||!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>(next.mode==='midnight'?DURABLE_POLICY.projection.horizon_days:30)||
     (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
   scenario=next;render();notify('Illustrative scenario updated; no ledger changes.');
 }

@@ -14,7 +14,7 @@
       <h1>PayPower</h1>
       <p class="muted">Bill Pay & reload planner</p>
     </div>
-    <span class="version">0.3.7</span>
+    <span class="version">0.3.8</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
     <button type="button" data-view="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M6 15h5"/></svg><span>Bill Pay</span></button>
@@ -48,6 +48,13 @@
         <button id="clear-workspace" class="destructive" type="button">Clear current workspace</button><p class="muted">Confirmed clear retains protected RC2 and planning settings, but removes current records, local changes and import undo.</p>
       </details>
       <details class="card workspace-group" data-disclosure="planning"><summary>Planning settings · Cobalt</summary><div id="planning-settings"></div></details>
+      <details class="card workspace-group" data-disclosure="policy"><summary>Debug / Testing</summary>
+        <h3>Bill Pay Velocity Limits</h3>
+        <p id="policy-status" class="muted" role="status">Durable rules</p>
+        <div class="actions policy-actions"><button id="policy-download" type="button">Download</button><button id="policy-import" type="button">Import testing</button><button id="policy-reset" type="button" disabled>Reset</button></div>
+        <input id="policy-file" type="file" accept=".json,application/json" hidden aria-label="Temporary policy JSON">
+        <div id="policy-result"></div>
+      </details>
       <details class="card workspace-group" data-disclosure="management"><summary>Profiles and cards</summary><div id="management"></div></details>
       <details class="card">
         <summary>Privacy and limitations</summary>
