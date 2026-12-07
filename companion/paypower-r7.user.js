@@ -244,13 +244,33 @@ async function collectGmail(request,config,guard){
 }
 
 // Standalone userscript runtime. No remote dependencies, private APIs or network requests.
-const GM_CONFIG='pp-r7.config.v1',GM_JOB='pp-r7.job.v1',GM_RESULT='pp-r7.result.v1',GM_CHECKPOINT='pp-r7.checkpoint.v1';
+const GM_CONFIG='pp-r7.config.v1',GM_JOB='pp-r7.job.v1',GM_RESULT='pp-r7.result.v1.',GM_CHECKPOINT='pp-r7.checkpoint.v1',GM_USED='pp-r7.used.v1';
 const currentTarget=()=>window===window.top&&location.origin+location.pathname===ACQ_TARGET;
 const readyDOM=()=>document.readyState==='loading'?new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true})):Promise.resolve();
 const postAcq=packet=>window.postMessage({channel:ACQ_CHANNEL,packet},location.origin);
-async function gmCleanup(id){
+const claimLock=fn=>navigator.locks.request('paypower.companion-claim.v1',fn);
+async function gmCleanupUnsafe(id){
  const job=await GM_getValue(GM_JOB,null);if(job?.id===id)await GM_deleteValue(GM_JOB);
- const result=await GM_getValue(GM_RESULT,null);if(result?.id===id)await GM_deleteValue(GM_RESULT);
+ await GM_deleteValue(GM_RESULT+id);
+}
+const gmCleanup=id=>claimLock(()=>gmCleanupUnsafe(id));
+async function claimJob(config,p){
+ return claimLock(async()=>{
+  const previous=await GM_getValue(GM_JOB,null);
+  if(previous?.expires>Date.now())return false;
+  if(previous)await gmCleanupUnsafe(previous.id);
+  const old=await GM_getValue(GM_USED,[]);
+  if(!Array.isArray(old)||old.length>64)return false;
+  const used=[];
+  for(const x of old){
+   if(x?.expires>Date.now())used.push(x);
+   else if(typeof x?.id==='string')await GM_deleteValue(GM_RESULT+x.id);
+  }
+  if(used.some(x=>x.id===p.id)||used.length>=32)return false;
+  used.push({id:p.id,expires:p.expires});
+  await GM_setValue(GM_USED,used);
+  await GM_setValue(GM_JOB,await acqSeal(config.secret,p));return true;
+ });
 }
 function downloadBatch(source,zip){
  const text=JSON.stringify(source,null,2)+'\n',blob=new Blob([zip?storedZip(text):text],{type:zip?'application/zip':'application/json'});
@@ -310,21 +330,18 @@ async function appCompanion(){
     const config=await GM_getValue(GM_CONFIG,null);if(!validConfig(config))return;
     const request=await acqVerify(config.secret,p,'request');if(!request)return;
     try{acqRequest(request)}catch{await emitFailure(config,p,'config');return}
-    const previous=await GM_getValue(GM_JOB,null);
-    if(previous?.expires>Date.now()){await emitFailure(config,p,'transport');return}
-    if(previous)await gmCleanup(previous.id);
+    if(!navigator.locks||!await claimJob(config,p)){await emitFailure(config,p,'transport');return}
     // One active job across the local RWA Web Lock and the isolated GM store.
     const a={id:p.id,expires:p.expires,config,request,relayed:false,ending:false,listener:null,tab:null,timer:null};current=a;
     a.timer=setTimeout(()=>void finish(a),Math.max(0,a.expires-Date.now()));
     try{
-     a.listener=await GM_addValueChangeListener(GM_RESULT,(_key,_old,box)=>void relay(a,box));
-     await GM_setValue(GM_JOB,await acqSeal(config.secret,p));
+     a.listener=await GM_addValueChangeListener(GM_RESULT+a.id,(_key,_old,box)=>void relay(a,box));
      if(current!==a||a.ending||Date.now()>=a.expires){await gmCleanup(a.id);return}
      const href='https://mail.google.com/mail/u/'+config.index+'/?pp_acq='+a.id+searchHash(request,config.sender);
      a.tab=await GM_openInTab(href,{active:false,insert:true,setParent:true});
      if(current!==a||a.ending)try{a.tab?.close()}catch{}
      // Covers a fast worker result before a listener callback.
-     await relay(a,await GM_getValue(GM_RESULT,null));
+     await relay(a,await GM_getValue(GM_RESULT+a.id,null));
     }catch{await emitFailure(config,p,'transport');await finish(a)}
    }catch{/* fail closed; app times out */}finally{starting=false}
    return;
@@ -351,9 +368,17 @@ async function gmailWorker(){
  if(!request)return;acqRequest(request);
  // URL marker is only a locator; a live signed/encrypted job is required.
  const guard=async()=>{if(Date.now()>=box.expires||(await GM_getValue(GM_JOB,null))?.id!==id)parseFail('expired')};
- let result;
- try{result=await collectGmail(request,config,guard)}catch(e){result={status:'failed',code:['account','config','search','timestamp','identity','template','limit','expired','transport'].includes(e?.code)?e.code:'search'}}
- try{await guard();const response=await acqSign(config.secret,'result',id,box.expires,result);await guard();await GM_setValue(GM_RESULT,await acqSeal(config.secret,response))}catch{/* no late result */}
+ if(!navigator.locks)return;
+ await navigator.locks.request('paypower.gmail-worker.v1',{ifAvailable:true},async lock=>{
+  if(!lock)return;
+  let result;
+  try{result=await collectGmail(request,config,guard)}catch(e){result={status:'failed',code:['account','config','search','timestamp','identity','template','limit','expired','transport'].includes(e?.code)?e.code:'search'}}
+  try{
+   await guard();const response=await acqSign(config.secret,'result',id,box.expires,result);
+   const sealed=await acqSeal(config.secret,response);await guard();await GM_setValue(GM_RESULT+id,sealed);
+   try{await guard()}catch{await GM_deleteValue(GM_RESULT+id)}
+  }catch{/* no late result */}
+ });
 }
 (async()=>{await readyDOM();if(currentTarget())await appCompanion();else if(window===window.top&&location.origin==='https://mail.google.com')await gmailWorker()})().catch(()=>{});
 
