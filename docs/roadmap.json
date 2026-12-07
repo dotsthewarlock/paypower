@@ -42,10 +42,9 @@
     },
     "R7": {
       "scope": "companion email exporter",
-      "authorized": true,
-      "allow_implementation": true,
-      "allow_gmail_authorization": false,
-      "status": "bounded_isolated_synthetic_development"
+      "authorized": false,
+      "allow_implementation": false,
+      "allow_gmail_authorization": false
     },
     "R8": {
       "scope": "automated synchronization",
@@ -222,15 +221,5 @@
     "native_acceptance": "pending_owner",
     "current_evidence": "docs/validation.md",
     "further_publication_authorized": false
-  },
-  "R7_candidate": {
-    "version": "0.4.0-rc.1",
-    "status": "isolated_development_only",
-    "baseline": "cceb81f7bcac40cec8b2ed735ab93e909de463b6",
-    "scope": "A1–A7 P1–P3; on-demand only",
-    "implementation_authorized": true,
-    "live_gmail_authorized": false,
-    "publication_authorized": false,
-    "automatic_refresh_authorized": false
   }
 }
