@@ -28,12 +28,22 @@ function renderPolicyTesting(now=Date.now()){
  for(const p of profiles){
   const item=node('div',undefined,'policy-comparison');
   item.append(node('strong',p.label+' · •'+p.selected.card_last4));
+  const results=[];
   for(const [label,policy] of [['Durable',DURABLE_POLICY],['Test',testPolicy]]){
    const evidence=accountEvents(view.data,p.selected.account_id,now,policy);
+   results.push(evidence.reconciliation.entries);
    const counts={};for(const e of evidence.reconciliation.entries)counts[e.status]=(counts[e.status]??0)+1;
    const dates=overnightSchedule(evidence.events,now,100000,policy).map(n=>paymentDay(n.lo));
    item.append(node('p',label+': '+(Object.entries(counts).map(([k,v])=>k.replaceAll('_',' ')+' '+v).join(' · ')||'No notices'),'muted'));
    item.append(node('p',label+' next $1,000 dates: '+(dates.join(' · ')||'None')+(evidence.recentUncertain.length?' · unresolved exposure; not actionable':'')+' · limit-only','muted'));
+  }
+  const original=new Map(results[0].map(e=>[e.record.fingerprint,e]));
+  const changed=results[1].filter(e=>{const b=original.get(e.record.fingerprint);return !b||e.status!==b.status||e.forecast?.day!==b.forecast?.day||e.forecast?.basis!==b.forecast?.basis||e.nsf?.retained!==b.nsf?.retained});
+  item.append(node('p',changed.length+' notice forecast/classification changes · production unchanged','muted'));
+  if(changed.length){
+   const detail=node('details');detail.append(node('summary','Changed notices'));
+   for(const e of changed){const b=original.get(e.record.fingerprint);detail.append(node('p',e.record.occurred_at+' · '+(b?.forecast?.day??'unknown')+' / '+(b?.status??'none')+' → '+(e.forecast?.day??'unknown')+' / '+e.status,'muted'))}
+   item.append(detail);
   }
   root.append(item);
  }
@@ -67,7 +77,7 @@ function notify(message,kind=noticeKind(message)){
   clearTimeout(noticeTimer);const el=byId('notice');el.dataset.kind=kind;el.textContent=message;el.hidden=false;
   if(kind==='success')noticeTimer=setTimeout(()=>{el.hidden=true;el.textContent=''},5500);
 }
-function decisionPage(){return section==='overview'||section==='reload'||section==='planner'}
+function decisionPage(){return section==='overview'||section==='reload'}
 function queueRefresh(){
   clearTimeout(refreshTimer);if(!initialized||!decisionPage()||document.hidden)return;
   const now=Date.now(),boundaries=[now+60000-now%60000];
