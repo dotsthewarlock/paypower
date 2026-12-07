@@ -14,7 +14,7 @@
       <h1>PayPower</h1>
       <p class="muted">Bill Pay & reload planner</p>
     </div>
-    <span class="version">0.4.0-rc.1</span>
+    <span class="version">0.3.9</span>
   </header>
   <nav class="shell" aria-label="Workspace sections">
     <button type="button" data-view="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M6 15h5"/></svg><span>Bill Pay</span></button>
@@ -38,14 +38,6 @@
         <input id="file" type="file" accept="application/json,.json,application/zip,application/x-zip-compressed,.zip">
         <div class="actions"><button id="undo-import" type="button" disabled>Undo last import</button></div>
         <p id="recovery-status" class="muted" role="status">Checking recovery…</p>
-        <div class="actions"><button id="acq-refresh" type="button" disabled>Refresh records</button><button id="acq-cancel" type="button" disabled>Cancel refresh</button></div>
-        <p id="acq-status" class="muted" role="status" aria-live="polite">Companion not paired. Manual import remains available.</p>
-        <p id="acq-coverage" class="muted"></p>
-        <details class="disclosure"><summary>Companion setup · on-demand only</summary>
-          <p class="muted">Pair this tab with the locally installed companion. The key is held only for this page session. Automatic refresh is disabled.</p>
-          <label for="acq-key">Companion pairing key</label><input id="acq-key" type="password" autocomplete="off" spellcheck="false" maxlength="64">
-          <div class="actions"><button id="acq-pair" type="button">Pair session</button><button id="acq-forget" type="button" disabled>Disconnect</button></div>
-        </details>
       </div>
       <details class="card workspace-group" data-disclosure="backup"><summary>Private backups</summary>
         <p>Full backup includes source observations, profile settings, historical local plans and reversible corrections.</p>

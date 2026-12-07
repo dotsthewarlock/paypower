@@ -2,8 +2,6 @@ import {empty,normalize,serialize} from './model.js';
 import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
-import {prepareCompanionSource} from './companion-import.js';
-import {createAcquisitionUI} from './acquisition-ui.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
 import {accountEvents,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
@@ -67,7 +65,7 @@ function resetPolicy(){policyEpoch++;testPolicy=null;byId('policy-file').value='
 byId('policy-reset').addEventListener('click',()=>{resetPolicy();notify('Temporary test rules cleared.')});
 window.addEventListener('pagehide',resetPolicy);
 
-let noticeTimer=0,refreshTimer=0,initialized=false,settingsStale=false,acquisitionUI=null;
+let noticeTimer=0,refreshTimer=0,initialized=false,settingsStale=false;
 function noticeKind(message){
   if(/not saved|rejected|could not|cannot|invalid|unreadable|unavailable|^enter both|^choose a settings/i.test(message))return 'error';
   if(/changed in another tab|need explicit|reload before editing|^RC2 data loaded/i.test(message))return 'warning';
@@ -100,7 +98,6 @@ function restoreInteraction(root,m){
   if(target)target.focus({preventScroll:true});if(decisionPage())window.scrollTo(m.x,m.y);
 }
 function syncControls(){
-  acquisitionUI?.sync();
   const blocked=busy||settingsBusy||storageFault||stale||!navigator.locks;
   file.disabled=blocked;clearButton.disabled=blocked;undoImportButton.disabled=true;
   byId('export').disabled=busy||storageFault;byId('export-canonical').disabled=busy||storageFault;
@@ -208,11 +205,10 @@ function acceptWorkspace(raw,prepared){
 function assertSnapshots(){
   if(localStorage.getItem(KEY)!==snapV2||localStorage.getItem(LEGACY_KEY)!==snapV1){stale=true;throw Error('Workspace changed in another tab; reload')}
 }
-async function importWorkspace(next,expires=null){
+async function importWorkspace(next){
   const payload=JSON.stringify(next),prepared=await preparedWorkspace(payload,snapV1);
   await withRecoveryLocks(navigator.locks,async()=>{
     assertSnapshots();
-    if(expires!==null&&Date.now()>=expires)throw Error('Acquisition expired before commit');
     if(JSON.stringify(bundle)===payload)return;
     const outcome=await transition(localStorage,KEY,snapV2,payload,snapV1);recoveryCleanupPending=outcome.cleanupPending;
     acceptWorkspace(payload,prepared);
@@ -229,29 +225,6 @@ async function importSettings(next,snapshot=false){
     settings={raw:payload,value:next,error:null};settingsStale=false;
   });
 }
-// Both acquisition transports use exactly this merge and journalled commit.
-async function mergeAcquisition(source,expires=null){
-  const result=await mergeSource(bundle,source);
-  if(result.conflicts.length)throw Error(result.conflicts.join(' · '));
-  await importWorkspace(result.workspace,expires);
-  return result;
-}
-acquisitionUI=createAcquisitionUI({
-  getSource:()=>bundle.source,
-  ready:()=>initialized&&!busy&&!settingsBusy&&!storageFault&&!stale&&Boolean(navigator.locks),
-  changed:syncControls,
-  commit:async(result,request,expires)=>{
-    if(!initialized||busy||settingsBusy||storageFault||stale||!navigator.locks)throw Error('Workspace unavailable');
-    busy=true;syncControls();
-    try{
-      const source=await prepareCompanionSource(result,request,bundle.source);
-      const counts=await mergeAcquisition(source,expires);
-      // Acknowledgement reflects the committed state, not a later rendering error.
-      try{notify('Imported '+counts.added+' new records; '+counts.duplicates+' duplicates skipped.');render()}catch{notify('Records imported. Reload to refresh the display.')}
-      return counts;
-    }finally{busy=false;syncControls()}
-  }
-});
 file.addEventListener('change',()=>{
   const chosen=file.files[0];if(!chosen)return;
   if(busy||settingsBusy||storageFault||stale){file.value='';return}
@@ -272,8 +245,9 @@ file.addEventListener('change',()=>{
       if(!window.confirm('Replace the current v2 workspace with this backup? Export the current workspace first. RC2 remains untouched.')){notify('Workspace restore cancelled.','info');return}
       await importWorkspace(parsed.workspace);notify('Full workspace restored.');render();return;
     }
-    const result=await mergeAcquisition(parsed.source);
-    notify('Imported '+result.added+' new records; '+result.duplicates+' duplicates skipped.');render();
+    const result=await mergeSource(bundle,parsed.source);
+    if(result.conflicts.length)throw Error(result.conflicts.join(' · '));
+    await importWorkspace(result.workspace);notify('Imported '+result.added+' new records; '+result.duplicates+' duplicates skipped.');render();
   },'Import not saved: ').finally(()=>{file.value='';syncControls()});
 });
 undoImportButton.addEventListener('click',()=>mutate(async()=>{
