@@ -21,10 +21,13 @@ with tempfile.TemporaryDirectory() as tmp:
             browser=p.chromium.launch(executable_path=os.environ['CHROMIUM'],headless=True)
             ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True)
             page=ctx.new_page();page.clock.set_fixed_time(now);errors=[];external=[];dialogs=[]
-            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',str(e))))
+            page.on('console',lambda m:print('CONSOLE',m.type,m.text) if m.type=='error' else None)
+            page.on('requestfailed',lambda q:print('REQUEST_FAILED',q.url,q.failure))
             page.on('request',lambda q:external.append(q.url) if not q.url.startswith(('http://127.0.0.1:8765/','blob:')) else None)
             page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
             page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
+            expect(page.locator('#overview h2')).to_have_text('Bill Pay');assert not errors,errors
             def nav(name):page.get_by_role('navigation',name='Workspace sections').get_by_role('button',name=name,exact=True).click()
             def snap(key):return page.evaluate('(k)=>localStorage.getItem(k)',key)
             def notice(txt):expect(page.locator('#notice')).to_contain_text(txt)

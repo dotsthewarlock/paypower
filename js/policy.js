@@ -1,5 +1,7 @@
 // Release-pinned declarative policy. Only these explicit fields are test-editable.
-import raw from '../docs/bill-pay-velocity-rules.json' with {type:'json'};
+// The static mirror is generated from the hosted JSON, checked byte-for-byte in CI.
+// This preserves connect-src 'none' and avoids runtime policy fetches.
+import raw from './policy-data.js';
 const freeze=v=>{if(v&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v)}return v};
 export const DURABLE_POLICY=freeze(raw);
 export const POLICY_BYTES=65536;

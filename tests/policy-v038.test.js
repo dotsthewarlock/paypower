@@ -11,7 +11,9 @@ const fixed=(t,amount=P)=>({lo:t,hi:t,amount,date:null,kind:'posted'});
 const pr=(day,amount=P)=>({...overnightInterval(day),amount,kind:'projection'});
 const clone=()=>JSON.parse(durablePolicyText());
 test('release JSON is exact, strict and temporary amendments cannot mutate defaults',()=>{
- assert.equal(durablePolicyText(),readFileSync(new URL('../docs/bill-pay-velocity-rules.json',import.meta.url),'utf8'));
+ const source=readFileSync(new URL('../docs/bill-pay-velocity-rules.json',import.meta.url),'utf8');
+ assert.equal(durablePolicyText(),source);
+ assert.equal(readFileSync(new URL('../js/policy-data.js',import.meta.url),'utf8'),'// Generated from docs/bill-pay-velocity-rules.json; do not edit independently.\nexport default '+source.trim()+';\n');
  assert.ok(Object.isFrozen(DURABLE_POLICY.windows[0]));
  const t=clone();t.windows[0].principal_limit=200000;
  const amended=validatePolicy(t);assert.equal(amended.windows[0].principal_limit,200000);assert.equal(DURABLE_POLICY.windows[0].principal_limit,100000);
