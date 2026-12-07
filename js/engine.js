@@ -306,7 +306,12 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   // overnight forecast. Later evidence affects reconciliation, not the anchor.
   const used=new Set([...known.matches,...resolvedAt(anchor)].map(x=>x.posted_fingerprint).filter(Boolean).concat(known.groups.flatMap(g=>g.outcomes)));
   const immediate=p.type==='bill_created'&&!p.scheduled_at?range(posts,anchor-cfg.near_seconds*1000,anchor).filter(x=>x.card_id===p.card_id&&exactAmount(p,x)&&x.timestamp_precision!=='date'&&!used.has(x.fingerprint)): [];
-  const f=immediate.length===1?{...paymentInterval(immediate[0].occurred_at,immediate[0].timestamp_precision),day:paymentDay(observed(immediate[0])),basis:'immediate'}:forecastAt(p,history,policy);
+  let f;
+  if(immediate.length===1){
+   const debit=immediate[0],i=paymentInterval(debit.occurred_at,debit.timestamp_precision);
+   const actualPrior=range(paymentRows,i.lo-31*D,i.lo).filter(r=>r.fingerprint!==debit.fingerprint).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents}));
+   f={...i,day:paymentDay(i.lo),basis:'immediate',eligibility:intervalEligibility(actualPrior,{...i,amount:p.amount_cents},policy)};
+  }else f=forecastAt(p,history,policy);
   forecasts.set(p.fingerprint,f);priorReserves.set(p.fingerprint,earlierReserve);prior.push(p);
  }
  const result=matching(plans,posts,forecasts,resolutions,cancels,policy);
@@ -328,7 +333,15 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
     creationFunding={balance:snapshot.balance,asOf:snapshot.as_of,priorReserve,required,shortfall:Math.max(0,required-snapshot.balance)};
    }
   }
-  return {record:p,forecast:f,status,creationFunding,nsf,warmup:warmup(state,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??null};
+  let triggerFunding=null;
+  if((status==='pending'||status==='overdue')&&f?.basis==='inferred'&&Math.abs(now-f.lo)<=D){
+   const card=state.cards.find(c=>c.card_id===p.card_id),at=Math.min(now,f.hi);
+   const snapshot=balances({cards:[card],records:rows.filter(r=>r.card_id===p.card_id&&isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).hi<=at)})[0];
+   if(snapshot.balance!==null&&snapshot.as_of&&at-Date.parse(snapshot.as_of)<=D&&!snapshot.discrepancies.some(g=>g.type==='unreported_activity'||g.at===snapshot.as_of)){
+    const required=p.amount_cents+FEE;if(snapshot.balance<required)triggerFunding={required,balance:snapshot.balance,shortfall:required-snapshot.balance,asOf:snapshot.as_of};
+   }
+  }
+  return {record:p,forecast:f,status,creationFunding,triggerFunding,nsf,warmup:warmup(state,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??null};
  });
  return {entries,matches:result.matches,groups:result.groups};
 }
@@ -360,13 +373,14 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   const p=e.record,f=e.forecast;
   if(e.status==='pending'){
    events.push({lo:f.lo,hi:f.hi,date:f.date,amount:p.amount_cents,kind:'pending'});
-   commitments.push({at:new Date(Math.max(now,f.basis==='inferred'?localMidnight(f.day):f.hi)).toISOString(),latest:new Date(f.hi).toISOString(),amount:p.amount_cents,fee:FEE,kind:'commitment',fingerprint:p.fingerprint,card_id:p.card_id,scheduled_at:p.scheduled_at,precision:p.scheduled_precision,forecastDay:f.day,basis:f.basis,legacy:p.type==='payment_plan'});
+   commitments.push({at:new Date(Math.max(now,f.basis==='inferred'?localMidnight(f.day):f.hi)).toISOString(),earliest:new Date(f.lo).toISOString(),latest:new Date(f.hi).toISOString(),amount:p.amount_cents,fee:FEE,kind:'commitment',fingerprint:p.fingerprint,card_id:p.card_id,scheduled_at:p.scheduled_at,precision:p.scheduled_precision,forecastDay:f.day,basis:f.basis,legacy:p.type==='payment_plan'});
   }else{
    uncertain.push(e);
    warnings.push(e.status==='overdue'?'Overdue scheduled notice; posting not reconciled':e.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
   }
  }
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
+ if(reconciliation.entries.some(e=>e.triggerFunding))warnings.push('NSF risk at modeled trigger; balance is insufficient; execution not confirmed');
  const recentUncertain=uncertain.filter(e=>observed(e.record)>=now-30*D||e.forecast?.hi>=now-30*D);
  if(recentUncertain.length)warnings.push('Recent uncertain notice exposure; review before further funding');
  if(uncertain.length>recentUncertain.length)warnings.push('Historical unresolved notices retained for review');
