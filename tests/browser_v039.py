@@ -10,7 +10,7 @@ def record(c,typ,amt,stamp,balance=None):
     return dict(card_id=c['card_id'],card_last4=c['card_last4'],type=typ,amount_cents=amt,reported_balance_cents=balance,occurred_at=stamp,timestamp_precision='second' if typ=='bill_created' else 'minute',posted=typ!='bill_created',evidence_status='confirmed')
 def envelope(cards,records):return dict(schema_version='1.0.0',cards=cards,records=records,coverage=[],resolutions=[])
 initial=envelope([a,b],[record(a,'reload',150000,'2026-12-06T04:00:00.000Z',150000),record(a,'bill_created',100000,'2026-12-06T04:30:00.000Z'),record(b,'reload',150000,'2026-12-01T20:00:00.000Z',150000),record(b,'bill_created',100000,'2026-12-02T20:00:00.000Z')])
-delta=envelope([a],[record(a,'bill_payment',-100000,'2026-12-06T05:35:00.000Z',49805),record(a,'bill_fee',-195,'2026-12-06T05:35:00.000Z',49805)])
+delta=envelope([a],[record(a,'bill_payment',-100000,'2026-12-06T05:30:00.000Z',49805),record(a,'bill_fee',-195,'2026-12-06T05:30:00.000Z',49805)])
 with tempfile.TemporaryDirectory() as tmp:
     tmp=pathlib.Path(tmp);visual=pathlib.Path(os.environ.get('PAYPOWER_VISUAL_OUT',str(tmp/'visual')));visual.mkdir(parents=True,exist_ok=True)
     source=tmp/'initial.json';source.write_text(json.dumps(initial));increment=tmp/'posted.json';increment.write_text(json.dumps(delta))
@@ -77,13 +77,14 @@ with tempfile.TemporaryDirectory() as tmp:
             if not page.locator('details[data-disclosure="policy"]').evaluate('(e)=>e.open'):page.locator('details[data-disclosure="policy"] > summary').click()
             page.get_by_role('button',name='Reset',exact=True).click()
             expect(page.locator('#policy-status')).to_contain_text('Durable rules')
-            page.clock.set_fixed_time(dt.datetime(2026,12,6,5,36,tzinfo=dt.timezone.utc))
+            page.clock.set_fixed_time(dt.datetime(2026,12,6,5,31,tzinfo=dt.timezone.utc))
+            before_post_dates=assert_parity()
             upload(increment,'Imported 2 new records')
             current=storage();after_dates=assert_parity()
             expect(pa.get_by_text('No detected future scheduled payment',exact=True)).to_be_visible()
             expect(pa.locator('.amount')).to_have_text('$498.05')
-            assert initial_dates['DemoA']!=after_dates['DemoA']
-            assert initial_dates['DemoB']==after_dates['DemoB']
+            assert before_post_dates['DemoA']!=after_dates['DemoA']
+            assert before_post_dates['DemoB']==after_dates['DemoB']
             for width in (320,390,768,1280):
                 page.set_viewport_size({'width':width,'height':844})
                 for theme in ('light','dark'):
