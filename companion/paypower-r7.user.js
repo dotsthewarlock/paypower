@@ -277,7 +277,7 @@ function downloadBatch(source,zip){
  const href=URL.createObjectURL(blob),a=document.createElement('a');a.href=href;a.download=zip?'paypower-acquisition.zip':'paypower-acquisition.json';a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
 async function appCompanion(){
- let current=null,starting=false,lastBatch=null,lastBatchTimer=null;
+ let current=null,starting=null,lastBatch=null,lastBatchTimer=null;
  const clearBatch=()=>{clearTimeout(lastBatchTimer);lastBatchTimer=null;lastBatch=null};
  const rememberBatch=source=>{clearBatch();lastBatch=source;lastBatchTimer=setTimeout(clearBatch,120000)};
  const emitFailure=async(config,p,code)=>{try{postAcq(await acqSign(config.secret,'result',p.id,p.expires,{status:'failed',code}))}catch{}};
@@ -325,32 +325,41 @@ async function appCompanion(){
   if(!currentTarget()||e.source!==window||e.origin!==location.origin||e.data?.channel!==ACQ_CHANNEL)return;
   const p=e.data.packet;if(!acqPacketShape(p))return;
   if(p.kind==='request'){
-   if(starting||current)return;starting=true;
+   if(starting||current)return;const pending={id:p.id,expires:p.expires,cancelled:false};starting=pending;
    try{
     const config=await GM_getValue(GM_CONFIG,null);if(!validConfig(config))return;
     const request=await acqVerify(config.secret,p,'request');if(!request)return;
     try{acqRequest(request)}catch{await emitFailure(config,p,'config');return}
-    if(!navigator.locks||!await claimJob(config,p)){await emitFailure(config,p,'transport');return}
+    if(!navigator.locks||!await claimJob(config,p)){if(!pending.cancelled)await emitFailure(config,p,'transport');return}
+    if(pending.cancelled){await gmCleanup(p.id);return}
     // One active job across the local RWA Web Lock and the isolated GM store.
     const a={id:p.id,expires:p.expires,config,request,relayed:false,ending:false,listener:null,tab:null,timer:null};current=a;
     a.timer=setTimeout(()=>void finish(a),Math.max(0,a.expires-Date.now()));
     try{
      a.listener=await GM_addValueChangeListener(GM_RESULT+a.id,(_key,_old,box)=>void relay(a,box));
-     if(current!==a||a.ending||Date.now()>=a.expires){await gmCleanup(a.id);return}
+     if(current!==a||a.ending||pending.cancelled||Date.now()>=a.expires){await finish(a);await gmCleanup(a.id);return}
      const href='https://mail.google.com/mail/u/'+config.index+'/?pp_acq='+a.id+searchHash(request,config.sender);
      a.tab=await GM_openInTab(href,{active:false,insert:true,setParent:true});
      if(current!==a||a.ending)try{a.tab?.close()}catch{}
      // Covers a fast worker result before a listener callback.
      await relay(a,await GM_getValue(GM_RESULT+a.id,null));
     }catch{await emitFailure(config,p,'transport');await finish(a)}
-   }catch{/* fail closed; app times out */}finally{starting=false}
+   }catch{/* fail closed; app times out */}finally{if(starting===pending)starting=null}
+   return;
+  }
+  if(p.kind==='cancel'){
+   const a=current,pending=starting,known=a?.id===p.id&&a.expires===p.expires||pending?.id===p.id&&pending.expires===p.expires;
+   if(!known)return;
+   const config=a?.id===p.id?a.config:await GM_getValue(GM_CONFIG,null);
+   if(!validConfig(config))return;
+   const value=await acqVerify(config.secret,p,'cancel',p.id,p.expires);
+   if(!value||!acqShape(value,['reason'])||!['cancelled','timeout'].includes(value.reason))return;
+   if(starting?.id===p.id&&starting.expires===p.expires)starting.cancelled=true;
+   const active=current;if(active?.id===p.id&&active.expires===p.expires)await finish(active);
    return;
   }
   const a=current;if(!a||a.ending||p.id!==a.id||p.expires!==a.expires)return;
-  if(p.kind==='cancel'){
-   const value=await acqVerify(a.config.secret,p,'cancel',a.id,a.expires);
-   if(value&&acqShape(value,['reason'])&&['cancelled','timeout'].includes(value.reason))await finish(a);
-  }else if(p.kind==='ack'&&a.relayed){
+  if(p.kind==='ack'&&a.relayed){
    const value=await acqVerify(a.config.secret,p,'ack',a.id,a.expires);
    if(!value||!acqShape(value,['status','added','duplicates'])||!['committed','rejected'].includes(value.status)||![value.added,value.duplicates].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=250))return;
    if(value.status==='committed'){
@@ -358,7 +367,7 @@ async function appCompanion(){
    }else await finish(a);
   }
  });
- window.addEventListener('pagehide',()=>{clearBatch();if(current)void finish(current)});
+ window.addEventListener('pagehide',()=>{clearBatch();if(starting)starting.cancelled=true;if(current)void finish(current)});
 }
 async function gmailWorker(){
  const url=new URL(location.href),id=url.searchParams.get('pp_acq');if(!id)return;

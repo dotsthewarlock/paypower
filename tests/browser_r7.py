@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as td:
             def ls():return page.evaluate('()=>JSON.stringify(Object.entries(localStorage))')
             def wait_idle():
                 deadline=time.monotonic()+10
-                while JOB in gm and time.monotonic()<deadline:page.wait_for_timeout(100)
+                while (JOB in gm or any(k.startswith(RESULT) for k in gm)) and time.monotonic()<deadline:page.wait_for_timeout(100)
                 assert JOB not in gm,gm.keys()
                 assert not any(k.startswith(RESULT) for k in gm),gm.keys()
             def upload(path,msg):
@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as td:
             expect(page.get_by_role('button',name='Undo last import')).to_be_enabled()
             # Capture current state before replay. Old signed request cannot reopen Gmail.
             saved_packets=page.evaluate("()=>window.__packets")
-            req=next(x for x in saved_packets if x['kind']=='request');res=next(x for x in saved_packets if x['kind']=='result')
+            req=next(x for x in saved_packets if x['kind']=='request');res=next(x for x in saved_packets if x['kind']=='result' and x['id']==req['id'])
             page.evaluate("""ps=>{for(const packet of ps)window.postMessage({channel:'paypower.acquisition.v1',packet},location.origin)}""",[req,res])
             page.wait_for_timeout(500);assert snap()==committed;assert observed['open']==1
             # Undo then manual ZIP parity (exact canonical state).
@@ -131,6 +131,20 @@ with tempfile.TemporaryDirectory() as td:
             page.wait_for_timeout(200);expect(page.locator('#acq-status')).to_contain_text('Acquiring records');assert ls()==saved
             page.locator('#acq-cancel').click();stop_status('Acquisition cancelled')
             assert ls()==saved and gm[ACK]==checkpoint
+            # Cancel while the companion's cross-tab claim is deliberately blocked.
+            # No Gmail tab may be opened, and replay of that request stays rejected.
+            observed['mode']='normal';opened=observed['open']
+            page.evaluate("""()=>{navigator.locks.request('paypower.companion-claim.v1',()=>new Promise(resolve=>{window.__releaseClaim=resolve}))}""")
+            page.wait_for_function("()=>typeof window.__releaseClaim==='function'")
+            refresh();expect(page.locator('#acq-status')).to_contain_text('Acquiring records')
+            page.wait_for_timeout(150);page.locator('#acq-cancel').click()
+            expect(page.locator('#acq-status')).to_contain_text('Acquisition cancelled')
+            page.wait_for_timeout(150);page.evaluate("()=>window.__releaseClaim()")
+            page.wait_for_timeout(700);wait_idle()
+            assert observed['open']==opened and ls()==saved and gm[ACK]==checkpoint
+            cancelled_req=page.evaluate("()=>window.__packets.filter(x=>x.kind==='request').at(-1)")
+            page.evaluate("p=>window.postMessage({channel:'paypower.acquisition.v1',packet:p},location.origin)",cancelled_req)
+            page.wait_for_timeout(500);assert observed['open']==opened and ls()==saved
             # Fresh successful run deduplicates records and updates query coverage only.
             observed['mode']='normal';refresh();stop_status('Acquisition imported · 0 new · 4 duplicate')
             assert len(json.loads(snap())['source']['records'])==5
