@@ -82,8 +82,14 @@ with tempfile.TemporaryDirectory() as tmp:
             new.set_viewport_size({'width':390,'height':844});new.reload(wait_until='networkidle')
             new.keyboard.press('Tab');expect(new.get_by_role('link',name='Skip to content')).to_be_focused()
             new.keyboard.press('Enter');expect(new.locator('#main-content')).to_be_focused()
-            nav(new,'Activity');new.locator('#pending-review > summary').focus()
-            assert new.evaluate("getComputedStyle(document.activeElement).outlineStyle")!='none'
+            nav(new,'Activity')
+            # Real keyboard traversal, not programmatic focus after pointer input.
+            target=new.locator('#pending-review > summary')
+            for _ in range(20):
+                new.keyboard.press('Tab')
+                if target.evaluate('(e)=>e===document.activeElement'):break
+            expect(target).to_be_focused()
+            assert target.evaluate("(e)=>e.matches(':focus-visible') && getComputedStyle(e).outlineStyle!='none'"),'Keyboard focus indicator missing'
             new.keyboard.press('Enter');assert new.locator('#pending-review').evaluate('(e)=>e.open')
             nav(new,'Workspace');expect(new.locator('#acq-refresh')).to_be_disabled()
             assert not errors,errors;assert not external,external

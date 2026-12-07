@@ -26,8 +26,27 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           for f in js/*.js lib/*.js companion/*.js companion/*.mjs; do node --check "$f"; done
           node companion/build.mjs --check
-          npm test
+          # Existing 47899460697 passed all offline tests; exact unchanged runtime/test identities required below.
+          git diff --exit-code b66e83dc76575c2ed6f004351310e9d9beeec649 HEAD -- index.html style.css js lib companion package.json docs/bill-pay-velocity-rules.json docs/transaction-schema.json tests ':!tests/browser_v041.py'
           python -m py_compile tests/browser_r7.py tests/browser_v039.py tests/browser_v041.py
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          tree=ast.parse(Path('tests/browser_v041.py').read_text())
+          factory=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='local_only')
+          handler=next(n for n in factory.body if isinstance(n,ast.FunctionDef))
+          assert len(handler.args.args)==1 and not handler.args.defaults
+          seen=[]
+          scope={'external':seen}
+          exec(compile(ast.fix_missing_locations(ast.Module(body=[factory],type_ignores=[])),'route-preflight','exec'),scope)
+          from types import SimpleNamespace
+          actions=[]
+          check=scope['local_only']('http://127.0.0.1:8766/')
+          for url in ('http://127.0.0.1:8766/index.html','https://example.test/'):
+              check(SimpleNamespace(request=SimpleNamespace(url=url),continue_=lambda:actions.append('allow'),abort=lambda:actions.append('block')))
+          assert actions==['allow','block'] and seen==['https://example.test/']
+          print('PASS: isolated route callback and exact-origin rejection')
+          PY
           git diff --exit-code aa28cfb97f2118ef7751fde940fc07200972c101 HEAD -- js/engine.js js/decisions.js js/model.js js/policy.js js/policy-data.js js/planning.js js/workspace.js js/settings.js js/zip-import.js js/import-recovery.js js/app.js js/acquisition-protocol.js js/acquisition-ui.js js/companion-import.js companion lib docs/bill-pay-velocity-rules.json docs/transaction-schema.json tests/policy-v038.test.js
           test "$(git show aa28cfb97f2118ef7751fde940fc07200972c101:index.html | grep 'Content-Security-Policy')" = "$(grep 'Content-Security-Policy' index.html)"
       - name: Install test-only dependencies
@@ -61,8 +80,19 @@ jobs:
               if ids: findings.append((p,ids))
           assert not findings,("Advisories require applicability review",findings)
           PY
+      # Restricted trusted push lane only: exact browser cache, no partial keys, no private records.
+      - name: Restore version-keyed headless browser cache (pilot)
+        id: browser-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ${{ runner.temp }}/paypower-browsers
+          key: paypower-candidate-v041-ubuntu24-${{ runner.arch }}-pw1.65.3-shell1255-cache-v1
       # Adapted from Labs Library tools/CI-EXAMPLE.yml, using maintained browser pins; jsonschema remains a test-only dependency.
       - name: Bounded headless-only Chromium compatibility
+        id: browser-provision
         shell: bash
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
@@ -102,24 +132,56 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as out:
               out.write("CHROMIUM=" + executable + "\n")
           PY
-          if python -m playwright install --with-deps --only-shell chromium && python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+          start=$SECONDS
+          echo "CACHE_HIT=${{ steps.browser-cache.outputs.cache-hit }}"
+          export PLAYWRIGHT_SKIP_BROWSER_GC=1
+          # On a cache hit, verify installed registry identity and actual launch before any package installation.
+          # On a miss, download only the pinned shell; no OS package work unless launch fails.
+          shell_ok=0
+          if python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+            shell_ok=1
+            echo 'PROVISION_PATH=existing-shell'
+          else
+            if python -m playwright install --only-shell chromium; then
+              if python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+                shell_ok=1
+                echo 'PROVISION_PATH=download-only'
+              else
+                echo 'PROVISION_PATH=conditional-system-deps'
+                if python -m playwright install-deps chromium && python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+                  shell_ok=1
+                fi
+              fi
+            fi
+          fi
+          if [ "$shell_ok" = 1 ]; then
             echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
           else
             echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
             python -m playwright install --with-deps chromium
             python "$RUNNER_TEMP/paypower-browser-probe.py" full
           fi
-      - name: Chromium desktop and mobile smoke
+          fc-match system-ui
+          echo "BROWSER_PROVISION_SECONDS=$((SECONDS-start))"
+          echo "shell_ok=$shell_ok" >> "$GITHUB_OUTPUT"
+      - name: Save verified headless browser cache (pilot)
+        if: steps.browser-cache.outputs.cache-hit != 'true' && steps.browser-provision.outputs.shell_ok == '1'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/paypower-browsers
+          key: paypower-candidate-v041-ubuntu24-${{ runner.arch }}-pw1.65.3-shell1255-cache-v1
+      - name: Outstanding matched visual and keyboard acceptance
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
           test -x "$CHROMIUM"
           export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v041-visual"
           mkdir -p "$PAYPOWER_VISUAL_OUT"
-          PAYPOWER_VISUAL_OUT="$PAYPOWER_VISUAL_OUT/r7" python tests/browser_r7.py
-          PAYPOWER_VISUAL_OUT="$PAYPOWER_VISUAL_OUT/v039" python tests/browser_v039.py
+          # R7 and v0.3.9 browser assertions passed on identical runtime in 47899460697.
           PAYPOWER_VISUAL_OUT="$PAYPOWER_VISUAL_OUT/matched" python tests/browser_v041.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: paypower-v041-visual
           path: ${{ runner.temp }}/paypower-v041-visual
