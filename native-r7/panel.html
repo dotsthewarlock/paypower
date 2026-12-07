@@ -1,0 +1,13 @@
+<div class="card" id="r7-native">
+  <h3>Native R7 transport probe · synthetic only</h3>
+  <p class="muted">No real data. This local app and its separate worker cannot access external services.</p>
+  <p><a href="/r7-native.user.js" target="_blank" rel="noopener">Install synthetic Tampermonkey script</a></p>
+  <div class="actions"><button id="r7-seed" type="button">Load synthetic seed</button></div>
+  <p id="r7-seed-status" role="status" class="muted">Use the synthetic seed only.</p>
+  <p>In Tampermonkey choose Prepare synthetic pairing, copy its key into Companion setup below, pair the session, then Refresh records.</p>
+  <label for="r7-mode">Test scenario</label><select id="r7-mode"><option value="normal">Normal · 4 records</option><option value="reject">Simulated failure</option><option value="stall">Stalled worker · cancel</option></select>
+  <p id="r7-runtime" class="muted">Runtime not detected.</p>
+  <p id="r7-result" role="status" class="muted">No test results yet.</p>
+  <div class="actions"><button id="r7-export" type="button">Save test report</button></div>
+  <p class="muted">Verify the app stays active and the background worker closes. Report contains synthetic counts, timing, parity and cleanup only.</p>
+</div>
