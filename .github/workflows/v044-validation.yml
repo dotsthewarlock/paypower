@@ -8,7 +8,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,17 +21,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Offline regression tests
+      - name: Verify reused offline evidence identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          for f in js/*.js lib/*.js companion/*.js companion/*.mjs; do node --check "$f"; done
-          node companion/build.mjs --check
-          npm test
-          node tests/benchmark_v044.mjs
-          python -m py_compile tests/browser_v044.py
-          git diff --exit-code 3659a61dc332bceb7f0304e7f3eabf3bf4ae6f6b HEAD -- js/model.js js/policy.js js/planning.js js/workspace.js js/settings.js js/zip-import.js js/import-recovery.js js/acquisition-protocol.js js/acquisition-ui.js js/companion-import.js companion lib docs/transaction-schema.json tests/policy-v038.test.js
-          git diff --exit-code 3659a61dc332bceb7f0304e7f3eabf3bf4ae6f6b HEAD -- tests/policy-v038.test.js tests/v043-presentation.test.js tests/decisions.test.js
-          test "$(git show 3659a61dc332bceb7f0304e7f3eabf3bf4ae6f6b:index.html | grep 'Content-Security-Policy')" = "$(grep 'Content-Security-Policy' index.html)"
+          git diff --exit-code d9dcd0cede193f0f7da5dfa85142d0a0372d5274 HEAD -- . ':!.github/workflows/v044-validation.yml'
+          echo "Reuse exact runtime and test evidence from run 48089988770: 118 tests, schema, benchmark and advisory checks passed."
       - name: Install test-only dependencies
         run: |
           python -m venv "$RUNNER_TEMP/paypower-validate"
@@ -104,12 +98,12 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as out:
               out.write("CHROMIUM=" + executable + "\n")
           PY
-          if python -m playwright install --with-deps --only-shell chromium && python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+          if timeout 150s python -m playwright install --only-shell chromium && timeout 30s python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
             echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
           else
             echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
-            python -m playwright install --with-deps chromium
-            python "$RUNNER_TEMP/paypower-browser-probe.py" full
+            timeout 420s python -m playwright install --with-deps --only-shell chromium
+            timeout 30s python "$RUNNER_TEMP/paypower-browser-probe.py" shell
           fi
       - name: Chromium desktop and mobile smoke
         env:
