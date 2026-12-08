@@ -1,5 +1,5 @@
 import {empty,normalize,serialize} from './model.js';
-import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible,recordUpcoming,rollbackCompatible} from './workspace.js';
+import {fresh,validate,effective,parseWorkspace,mergeSource,encode,change,undo,KEY,LEGACY_KEY,eligible} from './workspace.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
 import {prepareCompanionSource} from './companion-import.js';
@@ -128,7 +128,7 @@ function render(){
     else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
     else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
-      onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()},onEvidenceError:m=>notify(m,'warning'),onUpcoming:(card,rows)=>{if(!window.confirm('Save complete issuer-observed upcoming inventory? No payment is created or cancelled.'))return;return mutate(async()=>{await persist(await recordUpcoming(bundle,card,rows));notify('Issuer snapshot saved.')},'Snapshot not saved: ')}
+      onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
     },settings.value,now);
     else {renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
@@ -310,7 +310,6 @@ byId('export').addEventListener('click',()=>{
   try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-workspace-v2.json',encode(bundle));notify('Full private backup download initiated.')}
   catch(e){notify(e.message)}
 });
-byId('export-rollback').addEventListener('click',async()=>{try{if(storageFault||busy)throw Error('Workspace unavailable');download('paypower-v047-compatible-backup.json',encode(await rollbackCompatible(bundle)));notify('Rollback-compatible backup download initiated; full backup retains snapshot history.')}catch(e){notify('Backup not saved: '+e.message)}});
 byId('export-canonical').addEventListener('click',()=>{
   try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-canonical-v1.json',serialize(view.data));notify('Canonical export initiated; correction history is in the full backup only.')}
   catch(e){notify(e.message)}

@@ -1,9 +1,5 @@
 # PayPower MVP validation and release checkpoint
 
-## v0.4.8 — isolated reconciliation acceptance pending
-
-[Specification](v048-spec.md). Authorized R1–R7/G1–G8, no publication. Candidate branch `candidate/v048-reconciliation`; production v0.4.7 protected. Resume existing GO at terminal validation; exact visual inspection and guarded rollback readiness required. Snapshot history requires explicit compatible backup before code rollback after use.
-
 ## v0.4.7 — compact Overview — 2026-12-08 ET
 
 **U1–U8 implemented; G1–G5 accepted, G6 accepted in hosted release scope; HOLD restored.** [Specification](v047-spec.md). Explicit GO authorized publication and guarded rollback.
