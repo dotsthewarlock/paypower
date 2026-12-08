@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.4.2",
+  "candidate": "0.4.3",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,7 +31,7 @@
       "scope": "standard GitHub Pages publication",
       "authorized": false,
       "conditional": true,
-      "status": "v042_deployed_hold",
+      "status": "v043_deployed_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
       "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
       "procedural_enforcement": "owner_approved_paypower_specific",
@@ -235,7 +235,7 @@
   },
   "v042": {
     "version": "0.4.2",
-    "status": "deployed_native_unverified_hold",
+    "status": "historical_superseded_by_v043_native_unverified",
     "scope": "U1–U8 G1–G6 C1–C6",
     "candidate": "e6ef5970b0573be1faf1d461cfe21e1c7dcdd159",
     "static_release": "60cd4db1519ae1aea49778bc9c465f716c9fdb0c",
@@ -249,5 +249,22 @@
     "further_publication_authorized": false,
     "current_evidence": "docs/validation.md",
     "source_rollback_branch": "rollback/paypower-v042-metadata-source"
+  },
+  "v043": {
+    "version": "0.4.3",
+    "status": "deployed_native_unverified_hold",
+    "scope": "U1–U5 G1–G6",
+    "candidate": "f47ea0abfe195d2be752c0a824a0631a6c66e1d3",
+    "static_release": "319486d112634d64361b4479d702137db1ef26bd",
+    "acceptance_run": 47987758236,
+    "visual_artifact": 16136010416,
+    "pages_run": 48081848638,
+    "source_rollback": "4d9e28b4cc37a29da99b0e85e4b287d442856dd4",
+    "pages_rollback": "6dbaeba45364b4869b1127f220709b16a8b714fa",
+    "native_acceptance": "unverified_no_owner_qa",
+    "further_publication_authorized": false,
+    "current_evidence": "docs/validation.md",
+    "source_rollback_branch": "rollback/paypower-v043-metadata-source",
+    "source_rollback_note": "Use exact metadata-successor rollback against current main, original candidate rollback retained."
   }
 }
