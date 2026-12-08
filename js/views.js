@@ -59,36 +59,92 @@ function field(label, input, wide = false) {
   return element;
 }
 
-function renderPending(state,onResolve,now=Date.now()){
- const item=card('Issuer payment notices and historical local plans');
- const records=new Map(state.records.map(r=>[r.fingerprint,r]));
- for(const account of new Set(state.cards.map(c=>c.account_id))){
-  const {entries}=reconcilePayments(state,account,now);
-  for(const e of entries){
-   const r=e.record;
-   if(e.status==='not_pending'||e.status==='cancelled'&&e.confidence==='explicit'||e.status==='matched'&&e.confidence==='explicit')continue;
-   const detail=node('div',undefined,'notice-item');
-   const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · pending'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
-   detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
-   if(e.group)detail.append(node('p',e.group.possibleResolved+'/'+e.group.members.length+' notices correlate with distinct posting/cancellation evidence; individual identity not established.','muted'));
-   if(e.warmup)detail.append(node('p','Initial 30-day warm-up · prior rolling history may be missing','muted'));
-   if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'caution-text'));
-   if(e.triggerFunding)detail.append(node('p','NSF risk near modeled trigger: '+money(e.triggerFunding.shortfall)+' shortfall; not a confirmed failure','caution-text'));
-   if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','caution-text'));
-   if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':e.forecast.basis==='immediate'?'Immediate debit candidate: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · 00:30–05:40 assumed':e.forecast.eligibility?' · observed-history eligibility '+(e.forecast.eligibility.safe?'passes':'conflicts'):''),'muted'));
-   if(e.match?.posted_fingerprint){const post=records.get(e.match.posted_fingerprint);if(post)detail.append(node('p','Actual posting: '+eventDate(post)+' · '+money(-post.amount_cents),'muted'))}
-   const actions=node('div',undefined,'actions'),matches=matchCandidates(state,r);
-   if(matches.length){
-    const select=node('select');select.setAttribute('aria-label','Posted payment match');
-    for(const posted of matches)select.append(option(posted.fingerprint,eventDate(posted)+' •'+posted.card_last4+' '+money(posted.amount_cents)));
-    if(e.match?.posted_fingerprint)select.value=e.match.posted_fingerprint;
-    actions.append(select,button('Confirm match',()=>onResolve(r,'matched',select.value)));
-   }
-   actions.append(button('Not pending',()=>onResolve(r,'not_pending',null)),button('Cancelled',()=>onResolve(r,'cancelled',null)));detail.append(actions);item.append(detail);
-  }
+// Presentation-only partition: the engine supplies exposure and confidence;
+// the existing recommendation supplies account-level funding blockers.
+export function reconciliationPresentation(evidence,recommendations=[]){
+ const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint));
+ const out={exceptions:[],scheduled:[],historical:[],reconciled:[],groups:[],nsf:[],warnings:[]};
+ const grouped=new Map();
+ for(const e of evidence.reconciliation.entries){
+  if(e.status==='not_pending'||e.status==='cancelled'&&e.confidence==='explicit'||e.status==='matched'&&e.confidence==='explicit')continue;
+  if(e.status==='group_reconciled'&&e.group?.full){
+   const key=JSON.stringify(e.group.members.slice().sort());
+   if(!grouped.has(key))grouped.set(key,{group:e.group,entries:[]});
+   grouped.get(key).entries.push(e);
+  }else if(recent.has(e.record.fingerprint))out.exceptions.push(e);
+  else if(e.status==='pending')out.scheduled.push(e);
+  else if(e.status==='probable_nsf')out.nsf.push(e);
+  else if(['matched','cancelled','group_reconciled'].includes(e.status))out.reconciled.push(e);
+  else out.historical.push(e);
  }
- item.append(node('p','Derived matches are not stored confirmations. Review only where evidence warrants correction.','muted'));
- return item;
+ out.groups=[...grouped.values()];
+ // Match the existing decision layer's evidence blockers, not an independent risk threshold.
+ out.warnings=[...new Set([
+  ...evidence.warnings.filter(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|NSF risk at modeled trigger/.test(w)),
+  ...recommendations.filter(r=>r.at===null&&/funding ownership of existing reservations|reported balance does not cover scheduled|existing reservations (may exceed|require funding review)/i.test(r.reason??'')).map(r=>r.reason)
+ ])];
+ return out;
+}
+function noticeEvidence(e,account,state,records,onResolve){
+ const r=e.record,detail=node('div',undefined,'notice-item');
+ const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
+ detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
+ if(e.warmup)detail.append(node('p','Initial 30-day warm-up · prior rolling history may be missing','muted'));
+ if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'muted'));
+ if(e.triggerFunding)detail.append(node('p','NSF risk near modeled trigger: '+money(e.triggerFunding.shortfall)+' shortfall; not a confirmed failure','caution-text'));
+ if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','muted'));
+ if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':e.forecast.basis==='immediate'?'Immediate debit candidate: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · 00:30–05:40 assumed':e.forecast.eligibility?' · observed-history eligibility '+(e.forecast.eligibility.safe?'passes':'conflicts'):''),'muted'));
+ if(e.match?.posted_fingerprint){const post=records.get(e.match.posted_fingerprint);if(post)detail.append(node('p','Actual posting: '+eventDate(post)+' · '+money(-post.amount_cents),'muted'))}
+ const correction=disclosure('Correct reconciliation','notice-correct-'+r.fingerprint);
+ correction.append(node('p','Only change classification when you have independent evidence. Inferred group evidence does not identify individual payments.','muted'));
+ const actions=node('div',undefined,'actions'),matches=matchCandidates(state,r);
+ if(matches.length){
+  const select=node('select');select.setAttribute('aria-label','Posted payment match');select.append(option('','Choose verified posting'));
+  for(const posted of matches)select.append(option(posted.fingerprint,eventDate(posted)+' •'+posted.card_last4+' '+money(posted.amount_cents)));
+  const confirm=keyed(button('Confirm match',()=>{if(select.value)onResolve(r,'matched',select.value)}),'notice-match-'+r.fingerprint);
+  confirm.disabled=true;select.addEventListener('change',()=>{confirm.disabled=!select.value});actions.append(select,confirm);
+ }
+ actions.append(keyed(button('Not pending',()=>onResolve(r,'not_pending',null)),'notice-not-pending-'+r.fingerprint),keyed(button('Cancelled',()=>onResolve(r,'cancelled',null)),'notice-cancel-'+r.fingerprint));correction.append(actions);detail.append(correction);
+ return detail;
+}
+function renderPending(view,onResolve,settings,now=Date.now()){
+ const state=view.data,item=card('Reconciliation'),records=new Map(state.records.map(r=>[r.fingerprint,r]));
+ const accountIds=[...new Set(state.cards.map(c=>c.account_id))],history=disclosure('Reconciliation history','notice-history'),scheduled=disclosure('Scheduled commitments','notice-scheduled'),historical=disclosure('Historical uncertainty','notice-historical'),nsf=disclosure('Probable NSF evidence','notice-nsf');
+ let reviewAccounts=0,reconciledCount=0,scheduledCount=0,historicalCount=0,nsfCount=0;
+ const exceptions=node('div',undefined,'notice-exceptions');
+ for(const account of accountIds){
+  const evidence=accountEvents(state,account,now);
+  const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence})):[];
+  const p=reconciliationPresentation(evidence,recommendations);
+  const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
+  if(p.exceptions.length||p.warnings.length){
+   reviewAccounts++;const section=node('section',undefined,'notice-exception');
+   section.append(node('h4',label+' · review required'));
+   if(p.exceptions.length)section.append(node('p',p.exceptions.length+' recent unresolved notice(s) affect funding. Review evidence before further funding.'));
+   for(const warning of p.warnings)section.append(node('p',warning));
+   for(const e of p.exceptions)section.append(noticeEvidence(e,label,state,records,onResolve));
+   if(p.scheduled.length&&p.warnings.length){const link=button('Review scheduled commitments',()=>{scheduled.open=true;scheduled.querySelector('summary').focus();scheduled.scrollIntoView({block:'start'})});section.append(link)}
+   exceptions.append(section);
+  }
+  for(const {group,entries} of p.groups){
+   reconciledCount+=entries.length;
+   const key='notice-group-'+account+'-'+group.members.slice().sort()[0],d=disclosure(label+' · '+entries.length+' group-reconciled notice(s)',key);
+   d.classList.add('notice-group');d.dataset.count=String(entries.length);
+   d.append(node('p',group.possibleResolved+'/'+group.members.length+' notices correlate with distinct posting/cancellation evidence; individual identity not established.','muted'),node('p',group.postedCount+' posting / '+group.cancelCount+' cancellation assignments in the aggregate evidence; not stored confirmations.','muted'));
+   for(const e of entries)d.append(noticeEvidence(e,label,state,records,onResolve));history.append(d);
+  }
+  for(const e of p.reconciled){reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}
+  for(const e of p.scheduled){scheduledCount++;scheduled.append(noticeEvidence(e,label,state,records,onResolve))}
+  for(const e of p.historical){historicalCount++;historical.append(noticeEvidence(e,label,state,records,onResolve))}
+  for(const e of p.nsf){nsfCount++;nsf.append(noticeEvidence(e,label,state,records,onResolve))}
+ }
+ const title=reviewAccounts?reviewAccounts+' account(s) require review':'No actionable notice exceptions';
+ item.append(node('p',title,reviewAccounts?'notice-review-title':'muted'));
+ if(reviewAccounts)item.append(exceptions);
+ const add=(d,n,label)=>{if(n){d.firstElementChild.textContent=label+' · '+n;item.append(d)}};
+ add(scheduled,scheduledCount,'Awaiting posting');add(history,reconciledCount,'Reconciliation history');add(nsf,nsfCount,'Probable NSF evidence');add(historical,historicalCount,'Historical uncertainty');
+ item.append(node('p','Derived matches are not stored confirmations. Evidence coverage and individual identity may remain uncertain.','muted'));
+ return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting'].join(' · '))};
 }
 export function renderRecords(root, state, selected, onFilter) {
   root.replaceChildren(node('h3','Transaction records','section-title'));
@@ -491,9 +547,10 @@ function correctionLabel(x){
   if(x.kind==='plan')return 'Local plan · '+money(x.data.record.amount_cents);
   return 'Reverse correction · '+x.data.target;
 }
-export function renderActivity(root,view,bundle,selected,handlers){
+export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now()){
   root.replaceChildren(node('h2','Activity','page-title'));
-  const pending=disclosure('Payment notice reconciliation','pending',[renderPending(view.data,handlers.onResolve)]);pending.id='pending-review';root.append(pending);
+  const notices=renderPending(view,handlers.onResolve,settings,now);
+  const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.open=notices.reviewAccounts>0;root.append(pending);
   const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
   const resolutions=disclosure('Reviewed payment notices','resolutions');
   for(const r of view.data.resolutions){
