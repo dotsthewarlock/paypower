@@ -1,5 +1,9 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.4.6 — candidate acceptance pending
+
+[Specification](v046-spec.md). Authorized U1–U7/G1–G7. Production remains v0.4.5 until exact hosted candidate and independently inspected screenshot gates pass. Candidate branch `candidate/v046-overview`. Resume existing GO after terminal validation, repair ordinary failures, verify exact source/static and rollback, then publish only if all gates pass. No owner-local QA or provider activity.
+
 ## v0.4.5 deadline-oriented funding and compact decisions — 2026-12-08 ET
 
 **Authoritative checkpoint: M1–M3/U1–U5 implemented; G1–G8 accepted within hosted release scope; HOLD restored.** [Specification](v045-spec.md). Existing GO explicitly authorized conditional publication and guarded rollback.
