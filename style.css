@@ -279,8 +279,9 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .meter-overview-posted{fill:var(--overview-posted)}
 .meter-overview-pending{fill:var(--overview-pending)}
 .overview-capacity,.overview-utilization,.bill-preview{display:grid;gap:3px;min-width:0}
+.overview-utilization{border-top:1px solid var(--divider);padding-top:7px}
 .overview-capacity h4,.bill-preview h4{margin:0 0 3px}
-.overview-line{grid-template-columns:minmax(5.5rem,1fr) minmax(1.5rem,2fr) minmax(3.25rem,auto);gap:3px 8px;padding-block:2px}
+.overview-line{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr) minmax(0,1fr);gap:3px 8px;padding-block:2px}
 .overview-line .meter-graphic{grid-column:2;grid-row:1;height:10px}
 .overview-line .meter-label{grid-column:1;grid-row:1}
 .overview-line .capacity-value{grid-column:3;grid-row:1;text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -303,10 +304,10 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .overview-legend{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;color:var(--muted);font-size:.6875rem;line-height:1.3}
 .legend-entry{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .overview-legend .preview-icon{width:.875rem;height:.875rem}
-.preview-legend{padding-inline:8px}
+.preview-legend{padding-inline:4px;gap:3px 4px}
 .legend-swatch{display:inline-block;width:.55rem;height:.55rem;border-radius:2px;flex:none}
 .legend-posted{background:var(--overview-posted)}
 .legend-pending{background:var(--overview-pending)}
-.legend-available{background:var(--overview-track)}
+.legend-available{background:var(--overview-track);outline:1px solid var(--line);outline-offset:-1px}
 @media(max-width:340px){.overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.4rem),1fr))}}
-@media(max-width:380px){.overview-line{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,auto)}}
+@media(max-width:380px){.overview-line{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr)}}

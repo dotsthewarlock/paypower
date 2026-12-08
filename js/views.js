@@ -261,7 +261,7 @@ function meterLine(label,used,cap,settings,{warning=false,critical=false,segment
  }
  const svg=meterGraphic(bars,label+': '+desc,overview);
  d.append(node('span',label,'meter-label'),svg,node('strong',money(val),'capacity-value'));
- if(exact||val===null||used>cap)d.append(node('span',desc,'meter-exact'));
+ if(exact||val===null||(!overview&&used>cap))d.append(node('span',desc,'meter-exact'));
  return d;
 }
 export function overviewCapacity(c){
@@ -290,8 +290,8 @@ function utilizationOverview(item,d){
   const posted=w.parts.find(p=>p.kind==='posted')?.amount??0,pending=w.parts.filter(p=>p.kind==='pending'||p.kind==='uncertain').reduce((n,p)=>n+p.amount,0),available=Math.max(0,w.cap-w.used);
   const desc=w.parts.filter(p=>p.amount||p.count).map(p=>progressNames[p.kind]+' '+money(p.amount)+' ('+p.count+')').join(' · ')+' · '+money(available)+' principal headroom · '+w.count+'/'+w.countCap+' payments';
   const restricted=w.count>=w.countCap||w.used>=w.cap;
-  const m=meterLine(windowName(w.hours),w.used,w.cap,{mode:'remaining'},{segments:[],available,overview:true,fills:[['overview-posted',posted/w.cap*100],['overview-pending',pending/w.cap*100]],extra:desc,exact:restricted});
-  if(restricted){m.querySelector('.capacity-value').classList.add('critical-text');m.append(node('span','At or above '+(w.count>=w.countCap?'payment count':'principal')+' limit','meter-exact critical-text'))}
+  const m=meterLine(windowName(w.hours),w.used,w.cap,{mode:'remaining'},{segments:[],available,overview:true,fills:[['overview-posted',posted/w.cap*100],['overview-pending',pending/w.cap*100]],extra:desc,exact:false});
+  if(restricted){m.querySelector('.capacity-value').classList.add('critical-text');m.append(node('span','At or above '+(w.count>=w.countCap&&w.used>=w.cap?'principal and count':w.count>=w.countCap?'payment count':'principal')+' limit · '+w.count+'/'+w.countCap+' payments','meter-exact critical-text'))}
   section.append(m);
  }
  item.append(section);
@@ -502,7 +502,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
    box.append(entry);
   }
  }
- if(dashboardNow!==null){reloadOverview(box,d);overnightPreview(box,d,now);}
+ if(dashboardNow!==null){reloadOverview(box,d);overnightPreview(box,d,now);utilizationOverview(box,d);}
  for(const c of d.commitments)if(Date.parse(c.at)>now)box.dataset.refreshAt=String(Math.min(Number(box.dataset.refreshAt)||Infinity,Date.parse(c.at)+1));
  item.append(box);
 }
@@ -557,7 +557,8 @@ function compactHistory(item,d){
   for(const r of d.commitments)item.append(row(commitmentDate(r)+' · unconfirmed',money(r.amount)));
 }
 function pageStart(root,title,view,settings,onSettings,now,bill){
-  root.replaceChildren(node('h2',title,'page-title'),freshness(view.data,now),toggles(settings,onSettings,bill));
+  root.replaceChildren(node('h2',title,'page-title'),freshness(view.data,now));
+  if(title!=='Overview')root.append(toggles(settings,onSettings,bill));
   root.append(node('p','$10k assumptions · rolling '+(settings.rolling?'on':'off')+' · calendar '+(settings.calendar?'on':'off'),'assumptions'));
 }
 export function renderDashboard(root,view,go,settings,onSettings,now=Date.now()){
@@ -568,7 +569,7 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d),n=d.projected[0],first=d.schedule.first,lim=first.limiters.map(l=>l.hours);
     recommendationBlock(item,p,d,go,now);item.dataset.resetAt=String(d.capacity.reset);evidenceState(item,d);
-    utilizationOverview(item,d);projectedProgress(item,d,settings,p.id);
+    projectedProgress(item,d,settings,p.id);
     const more=disclosure('Payment details · history · evidence','bill-'+p.id);
     more.append(row('Latest issuer report',date(d.report.as_of)),row('Next modeled manual eligibility',first.at!==null?date(first.at):'Unknown'),row('Limiter release',date(first.release)),node('p','Recorded minute is authoritative. Overnight 00:30–05:40 ET is a provisional processing envelope; midnight is the funding deadline, not a posting time.','muted'),row('Additional funds for next unscheduled payment',money(d.recommendation.payment?.minimum_additional_funds??null)));
     for(const w of d.schedule.windows)more.append(row(windowName(w.hours),money(w.used)+' / '+money(w.cap)+' · '+w.count+'/'+w.countCap));
@@ -577,7 +578,7 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
     compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),row('Conditional exposure reserve',money(d.exposure.reserve)),row('Conservative available funds',money(d.availableFunds)),row('Modeled balance bounds',money(d.exposure.lower)+' – '+money(d.exposure.upper)),node('p','Conditional dates assume unresolved notices do not execute after their modeled bound. Reported cash is allocated once; future reloads are not cash.','muted'),evidenceDetails(d,d.report),keyed(button('Open schedule',()=>go('planner')),'schedule-'+p.id));
     item.append(more);grid.append(item);
   }
-  root.append(grid);inactiveProfiles(root,profiles,go);root.append(node('p','Conditional projections · ET · verify evidence and funding before paying.','muted page-foot'));
+  root.append(grid);inactiveProfiles(root,profiles,go);const options=disclosure('Detailed display options','overview-display-options');options.append(toggles(settings,onSettings,true),node('p','Overview meters always show remaining principal capacity. These settings affect detailed meters only.','muted'));root.append(options);root.append(node('p','Conditional projections · ET · verify evidence and funding before paying.','muted page-foot'));
 }
 export function renderReload(root,view,settings,onSettings,go,now=Date.now()){
   pageStart(root,'Reload',view,settings,onSettings,now,false);

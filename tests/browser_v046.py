@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert synthetic.locator('.funding-percent').all_text_contents()==['52%','1%','3%','49%','50%','51%','99%']
     assert synthetic.locator('.meter-graphic').evaluate_all("els=>els.every(e=>{const s=getComputedStyle(e);return s.overflow==='hidden'&&s.borderTopLeftRadius!=='0px'&&[...e.querySelectorAll('rect')].every(r=>Number(r.getAttribute('x'))+Number(r.getAttribute('width'))<=100.000001)})")
     for width in (390,1280):
-     page.set_viewport_size({'width':width,'height':844});synthetic.screenshot(path=str(out/f'{width}-{theme}-states.png'),animations='disabled',timeout=8000)
+     page.set_viewport_size({'width':width,'height':1800});synthetic.screenshot(path=str(out/f'{width}-{theme}-states.png'),animations='disabled',timeout=8000)
     synthetic.evaluate('e=>e.remove()')
     for width in (320,390,768,1280):
      page.set_viewport_size({'width':width,'height':844})
@@ -88,6 +88,9 @@ with tempfile.TemporaryDirectory() as tmp:
        assert page.locator('#overview .date-tile time').evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)'),(theme,width)
        assert page.locator('#overview .tile-progress').evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth)'),(theme,width)
        assert page.locator('#overview .overview-line').evaluate_all("els=>els.every(e=>{const [a,b,c]=[...e.children].map(x=>x.getBoundingClientRect());return a.right<=b.left+1&&b.right<=c.left+1&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=4&&Math.abs((c.top+c.bottom)-(b.top+b.bottom))<=4})"),(theme,width,'meter overlap')
+       assert page.locator('#overview .primary-decision').evaluate_all("els=>els.every(e=>{const bars=[...e.querySelectorAll('.overview-line svg')].map(x=>x.getBoundingClientRect());return bars.every(b=>Math.abs(b.left-bars[0].left)<1&&Math.abs(b.right-bars[0].right)<1)})"),(theme,width,'meter column alignment')
+       if width>=390 and width!=768:
+        assert page.locator('#overview .preview-legend').evaluate_all("els=>els.filter(e=>e.children.length===4).every(e=>[...e.children].every(c=>Math.abs(c.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top)<1))"),(theme,width,'legend wrapping')
       if width in (390,1280) and dest in ('Overview','Reload'):page.screenshot(path=str(out/f'{width}-{theme}-{dest.replace(" ","-")}.png'),full_page=True,animations='disabled')
     page.set_viewport_size({'width':320,'height':844});page.evaluate("document.documentElement.style.fontSize='200%'")
     for dest in ('Overview','Reload','Schedule','Activity'):
