@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.4.4",
+  "candidate": "0.4.5",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,14 +31,14 @@
       "scope": "standard GitHub Pages publication",
       "authorized": false,
       "conditional": true,
-      "status": "v044_deployed_hold",
+      "status": "v045_deployed_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
-      "expected_main": "3659a61dc332bceb7f0304e7f3eabf3bf4ae6f6b",
+      "expected_main": "91f3f94c8b69fffcea2552748d691f2897ec86a2",
       "procedural_enforcement": "owner_approved_paypower_specific",
       "origin_policy": "owner_trusted_shared_labs_origin",
-      "validated_candidate": "d383f75279380861063b7cff5b77e0a63cde0142",
-      "acceptance_run": 48100242099,
-      "static_release": "409b0e313345337ad7de02c5849b935839acc763"
+      "validated_candidate": "7cf59bef58ec87329323bf888ca8d8461e36cbf2",
+      "acceptance_run": 48111645060,
+      "static_release": "51ea15887cf1244a8d64ee5740c0d28f1a1666b9"
     },
     "R7": {
       "scope": "companion email exporter",
@@ -269,7 +269,7 @@
   },
   "v044": {
     "version": "0.4.4",
-    "status": "deployed_native_unverified_hold",
+    "status": "historical_superseded_by_v045_native_unverified",
     "scope": "M1–M4/U1–U2/G1–G8",
     "candidate": "d383f75279380861063b7cff5b77e0a63cde0142",
     "static_release": "409b0e313345337ad7de02c5849b935839acc763",
@@ -290,6 +290,31 @@
       "os_install": false,
       "library_example_blob": "24a42ba8b538df82da85a431acd4b0e1d361feea",
       "evidence": 48100242099
+    }
+  },
+  "v045": {
+    "version": "0.4.5",
+    "status": "deployed_native_unverified_hold",
+    "scope": "M1–M3/U1–U5/G1–G8",
+    "candidate": "7cf59bef58ec87329323bf888ca8d8461e36cbf2",
+    "static_release": "51ea15887cf1244a8d64ee5740c0d28f1a1666b9",
+    "acceptance_run": 48111645060,
+    "visual_artifact": 16189868928,
+    "pages_run": 48112182601,
+    "source_rollback": "6aab92a77550051e5d6d3117c05604b4c664991f",
+    "pages_rollback": "b1e1a2a0c03936ed6ba33a55ec9db342a4fe1e22",
+    "source_rollback_branch": "rollback/paypower-v045-metadata-source",
+    "native_acceptance": "unverified_no_owner_qa",
+    "further_publication_authorized": false,
+    "current_evidence": "docs/validation.md",
+    "matched_scenarios": 48,
+    "advance_unit_days_reduction": 0.9482484576908916,
+    "calculation_overhead_ratio": 1.10922241311824,
+    "ci_prov_01": {
+      "status": "reused",
+      "chromium": "159.0.8154.6",
+      "provision_seconds": 14.6,
+      "os_install": false
     }
   }
 }
