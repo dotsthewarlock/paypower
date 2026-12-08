@@ -173,7 +173,8 @@ export function replayFunding(events,rows,loads,now,initial,settings,method,rese
 function deferFunding(events,rows,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset){
  const prefix=rows.filter(r=>r.funded);
  if(!loads.length||!prefix.length)return {rows,loads};
- const usageAt=replayContext(events),replay=ls=>replayFunding(events,prefix,ls,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,usageAt);
+ const tailReserve=prefundedCommitments?sum(rows.filter(r=>!r.funded&&r.kind==='commitment'),r=>r.amount+r.fee):0;
+ const usageAt=replayContext(events),replay=ls=>replayFunding(events,prefix,ls,now,initial,settings,method,reserve+tailReserve,advanceOnly,prefundedCommitments,headroomOffset,usageAt);
  let plan=loads.map(l=>({...l})),safe=replay(plan);
  if(!safe)return null;
  // Grouped bounded candidates: previous-day midnight, exact boundary slots,
