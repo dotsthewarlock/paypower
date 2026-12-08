@@ -1,8 +1,13 @@
 # PayPower MVP validation and release checkpoint
 
-## v0.4.6 — candidate acceptance pending
+## v0.4.6 — Overview and readiness — 2026-12-08 ET
 
-[Specification](v046-spec.md). Authorized U1–U7/G1–G7. Production remains v0.4.5 until exact hosted candidate and independently inspected screenshot gates pass. Candidate branch `candidate/v046-overview`. Resume existing GO after terminal validation, repair ordinary failures, verify exact source/static and rollback, then publish only if all gates pass. No owner-local QA or provider activity.
+**U1–U7 implemented; G1–G6 accepted, G7 accepted in hosted release scope; HOLD restored.** [Specification](v046-spec.md). Explicit GO authorized publication and guarded rollback.
+
+- Exact candidate `c9b2802a9f701c76da5f6d915267e7f869acb47d`, tree `0647b16aaf9e0c3a6e63eff6752612e395468cd8`; [hosted run 48141337595](https://github.com/dotsthewarlock/paypower/actions/runs/48141337595) completed success, 16/16 affected tests, protected model and persistence unchanged. Both themes, 32 responsive checks, 200% reflow, keyboard, corrections and persistence passed; pinned Chromium 159.0.8154.6 headless runner-libraries fast path. Matched median full-render 30 ms / 30 ms. Funding fill/track contrast 3.059:1; white/fill 4.999:1, white/track 15.289:1.
+- [Exact visual artifact 16205390726](https://github.com/dotsthewarlock/paypower/actions/runs/48141337595/artifacts/16205390726), 2711315 bytes, SHA-256 b032821c380a756f5c64835519448d827dc21c36966a8d8d2629bf88e3a442c2 verified; all 12 entries independently inspected. Low-percent clipping corrected; aligned compact meter columns, external legend, full five-state fixture and both themes accepted. Existing fixed mobile navigation may appear across full-page capture; no new release-blocking defect. Earlier candidate failures: contrast threshold, dark fixture visibility, then independent visual alignment refinement; superseded.
+- Exact static `59e09c2ba5179c3953c7b243e83276e75d048e86` tree `0cd8be8895e8dbe4f5bcdffbd3b00132890df40b`, 20/20 assets match source plus .nojekyll. Expected-head promotion succeeded against `cf9a5d17fd44e4a0ae1d4e1b4be1456578084a3a` and `51ea15887cf1244a8d64ee5740c0d28f1a1666b9`. PayPower-specific procedural enforcement; branches unprotected and rulesets empty, no server-enforced checks claimed. Guarded rollback source `3b1975e6ff2a019f649638c7d6a890b78c8aa933`, Pages `8739db3d6930f042e2783d23efa76acfab5725ef`; exact parents and baseline trees verified.
+- [Pages run 48141800025](https://github.com/dotsthewarlock/paypower/actions/runs/48141800025) completed success at exact static revision. [Application](https://dotsthewarlock.github.io/paypower/). Deployment verified; independent served-byte and private/native acceptance remain unestablished. No provider interaction, new dependencies, owner-local QA or canonical changes. R7/R8 and container security HOLD preserved.
 
 ## v0.4.5 deadline-oriented funding and compact decisions — 2026-12-08 ET
 
