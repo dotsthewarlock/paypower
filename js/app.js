@@ -14,7 +14,7 @@ const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
 let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview';
-let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'midnight',method:'in_store',overrideCard:'',balanceOverride:null};
+let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'hybrid',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
 const navigation=[...document.querySelectorAll('nav button[data-view]')];
@@ -160,7 +160,7 @@ function exportSettings(){
 }
 function resetSettings(){if(window.confirm('Delete local planning settings and restore defaults? Transaction data stays unchanged.'))return saveSettings(null,true)}
 function setScenario(next){
-  if(!['immediate','midnight'].includes(next.mode)||!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>(next.mode==='midnight'?DURABLE_POLICY.projection.horizon_days:30)||
+  if(!['immediate','midnight','hybrid'].includes(next.mode)||!Number.isSafeInteger(next.amount)||next.amount<1||next.amount>100000||!Number.isSafeInteger(next.horizonDays)||next.horizonDays<1||next.horizonDays>(next.mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days)||
     (next.balanceOverride!==null&&(!Number.isSafeInteger(next.balanceOverride)||next.balanceOverride<0||next.balanceOverride>1000000))){notify('Invalid scenario values.');return}
   scenario=next;render();notify('Illustrative scenario updated; no ledger changes.');
 }

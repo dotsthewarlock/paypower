@@ -66,7 +66,7 @@
     "method_timing": "Load confirmed before modeled payment; $500 unit for all methods, not maximum for Interac/direct deposit; no issuer approval inferred.",
     "primary_card": "Only the primary card can be loaded; current-card selection is user planning metadata, not issuer evidence of primary status.",
     "minimum_load_cents": 2000,
-    "known_timestamp_buffer_seconds": 60
+    "known_timestamp_buffer_seconds": 86400
   },
   "scheduled_trigger": {
     "timezone": "America/Toronto",
