@@ -64,7 +64,7 @@ function field(label, input, wide = false) {
 // Presentation-only partition: the engine supplies exposure and confidence;
 // the existing recommendation supplies account-level funding blockers.
 export function reconciliationPresentation(evidence,recommendations=[]){
- const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint));
+ const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint)),inventoryIds=new Set((evidence.inventory??[]).flatMap(x=>x.ids));
  const out={exceptions:[],conditional:[],scheduled:[],historical:[],reconciled:[],groups:[],nsf:[],warnings:[]};
  const bounded=recommendations.length>0&&recommendations.every(r=>r.exposure&&!r.exposure.reason);
  const grouped=new Map();
@@ -75,7 +75,8 @@ export function reconciliationPresentation(evidence,recommendations=[]){
    if(!grouped.has(key))grouped.set(key,{group:e.group,entries:[]});
    grouped.get(key).entries.push(e);
   }else if(recent.has(e.record.fingerprint))(bounded?out.conditional:out.exceptions).push(e);
-  else if(e.status==='pending'&&!evidence.inventory?.some(s=>s.ids.includes(e.record.fingerprint)))out.scheduled.push(e);
+  else if(inventoryIds.has(e.record.fingerprint))out.historical.push({...e,inventoryCovered:true});
+  else if(e.status==='pending')out.scheduled.push(e);
   else if(e.status==='probable_nsf')out.nsf.push(e);
   else if(['matched','cancelled','group_reconciled'].includes(e.status))out.reconciled.push(e);
   else out.historical.push(e);
@@ -90,7 +91,7 @@ export function reconciliationPresentation(evidence,recommendations=[]){
 }
 function noticeEvidence(e,account,state,records,onResolve){
  const r=e.record,detail=node('div',undefined,'notice-item');
- const status=e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
+ const status=e.inventoryCovered?'Historical notice · current inventory recorded':e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
  detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
  if(e.warmup)detail.append(node('p','Initial 30-day warm-up · prior rolling history may be missing','muted'));
  if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'muted'));

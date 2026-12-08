@@ -150,8 +150,10 @@ with tempfile.TemporaryDirectory() as tmp:
    for theme in ('light','dark'):
     page.emulate_media(color_scheme=theme)
     for width in (390,840):
-     page.set_viewport_size({'width':width,'height':844});nav('Activity');open_it(details('upcoming-inventory'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');page.screenshot(path=str(out/f'{width}-{theme}-upcoming.png'),full_page=True,animations='disabled')
-     nav('Overview');expect(profile('DemoA').locator('.overnight-dates li[data-state=scheduled]')).to_have_count(1);page.screenshot(path=str(out/f'{width}-{theme}-reconciled.png'),full_page=True,animations='disabled')
+     page.set_viewport_size({'width':width,'height':844});nav('Activity');open_it(details('upcoming-inventory'));expect(details('upcoming-inventory').get_by_label('Upcoming date')).to_have_value('2026-12-09');expect(details('upcoming-inventory').get_by_label('Complete issuer upcoming inventory and Toronto dates verified')).not_to_be_checked();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');page.screenshot(path=str(out/f'{width}-{theme}-upcoming.png'),full_page=True,animations='disabled')
+     nav('Overview');expect(profile('DemoA').locator('.overnight-dates li[data-state=scheduled]')).to_have_count(1);expect(profile('DemoA').locator('.overnight-dates li[data-state=scheduled].preview-review')).to_have_count(0);expect(profile('DemoA').locator('.next-action')).not_to_have_attribute('data-action','blocked');expect(profile('DemoA')).not_to_contain_text('Review outstanding commitments · funding uncertain');page.screenshot(path=str(out/f'{width}-{theme}-reconciled.png'),full_page=True,animations='disabled')
+   page.clock.set_fixed_time(NOW+D);nav('Overview');expect(profile('DemoA').locator('.next-action')).to_contain_text('Upcoming inventory stale or expired');expect(profile('DemoA').locator('.overnight-dates li[data-state=scheduled]')).to_have_count(0)
+   nav('Activity');open_it(details('upcoming-inventory'));expect(details('upcoming-inventory')).to_contain_text('expired · 1 upcoming');assert store()==updated
    assert not errors,errors;assert not external,external;assert len(dialogs)==5,dialogs
    print('PASS: conditional P1, primary plus four action lines, chronological action sequence, no empty funding bars, clipped percentages, readiness and urgency, 40 responsive checks, both themes contrast, 200% reflow, keyboard, correction and persistence.')
    browser.close()
