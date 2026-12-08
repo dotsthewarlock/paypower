@@ -1,5 +1,9 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.4.7 — compact Overview candidate pending
+
+[Specification](v047-spec.md). Authorized U1–U8/G1–G6; candidate branch `candidate/v047-overview`. Production unchanged until hosted validation and exact visual inspection pass. Resume authorized GO after terminal validation; preserve guarded rollback and verify Pages publication. No owner-local QA.
+
 ## v0.4.6 — Overview and readiness — 2026-12-08 ET
 
 **U1–U7 implemented; G1–G6 accepted, G7 accepted in hosted release scope; HOLD restored.** [Specification](v046-spec.md). Explicit GO authorized publication and guarded rollback.
