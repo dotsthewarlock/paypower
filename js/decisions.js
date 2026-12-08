@@ -1,6 +1,6 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
 import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility} from './engine.js';
-import {isPosted} from './model.js';
+import {isMoney,isPosted} from './model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';
 export const RELOAD_CAP=1000000,CAUTION=800000,COBALT_CAP=250000;
@@ -52,6 +52,14 @@ export function nextPayment(events,now,amount=100000,horizon=now+30*D){
 export function nextMidnightPayment(events,from,amount=100000,horizon=from+30*D){
  return nextOvernight(events,from,amount,horizon);
 }
+// An exact eligible instant is a lower bound on any safe overnight interval.
+function nextHybridOvernight(events,from,amount,horizon){
+ const midnight=midnightAtOrAfter(from),lo=overnightInterval(dayKey(midnight)).lo;
+ if(lo>horizon)return {at:null,limiters:[]};
+ const lower=nextPayment(events,lo,amount,horizon);
+ if(lower.at===null)return {at:null,limiters:lower.limiters};
+ return nextOvernight(events,Math.max(midnight,localMidnight(dayKey(lower.at))),amount,horizon);
+}
 export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='immediate'){
   const maxDays=mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days;
   if(horizon<now||horizon>now+maxDays*D)throw Error('Payment horizon exceeds modeled bound');
@@ -65,7 +73,7 @@ export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='
     fixed.push({lo:first.at,hi:first.at,date:null,amount,kind:'projection'});
     let start=first.at+1;
     for(let i=1;i<DURABLE_POLICY.projection.overnight_count;i++){
-     const n=nextOvernight(fixed,start,amount,horizon);if(n.at===null)break;
+     const n=nextHybridOvernight(fixed,start,amount,horizon);if(n.at===null)break;
      dates.push({at:new Date(n.at).toISOString(),earliest:new Date(n.lo).toISOString(),latest:new Date(n.hi).toISOString(),amount,fee:FEE,kind:'projection',limiters:n.limiters});
      fixed.push({lo:n.lo,hi:n.hi,date:null,amount,kind:'projection'});start=n.at+1;
     }
@@ -122,9 +130,9 @@ function addLoads(events,loads,at,n,method){
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
-export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false){
+export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false,headroomOffset=0){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
-  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
+  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||physical+headroomOffset>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
   const initial=physical,history=events.slice(),loads=[],result=[];
   const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0,initialReserve=reserve+committed;
   let futureReserve=initialReserve,hypotheticalDebit=0;
@@ -132,14 +140,14 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
   const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total+reserve-initial)/LOAD_UNIT);
   let left=target,done=0,previous=0,cumulative=0,idx=0,blocked=false;
   const end=rows.length?Date.parse(rows.at(-1).at):now;
-  const points=slots(events,now,end,rows);
+  const points=left?slots(events,now,end,rows):[...new Set(rows.map(r=>Date.parse(r.at)))].sort((a,b)=>a-b);
   // Include expirations of planned reloads, even near the 30-day boundary.
   for(let i=0;i<points.length;i++){
     const t=points[i];if(blocked)break;
     // Funding uses earliest deadline; reload headroom must assume outstanding
     // projected debits have not yet occurred until their latest bound passes.
     const held=sum(result.filter(r=>r.funded&&r.latest&&Date.parse(r.latest)>=t),r=>r.amount+r.fee);
-    const room=reloadRoom(history,t,physical+held,settings).room;
+    const room=left?reloadRoom(history,t,physical+held+headroomOffset,settings).room:0;
     const n=advanceOnly&&rows.some(r=>Date.parse(r.at)===t)?0:Math.min(left,Math.floor(room/LOAD_UNIT));
     if(n){addLoads(history,loads,t,n,method);physical+=n*LOAD_UNIT;left-=n;const exp=loadExpiry(history.at(-1));if(exp<=end&&!points.includes(exp)){points.push(exp);points.sort((a,b)=>a-b)}}
     while(idx<rows.length&&Date.parse(rows[idx].at)===t){
@@ -170,18 +178,18 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
   for(const r of result){if(!r.funded)continue;while(li2<orderedLoads.length&&orderedLoads[li2].at<=r.at){remainingPhysical+=orderedLoads[li2++].amount}remainingPhysical-=r.amount+r.fee;r.projectedBalance=remainingPhysical;}
   return {rows:result,loads:allocated,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
 }
-export function monthCapacity(events,now,balance,settings,rows=[]){
+export function monthCapacity(events,now,balance,settings,rows=[],headroomOffset=0){
   const m=monthBounds(now),used=loadUsage(events,now),budget=positive(RELOAD_CAP-used.monthly);
   // The three-color bar is the selected $10k monthly target; rolling-only capacity
   // is an independent upper bound. Balance and daily limits can reduce opportunity.
-  if(balance===null||!Number.isSafeInteger(balance)||balance<0||balance>BALANCE_CAP||events.some(e=>e.lo>now))return {...used,available:null,restricted:null,rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,reason:'Unknown balance or future-dated reload evidence'};
+  if(balance===null||!Number.isSafeInteger(balance)||balance<0||balance>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||balance+headroomOffset>BALANCE_CAP||events.some(e=>e.lo>now))return {...used,available:null,restricted:null,rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,reason:'Unknown balance or future-dated reload evidence'};
   const history=events.slice(),future=rows.filter(r=>r.funded&&Date.parse(r.at)<m.end&&Date.parse(r.at)>=now),loads=[];
   let n=0,physical=balance,idx=0;
   const points=slots(events,now,m.end-1,future);
   // Conditional capacity assumes projected debits actually execute.
   for(const t of points){
     const held=sum(future.slice(0,idx).filter(r=>r.latest&&Date.parse(r.latest)>=t),r=>r.amount+r.fee);
-    const take=Math.min(Math.floor(budget/LOAD_UNIT)-n,Math.floor(reloadRoom(history,t,physical+held,settings).room/LOAD_UNIT));
+    const take=Math.min(Math.floor(budget/LOAD_UNIT)-n,Math.floor(reloadRoom(history,t,physical+held+headroomOffset,settings).room/LOAD_UNIT));
     if(take>0){addLoads(history,loads,t,take,'in_store');n+=take;physical+=take*LOAD_UNIT}
     while(idx<future.length&&Date.parse(future[idx].at)===t){
       physical-=future[idx].amount+future[idx].fee;idx++;if(physical<0)return {...used,available:null,restricted:null,rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,reason:'Projected debits cannot be funded'};
@@ -193,10 +201,17 @@ export function monthCapacity(events,now,balance,settings,rows=[]){
 // A balance gap corroborates exposure, but alone cannot prove which debit occurred.
 // Count each still-unresolved recent notice once as a possible *additional* debit;
 // partial match witnesses never establish that an individual notice is closed.
-export function planningExposure(evidence,report,cardId,now){
+export function planningExposure(evidence,report,cardId,now,state=null){
  const byId=new Map(evidence.recentUncertain.map(e=>[e.record.fingerprint,e]));
  const entries=[...byId.values()],events=[],corroborated=[];
- let reserve=0,reason=null;
+ let reserve=0,reason=null,lower=report.balance,upper=report.balance;
+ const asOf=Date.parse(report.as_of);
+ // Later money observations cannot increase guaranteed funds or release reload headroom.
+ // Independently bound debit and credit possibilities; the report remains authoritative history.
+ if(state&&Number.isSafeInteger(lower)&&Number.isFinite(asOf))for(const r of state.records){
+  if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=asOf||Date.parse(r.occurred_at)>now)continue;
+  if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;
+ }
  for(const e of entries){
   const p=e.record,i=paymentInterval(p.occurred_at,p.timestamp_precision);
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
@@ -215,10 +230,11 @@ export function planningExposure(evidence,report,cardId,now){
  const knownReserve=sum(evidence.commitments,r=>r.amount+r.fee);
  if(evidence.commitments.some(r=>r.card_id!==cardId))reason='Review funding ownership of existing reservations';
  if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
- if(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!report.as_of||Date.parse(report.as_of)>now)reason='Balance unavailable or future-dated';
- if(!reason&&report.balance<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
- if(!reason&&report.balance<knownReserve+reserve)reason='Reported balance does not cover bounded unresolved exposure and commitments';
- return {reserve,knownReserve,available:reason?null:report.balance-knownReserve-reserve,reason,events:[...evidence.events,...events],conditional:entries.length>0||evidence.uncertain.length>entries.length,corroborated,noticeCount:entries.length,historicalCount:evidence.uncertain.length-entries.length};
+ if(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(asOf)||asOf>now)reason='Balance unavailable or future-dated';
+ if(!reason&&(lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
+ if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
+ if(!reason&&lower<knownReserve+reserve)reason='Reported balance does not cover bounded unresolved exposure and commitments';
+ return {reserve,knownReserve,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:entries.length>0||evidence.uncertain.length>entries.length||lower!==upper,corroborated,noticeCount:entries.length,historicalCount:evidence.uncertain.length-entries.length};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
   if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>(mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days))throw Error('Invalid horizon');
@@ -227,8 +243,8 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
   const evidence=sharedEvidence??accountEvents(state,account,now),end=now+horizonDays*D;
   const report=sharedReport??balances(state).find(b=>b.card.card_id===cardId),balance=balanceOverride??report.balance;
-  const exposure=planningExposure(evidence,{...report,balance},cardId,now);
-  const schedule=paymentSchedule(exposure.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:nextMidnightPayment(exposure.events,now+1,amount,end);
+  const exposure=planningExposure(evidence,{...report,balance,as_of:balanceOverride!==null&&!report.as_of?new Date(now).toISOString():report.as_of},cardId,now,balanceOverride!==null?null:state);
+  const schedule=paymentSchedule(exposure.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:mode==='hybrid'?{at:schedule.dates[1]?Date.parse(schedule.dates[1].at):null}:nextMidnightPayment(exposure.events,now+1,amount,end);
   const warnings=[...evidence.warnings];
   if(mode!=='immediate')warnings.push('Overnight 00:30–05:40 ET processing envelope is an empirical assumption; not guaranteed');
   const commitments=evidence.commitments,unknown=evidence.uncertain.map(e=>e.record);
@@ -244,7 +260,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(state.cards.filter(c=>c.account_id===account&&c.status==='active'&&c.reloadable===true&&!c.replacement_card_id).length>1)warnings.push('Multiple active cards; verify primary load card and shared balance');
   if(method==='interac'||method==='direct_deposit')warnings.push('Reload method availability and timing need confirmation');
   if(card.evidence_status!=='confirmed'&&card.evidence_status!=='user')warnings.push('Card lifecycle inferred');
-  if(schedule.fixedConflict)warnings.push('Existing fixed events may exceed modeled limits');
+  if(schedule.fixedConflict)warnings.push('Observed or conditional exposure may exceed modeled limits');
   const loads=sharedLoads??reloadEvents(state,account);
   if(loads.some(r=>!r.confirmed&&r.hi>=now-31*D))warnings.push('Uncertain reload observations included conservatively');
   if(settings.rolling||settings.calendar)warnings.push('Monthly reload ceilings are selected assumptions, not verified issuer rules');
@@ -255,10 +271,10 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee);
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
   const fixedConflict=LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end));
-  const usable=otherCard||exposure.reason||fixedConflict?null:balance;
-  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,mode==='hybrid',true);
+  const usable=otherCard||exposure.reason||fixedConflict?null:exposure.lower;
+  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,mode==='hybrid',true,exposure.headroomOffset);
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
-  const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows);
+  const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
@@ -283,13 +299,13 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
  const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
  if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
  const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
- const exposure=sharedExposure??planningExposure(evidence,report,cardId,now),commitments=evidence.commitments;
+ const exposure=sharedExposure??planningExposure(evidence,report,cardId,now,state),commitments=evidence.commitments;
  let existingFunding=null;
  const stop=reason=>({...fail(reason),exposure,commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
  if(exposure.reason)return stop(exposure.reason);
  if(LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end)))return stop('Existing reservations may exceed modeled limits');
  const fixed=commitments.filter(r=>Date.parse(r.at)<=end),outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee)+exposure.reserve,history=sharedLoads??reloadEvents(state,card.account_id);
- existingFunding=fundTimeline(history,fixed,now,report.balance,settings,method,outside,true,true);
+ existingFunding=fundTimeline(history,fixed,now,exposure.lower,settings,method,outside,true,true,exposure.headroomOffset);
  if(!existingFunding.complete)return stop('Existing reservations require funding review before adding another payment');
  const exact=at!==null,afterCommitments=Math.max(now,...commitments.map(c=>Date.parse(c.latest??c.at)+1)),events=exposure.events;
  // Explicit at retains the existing overnight scenario contract. Default considers
@@ -302,13 +318,13 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
   if(!commitments.some(r=>r.amount===amount&&Date.parse(r.scheduled_at)===t)){
    const candidate={at:new Date(t).toISOString(),...(overnight?{earliest:new Date(f.lo).toISOString(),latest:new Date(f.hi).toISOString()}:{}),amount,fee:FEE,kind:'suggestion'};
    const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
-   const funding=fundTimeline(history,rows,now,report.balance,settings,method,outside,true,true);
+   const funding=fundTimeline(history,rows,now,exposure.lower,settings,method,outside,true,true,exposure.headroomOffset);
    if(funding.complete&&funding.loads.every(l=>l.paymentKind==='suggestion'&&Date.parse(l.at)<Date.parse(l.deadline))){
     return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true,exposure};
    }
   }
   if(exact)break;
-  overnight=true;t=nextMidnightPayment(events,t+1,amount,end).at;
+  overnight=true;t=nextHybridOvernight(events,t+1,amount,end).at;
  }
  return stop('No fundable eligible payment within modeled horizon; review balance, reload capacity and reservations');
 }
