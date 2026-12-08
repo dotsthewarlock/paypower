@@ -129,8 +129,15 @@ function addLoads(events,loads,at,n,method){
 // Replay a fixed funded prefix in chronological order. The lower balance pays
 // principal/fees; the independent upper bound retains unsettled debit headroom.
 // At equal timestamps non-advance scenarios load before payment, as before.
-export function replayFunding(events,rows,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset){
- const history=events.slice(),ordered=loads.slice().sort((a,b)=>a.at.localeCompare(b.at)),out=[];
+function replayContext(events){
+ const cache=new Map();
+ return at=>{
+  if(!cache.has(at))cache.set(at,{...loadUsage(events,at),day:dayKey(at),month:monthKey(at)});
+  return cache.get(at);
+ };
+}
+export function replayFunding(events,rows,loads,now,initial,settings,method,reserve=0,advanceOnly=true,prefundedCommitments=true,headroomOffset=0,usageAt=replayContext(events)){
+ const history=[],ordered=loads.slice().sort((a,b)=>a.at.localeCompare(b.at)),out=[];
  if(!Number.isSafeInteger(initial)||initial<0||initial+headroomOffset>BALANCE_CAP)return null;
  const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0;
  let cash=initial,protectedReserve=reserve+committed,li=0;
@@ -144,8 +151,11 @@ export function replayFunding(events,rows,loads,now,initial,settings,method,rese
    if(!Number.isSafeInteger(at)||at<now||at>deadline||(advanceOnly&&(at>=deadline||paymentTimes.has(l.at)))||!Number.isSafeInteger(l.count)||l.count<=0||l.amount!==l.count*LOAD_UNIT||l.fee!==l.count*LOAD_FEES[method])return null;
    held=held.filter(x=>x.release>=at);
    const upper=cash+sum(held,x=>x.debit)+headroomOffset;
-   if(reloadRoom(history,at,upper,settings).room<l.amount)return null;
-   cash+=l.amount;history.push({lo:at,hi:at,date:null,amount:l.amount,confirmed:false});
+   const fixed=usageAt(at);let daily=fixed.daily,monthly=fixed.monthly,rolling=fixed.rolling;
+   for(const h of history){if(h.day===fixed.day)daily+=h.amount;if(h.month===fixed.month)monthly+=h.amount;if(h.expiry>at)rolling+=h.amount}
+   const room=Math.min(DAILY_CAP-daily,BALANCE_CAP-upper,settings.calendar?RELOAD_CAP-monthly:Infinity,settings.rolling?RELOAD_CAP-rolling:Infinity);
+   if(room<l.amount)return null;
+   cash+=l.amount;history.push({day:fixed.day,month:fixed.month,expiry:loadExpiry({hi:at,date:null}),amount:l.amount});
   }
   const debit=row.amount+row.fee;
   if(prefundedCommitments&&row.kind==='commitment')protectedReserve-=debit;
@@ -163,22 +173,23 @@ export function replayFunding(events,rows,loads,now,initial,settings,method,rese
 function deferFunding(events,rows,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset){
  const prefix=rows.filter(r=>r.funded);
  if(!loads.length||!prefix.length)return {rows,loads};
- const replay=ls=>replayFunding(events,prefix,ls,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset);
+ const usageAt=replayContext(events),replay=ls=>replayFunding(events,prefix,ls,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,usageAt);
  let plan=loads.map(l=>({...l})),safe=replay(plan);
  if(!safe)return null;
  // Grouped bounded candidates: previous-day midnight, exact boundary slots,
- // original reload slots, and same-day cutoff if earlier funding is impossible.
+ // original reload slots; preserve same-day funding if it is already necessary.
  // Keep existing payment times and original allocation counts/fees unchanged.
- const base=slots(events,now,Date.parse(prefix.at(-1).at),prefix);
+ let base=null;
  const order=plan.map((_,i)=>i).sort((a,b)=>plan[b].deadline.localeCompare(plan[a].deadline)||plan[b].at.localeCompare(plan[a].at));
  for(const i of order){
   const l=plan[i],original=Date.parse(l.at),deadline=Date.parse(l.deadline);
-  const preferred=advanceOnly?Math.max(now,localMidnight(dayKey(deadline),-1)):deadline;
+  const preferred=Math.max(now,localMidnight(dayKey(deadline),-1));
   const cutoff=advanceOnly?deadline-1:deadline;
   // Prefer a whole-day preparation boundary. If the original feasible slot is
   // already later, do not move it backwards. Never imply a merchant is open.
   const target=Math.max(original,Math.min(preferred,cutoff));
   if(target<=original)continue;
+  base??=slots(events,now,Date.parse(prefix.at(-1).at),prefix);
   const candidates=[...new Set([target,...base.filter(t=>t>original&&t<=target),...plan.map(x=>Date.parse(x.at)).filter(t=>t>original&&t<=target)])].sort((a,b)=>b-a);
   for(const t of candidates){
    const moved={...l,at:new Date(t).toISOString()},trial=plan.slice();trial[i]=moved;

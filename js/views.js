@@ -326,9 +326,8 @@ function clusterLabel(b,now){
 export function nextActions(d,now){
  const r=d.recommendation;
  if(r.at===null)return [];
- const first=d.projected.find(x=>x.funded),aligned=first&&Date.parse(first.at)===r.at&&first.amount===r.payment.amount;
+ const first=d.projected.find(x=>x.funded),aligned=first&&Date.parse(first.at)===r.at&&first.amount===r.payment.amount&&(first.latest??null)===(r.payment.latest??null);
  const recommended=clusterReloads(r.loads);
- const primary= recommended.length?{kind:'reload',at:Date.parse(recommended[0].entries[0].at),amount:recommended[0].amount,batch:recommended[0],conditional:false}:{kind:'funded',at:r.at,amount:r.payment.amount,payment:r.payment,conditional:false};
  // Recommendation is never inflated by optional future reloads. For aligned
  // scenarios subtract the recommended units from the first payment's projected
  // allocation by deadline; if allocations disagree, show only the exact recommendation.
@@ -343,9 +342,12 @@ export function nextActions(d,now){
  const future=d.projected.filter(x=>x.funded&&x.at!==first.at).map(x=>({kind:'funded',at:Date.parse(x.at),amount:x.amount,payment:x,conditional:true}));
  // A future scenario may require pre-funding before the single recommendation.
  // Surface that separately, without promoting it as the primary requirement.
- const later=[...extra,...future].sort((a,b)=>a.at-b.at||(a.kind==='reload'?-1:1));
- const mandatory=[...required,firstPayment].sort((a,b)=>a.at-b.at||(a.kind==='reload'?-1:1));
- return [...mandatory,...later].slice(0,5);
+ const compare=(a,b)=>a.at-b.at||(a.kind===b.kind?0:a.kind==='reload'?-1:1);
+ const mandatory=[...required,firstPayment].sort(compare);
+ // Earlier optional pre-funding belongs only to the separate scenario; don't
+ // omit it while displaying dependent payments, or turn it into a requirement.
+ if(extra.some(a=>a.at<mandatory[0].at))return mandatory.slice(0,5);
+ return [...mandatory,...extra,...future].sort((a,b)=>compare(a,b)||Number(a.conditional)-Number(b.conditional)).slice(0,5);
 }
 function actionTiming(a,now){
  if(a.kind==='reload')return clusterLabel(a.batch,now);
@@ -363,12 +365,12 @@ function overnightPreview(box,d,now){
   tile.dataset.at=new Date(n.at).toISOString();tile.dataset.state=s.state;time.dateTime=new Date(n.at).toISOString();
   time.setAttribute('aria-label',date(n.at)+' ET'+(n.latest?' · overnight forecast':' · immediate eligibility'));
   tile.append(time,node('span',s.allocated===null?'Unknown':s.allocated===s.required?'Funded':s.allocated>0?'Part funded':'Projected','state-label'));
-  if(s.allocated===null){tile.setAttribute('aria-label','Funding unknown or blocked')}
+  if(s.allocated===null){tile.setAttribute('aria-label',time.textContent+' · Funding unknown or blocked')}
   else if(s.allocated>0){
    const wrap=node('div',undefined,'tile-progress'),bar=fundingProgress(s.allocated,s.required);wrap.append(bar);
    if(s.allocated>0&&s.allocated<s.required)wrap.append(node('span',Math.max(1,Math.min(99,Math.floor(s.allocated/s.required*100)))+'%','funding-percent'));
    tile.append(wrap);
-  }else tile.setAttribute('aria-label','Zero available funding');
+  }else tile.setAttribute('aria-label',time.textContent+' · Zero available funding');
   list.append(tile);
  }
  box.append(list);return dates;
@@ -389,10 +391,11 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
  summary.append(node('span','Next action','action-label'));
  if(r.at!==null){
   const actions=nextActions(d,now),primary=actions[0],head=node('div',undefined,'action-primary');
+  head.dataset.kind=primary.kind;head.dataset.amount=String(primary.amount);head.dataset.at=String(primary.at);
   head.append(node('strong',primary.kind==='reload'?'Reload '+actionMoney(primary.amount):'Bill Pay '+actionMoney(primary.amount),'action-title'),node('span',actionTiming(primary,now),'action-time'));
   summary.append(head);
   if(actions.length>1){const list=node('ol',undefined,'action-list');list.setAttribute('aria-label','Next actions and conditional outlook');
-   for(const a of actions.slice(1)){const line=node('li',undefined,'action-line');line.dataset.kind=a.kind;line.dataset.conditional=String(a.conditional);
+   for(const a of actions.slice(1)){const line=node('li',undefined,'action-line');line.dataset.kind=a.kind;line.dataset.conditional=String(a.conditional);line.dataset.amount=String(a.amount);line.dataset.at=String(a.at);
     line.append(node('span',(a.kind==='reload'?'Reload ':'Bill Pay ')+actionMoney(a.amount),'action-amount'),node('span',actionTiming(a,now)+(a.conditional?' *':''),'action-time'));list.append(line)}
    summary.append(list);if(actions.some(a=>a.conditional))summary.append(node('span','* Conditional outlook; verify funding before acting.','action-date'));
   }
@@ -400,7 +403,9 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
   const detail=disclosure('Funding times and deadlines','action-funding-'+p.id);
   detail.append(row('Next fundable payment',money(r.payment.amount)+' · '+date(r.at)+' ET'),row('Available funding',money(d.availableFunds)),row('Required including fee',money(r.payment.amount+r.payment.fee)));
   for(const l of r.loads)detail.append(row(date(l.at)+' → '+date(l.deadline)+' ET',money(l.amount)));
-  for(const a of actions.filter(a=>a.conditional&&a.batch))for(const l of a.batch.entries)detail.append(row('Conditional · '+date(l.at)+' → '+date(l.deadline)+' ET',money(l.amount)));
+  if(actions.some(a=>a.conditional)){
+   for(const a of actions.filter(a=>a.conditional&&a.batch))for(const l of a.batch.entries)detail.append(row('Conditional · '+date(l.at)+' → '+date(l.deadline)+' ET',money(l.amount)));
+  }else if(d.projected.some(x=>x.funded&&Date.parse(x.at)>r.at))detail.append(node('p','Further funding is a separate conditional scenario; see Reload or Schedule for its full timeline.','muted'));
   detail.append(node('p','Reload times are modeled capacity slots, not merchant opening hours; fund before the exact deadline. Conditional forecasts assume no later unresolved debit.','muted'));
   summary.append(detail);box.dataset.refreshAt=String(r.at);
  }else{
