@@ -272,7 +272,7 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 @media(max-width:340px){.action-primary,.action-line{grid-template-columns:minmax(0,1fr) minmax(0,auto)}}
 
 /* v0.4.6: one clipped geometry, stable readiness, independent urgency. */
-:root{--overview-track:#22282D;--overview-funding:#00813A;--overview-posted:#86B5E9;--overview-pending:#D5AB6F;--preview-scheduled-bg:#DCE6F3;--preview-scheduled-ink:#244A75;--preview-act-bg:#FFD78C;--preview-act-ink:#573400}
+:root{--overview-track:#20262B;--overview-funding:#00813A;--overview-posted:#86B5E9;--overview-pending:#D5AB6F;--preview-scheduled-bg:#DCE6F3;--preview-scheduled-ink:#244A75;--preview-act-bg:#FFD78C;--preview-act-ink:#573400}
 @media(prefers-color-scheme:dark){:root{--preview-scheduled-bg:#263F60;--preview-scheduled-ink:#BBD8FA;--preview-act-bg:#664300;--preview-act-ink:#FFE0A6}}
 .overview-meter .meter-track{fill:var(--overview-track)}
 .meter-funding{fill:var(--overview-funding)}
