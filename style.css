@@ -270,15 +270,3 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 #pending-review .notice-group{border-radius:8px;padding-inline:8px;background:var(--surface-low)}
 #pending-review>summary,#pending-review .disclosure>summary{min-height:48px;box-sizing:border-box;padding-block:12px;overflow-wrap:anywhere}
 #pending-review .notice-item{overflow-wrap:anywhere}
-
-/* v0.4.4 compact chronological funding preview; semantic theme tokens. */
-.overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,5.5rem),1fr))}
-.overnight-dates .date-tile,.overnight-dates .date-tile:first-child{min-height:42px;padding:5px 4px;gap:4px;justify-content:center}
-.overnight-dates .date-tile time{white-space:nowrap;font-size:.6875rem;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.tile-progress{position:relative;width:100%;min-width:0;display:grid;align-items:center;min-height:20px}
-.tile-progress .funding-progress{appearance:none;height:20px;background:var(--track);border:1px solid var(--line);border-radius:4px;overflow:hidden}
-.tile-progress .funding-progress::-webkit-progress-bar{background:var(--track)}
-.tile-progress .funding-progress::-webkit-progress-value{background:var(--loaded)}
-.tile-progress .funding-progress::-moz-progress-bar{background:var(--loaded)}
-.funding-percent{position:absolute;justify-self:center;background:var(--inverse);color:var(--on-inverse);border-radius:3px;padding:0 3px;font-size:.6875rem;line-height:1.3;font-weight:700;pointer-events:none}
-.funding-unknown{font-size:.6875rem;border:1px dashed currentColor;border-radius:4px;min-height:20px;width:100%;display:grid;place-items:center}
