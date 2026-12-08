@@ -382,7 +382,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  if(reconciliation.entries.some(e=>e.triggerFunding))warnings.push('NSF risk at modeled trigger; balance is insufficient; execution not confirmed');
  const recentUncertain=uncertain.filter(e=>observed(e.record)>=now-30*D||e.forecast?.hi>=now-30*D);
- if(recentUncertain.length)warnings.push('Recent uncertain notice exposure; review before further funding');
+ if(recentUncertain.length)warnings.push('Recent uncertain notice exposure; conditional bounds required');
  if(uncertain.length>recentUncertain.length)warnings.push('Historical unresolved notices retained for review');
  if(open.some(x=>x.legacyConflict))warnings.push('Possible duplicate scheduled reservations; issuer notice overlaps a historical local plan');
  const seenExplicit=new Set();
