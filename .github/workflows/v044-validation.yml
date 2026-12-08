@@ -8,7 +8,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,11 +21,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Verify reused offline evidence identity
+      - name: Cheap preflight and affected presentation regressions
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code d9dcd0cede193f0f7da5dfa85142d0a0372d5274 HEAD -- . ':!.github/workflows/v044-validation.yml'
-          echo "Reuse exact runtime and test evidence from run 48089988770: 118 tests, schema, benchmark and advisory checks passed."
+          git diff --exit-code d9dcd0cede193f0f7da5dfa85142d0a0372d5274 HEAD -- . ':!.github/workflows/v044-validation.yml' ':!js/views.js'
+          python - <<'PY'
+          import pathlib, subprocess
+          original=subprocess.check_output(["git","show","d9dcd0cede193f0f7da5dfa85142d0a0372d5274:js/views.js"]).decode()
+          assert pathlib.Path("js/views.js").read_text()==original.replace("reconcilePayments, overnightSchedule, FEE","reconcilePayments, overnightSchedule, localMidnight, FEE",1)
+          PY
+          node --check js/views.js
+          python -m py_compile tests/browser_v044.py
+          node --test tests/v042-presentation.test.js tests/v043-presentation.test.js tests/v044-model.test.js tests/contrast.test.js
+          echo "Reuse unaffected analytical, benchmark and integrity evidence from run 48089988770."
       - name: Install test-only dependencies
         run: |
           python -m venv "$RUNNER_TEMP/paypower-validate"
@@ -57,8 +65,9 @@ jobs:
               if ids: findings.append((p,ids))
           assert not findings,("Advisories require applicability review",findings)
           PY
-      # Adapted from Labs Library tools/CI-EXAMPLE.yml, using maintained browser pins; jsonschema remains a test-only dependency.
+      # CI-PROV-01: Labs Library tools/CI-EXAMPLE.yml blob 24a42ba8b538df82da85a431acd4b0e1d361feea; local executable contract retained.
       - name: Bounded headless-only Chromium compatibility
+        timeout-minutes: 5
         shell: bash
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
@@ -74,6 +83,7 @@ jobs:
           entries = {b["name"]: b for b in json.loads(registry.read_text())["browsers"]}
           entry = entries["chromium-headless-shell" if mode == "shell" else "chromium"]
           expected = entry["browserVersion"]
+          assert expected == "159.0.8154.6", expected
           with sync_playwright() as p:
               if mode == "shell":
                   root = pathlib.Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
@@ -98,13 +108,42 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as out:
               out.write("CHROMIUM=" + executable + "\n")
           PY
-          if timeout 150s python -m playwright install --only-shell chromium && timeout 30s python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
-            echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
+          result=pass
+          echo 'PROVISION_HEADLESS_START budget=90s mode=runner-libraries'
+          if timeout --kill-after=5s 90s python -m playwright install --only-shell chromium; then
+            if timeout --kill-after=5s 15s python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+              echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
+            else
+              rc=$?
+              echo "PROVISION_HEADLESS_PROBE_FAILED rc=$rc"
+              result=fallback
+            fi
           else
-            echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
-            timeout 420s python -m playwright install --with-deps --only-shell chromium
-            timeout 30s python "$RUNNER_TEMP/paypower-browser-probe.py" shell
+            rc=$?
+            echo "PROVISION_HEADLESS_INSTALL_FAILED rc=$rc"
+            result=fallback
           fi
+          if [[ "$result" == fallback ]]; then
+            echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
+            echo 'PROVISION_FALLBACK_START budget=120s'
+            timeout --kill-after=5s 120s python -m playwright install --with-deps chromium
+            timeout --kill-after=5s 15s python "$RUNNER_TEMP/paypower-browser-probe.py" full
+            echo 'PROVISION_FALLBACK=pass'
+          fi
+      - name: Verify browser identity
+        timeout-minutes: 1
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          timeout --kill-after=5s 15s python - <<'PY'
+          import os
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b=p.chromium.launch(executable_path=os.environ["CHROMIUM"],headless=True)
+              print("Chromium",b.version)
+              assert b.version=="159.0.8154.6",b.version
+              b.close()
+          PY
       - name: Chromium desktop and mobile smoke
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
