@@ -398,13 +398,13 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
  const cards=state.cards.filter(c=>c.account_id===account);
  for(const card of cards){
   const snapshot=state.upcomingSnapshots?.find(s=>s.card_id===card.card_id);
-  if(!snapshot)continue;
+  if(!snapshot||Date.parse(snapshot.observed_at)>now)continue;
   const relevant=open.filter(x=>x.record.card_id===card.card_id),status=upcomingStatus(state,snapshot,now);
   if(status!=='current'){
    // Expiry revokes complete-inventory authority, not the fact that a payment
    // was observed upcoming. Reuse only explicit same-date/same-principal live
    // notices, capacity one. Unrepresented rows require a fresh inventory.
-   const explicit=relevant.filter(x=>x.record.scheduled_at&&x.forecast&&x.record.type==='bill_created'),used=new Set();
+   const explicit=relevant.filter(x=>x.record.scheduled_at&&x.forecast&&x.record.type==='bill_created'&&(x.status==='pending'||observed(x.record)>=now-30*D||x.forecast.hi>=now-30*D)),used=new Set();
    for(const [i,row] of snapshot.rows.entries()){
     const match=explicit.find(x=>!used.has(x.record.fingerprint)&&x.forecast.day===row.day&&x.record.amount_cents===row.amount_cents);
     if(match){used.add(match.record.fingerprint);continue}
