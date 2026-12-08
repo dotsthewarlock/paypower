@@ -258,3 +258,15 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .evidence-state{font-size:.8125rem}
 @media(max-width:599px){.next-action,.reload-batch{padding:10px}.action-title{font-size:1.125rem}}
 .action-summary{gap:6px}.summary-chip{border-radius:18px;padding:5px 10px;font-size:.8125rem;font-weight:600}
+
+/* v0.4.3: exception-first reconciliation; scoped to Activity. */
+#pending-review .notice-exceptions{display:grid;gap:12px}
+#pending-review .notice-exception{background:var(--warning-bg);color:var(--warning-ink);border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}
+#pending-review .notice-exception>h4{margin:0 0 6px}
+#pending-review .notice-exception .muted{color:inherit}
+#pending-review .notice-exception .disclosure>summary{color:inherit}
+#pending-review .notice-exception .notice-item{border-color:currentColor}
+#pending-review .notice-review-title{font-weight:600;color:var(--warning-ink)}
+#pending-review .notice-group{border-radius:8px;padding-inline:8px;background:var(--surface-low)}
+#pending-review>summary,#pending-review .disclosure>summary{min-height:48px;box-sizing:border-box;padding-block:12px;overflow-wrap:anywhere}
+#pending-review .notice-item{overflow-wrap:anywhere}

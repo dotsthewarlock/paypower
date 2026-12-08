@@ -129,7 +129,7 @@ function render(){
     else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
       onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()}
-    });
+    },settings.value,now);
     else {renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
       onRegister:c=>performChange('register',{card:c},'Card registered.','Register this local card as user-supplied evidence?'),
