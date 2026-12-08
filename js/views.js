@@ -409,8 +409,8 @@ export function billPayPreview(d,now){
  // A same-date payment can be distinct; suppress only an identical modeled
  // amount/time interval, not merely a matching calendar label.
  const dates=d.schedule.dates.map(n=>({...n,at:Date.parse(n.at)})).filter(n=>Number.isFinite(n.at)&&!scheduled.some(s=>s.amount===(n.amount??principal)&&s.at===n.at&&Date.parse(s.commitment.latest??s.commitment.at)===(n.latest?Date.parse(n.latest):n.at)));
- const allocations=fundingDateStates(d,dates,principal);
- const forecast=dates.map((n,i)=>{
+ const allocations=fundingDateStates(d,dates.slice(0,4),principal);
+ const forecast=dates.slice(0,4).map((n,i)=>{
   const a=allocations[i],state=a.state==='funded'?'ready':a.state==='blocked'?'unknown':'funding';
   const loads=(d.loads??[]).filter(l=>Date.parse(l.deadline)===n.at&&l.paymentKind!=='commitment').map(l=>Date.parse(l.at)).filter(Number.isFinite);
   // The recommendation is authoritative for its own exact opportunity;

@@ -282,11 +282,12 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .overview-capacity h4,.bill-preview h4{margin:0 0 3px}
 .overview-line{grid-template-columns:minmax(5.5rem,1fr) minmax(1.5rem,2fr) minmax(3.25rem,auto);gap:3px 8px;padding-block:2px}
 .overview-line .meter-graphic{grid-column:2;grid-row:1;height:10px}
-.overview-line .capacity-value{text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.overview-line .meter-label{grid-column:1;grid-row:1}
+.overview-line .capacity-value{grid-column:3;grid-row:1;text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .overview-line .meter-exact{grid-column:1/-1}
 .overview-caption{font-size:.6875rem;margin:0}
 .bill-preview{background:var(--surface);border-radius:12px;padding:8px}
-.overnight-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,3.75rem),1fr));gap:4px;list-style:none;margin:0;padding:0;min-width:0}
+.overnight-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,3.4rem),1fr));gap:4px;list-style:none;margin:0;padding:0;min-width:0}
 .overnight-dates .date-tile{display:grid;grid-template-rows:auto 1.75rem;align-content:center;justify-items:center;min-height:64px;gap:4px;padding:6px 3px;border-radius:12px;color:var(--muted);background:var(--container);text-align:center;min-width:0;overflow-wrap:normal}
 .overnight-dates time{font-size:.875rem;font-weight:600;line-height:1.25;max-width:100%;white-space:nowrap}
 .overnight-dates .preview-completed{background:var(--success-bg);color:var(--success-ink)}
@@ -307,5 +308,5 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 .legend-posted{background:var(--overview-posted)}
 .legend-pending{background:var(--overview-pending)}
 .legend-available{background:var(--overview-track)}
-@media(max-width:340px){.overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.5rem),1fr))}}
+@media(max-width:340px){.overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.4rem),1fr))}}
 @media(max-width:380px){.overview-line{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,auto)}}

@@ -1,5 +1,5 @@
 """Hosted matched synthetic decision UX acceptance; no private records."""
-import datetime as dt,json,os,pathlib,subprocess,tempfile,time
+import datetime as dt,json,os,pathlib,subprocess,tempfile,time,statistics
 from playwright.sync_api import sync_playwright,expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 NOW=dt.datetime(2026,12,8,15,0,tzinfo=dt.timezone.utc)
@@ -64,19 +64,20 @@ with tempfile.TemporaryDirectory() as tmp:
    assert page.get_by_role('button',name='Not pending').count()==0
    assert store()==before
    nav('Overview')
+   expect(page.locator('#notice')).to_be_hidden(timeout=8000)
    for theme in ('light','dark'):
-    page.emulate_media(color_scheme=theme)
+    nav('Overview');page.emulate_media(color_scheme=theme)
     result=page.locator('#overview .tile-progress').first.evaluate("""e=>{const s=getComputedStyle(e),l=h=>{const a=h.trim().slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return a[0]*.2126+a[1]*.7152+a[2]*.0722};const r=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05),t=l(s.getPropertyValue('--overview-track')),f=l(s.getPropertyValue('--overview-funding'));return [r(1,t),r(1,f),r(f,t),getComputedStyle(e.querySelector('svg')).overflow,getComputedStyle(e.querySelector('.funding-percent')).webkitTextStrokeWidth]}""")
     assert min(result[:2])>=4.5 and result[2]>=3 and result[3]=='hidden' and result[4]=='0px',result
     print('CONTRAST',theme,result)
     # Real exported renderer; fixture is a trusted local module, no account data.
     page.evaluate("""async()=>{const {overnightPreview}=await import('/js/views.js');const N=Date.parse('2026-12-08T15:00:00Z'),D=86400000,P=100000,F=195,iso=t=>new Date(t).toISOString();const c={fingerprint:'s',basis:'explicit',legacy:false,scheduled_at:iso(N+4*D),at:iso(N+4*D),latest:iso(N+4*D),amount:P,fee:F,card_id:'demo',precision:'second'};const dates=[7,9,25].map(t=>({at:iso(N+t*D),amount:P}));const d={recent:[{occurred_at:iso(N-3*D),amount_cents:-P,timestamp_precision:'second'}],commitments:[c],reconciliation:{entries:[{record:{fingerprint:'s',evidence_status:'confirmed'},status:'pending'}]},report:{card:{card_id:'demo'}},exposure:{lower:300000,reserve:0},knownReserve:P+F,availableFunds:P+F+Math.ceil((P+F)*.52),recommendation:{at:N+7*D,payment:{amount:P},loads:[],commitmentsFunded:true},schedule:{dates},loads:[{at:iso(N+8*D),deadline:dates[1].at,paymentKind:'projection'},{at:iso(N+24*D),deadline:dates[2].at,paymentKind:'projection'}]};const host=document.createElement('section');host.id='synthetic-visual';host.className='card';document.querySelector('#overview').prepend(host);overnightPreview(host,d,N);for(const pct of [1,3,49,50,51,99,100]){const item=document.createElement('section');item.className='card';host.append(item);overnightPreview(item,{...d,recent:[],commitments:[],availableFunds:Math.ceil((P+F)*pct/100),schedule:{dates:[dates[0]]}},N)}}""")
-    synthetic=page.locator('#synthetic-visual')
+    synthetic=page.locator('#synthetic-visual');expect(synthetic).to_be_visible()
     assert synthetic.locator(':scope > .bill-preview li').evaluate_all("els=>els.map(e=>e.dataset.state)")==['completed','scheduled','ready','funding','funding']
     assert synthetic.locator('.funding-percent').all_text_contents()==['52%','1%','3%','49%','50%','51%','99%']
     assert synthetic.locator('.meter-graphic').evaluate_all("els=>els.every(e=>{const s=getComputedStyle(e);return s.overflow==='hidden'&&s.borderTopLeftRadius!=='0px'&&[...e.querySelectorAll('rect')].every(r=>Number(r.getAttribute('x'))+Number(r.getAttribute('width'))<=100.000001)})")
     for width in (390,1280):
-     page.set_viewport_size({'width':width,'height':844});synthetic.screenshot(path=str(out/f'{width}-{theme}-states.png'),animations='disabled')
+     page.set_viewport_size({'width':width,'height':844});synthetic.screenshot(path=str(out/f'{width}-{theme}-states.png'),animations='disabled',timeout=8000)
     synthetic.evaluate('e=>e.remove()')
     for width in (320,390,768,1280):
      page.set_viewport_size({'width':width,'height':844})
@@ -86,11 +87,31 @@ with tempfile.TemporaryDirectory() as tmp:
       if dest=='Overview':
        assert page.locator('#overview .date-tile time').evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)'),(theme,width)
        assert page.locator('#overview .tile-progress').evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth)'),(theme,width)
+       assert page.locator('#overview .overview-line').evaluate_all("els=>els.every(e=>{const [a,b,c]=[...e.children].map(x=>x.getBoundingClientRect());return a.right<=b.left+1&&b.right<=c.left+1&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=4&&Math.abs((c.top+c.bottom)-(b.top+b.bottom))<=4})"),(theme,width,'meter overlap')
       if width in (390,1280) and dest in ('Overview','Reload'):page.screenshot(path=str(out/f'{width}-{theme}-{dest.replace(" ","-")}.png'),full_page=True,animations='disabled')
     page.set_viewport_size({'width':320,'height':844});page.evaluate("document.documentElement.style.fontSize='200%'")
     for dest in ('Overview','Reload','Schedule','Activity'):
      nav(dest);assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,dest,'200%')
     page.evaluate("document.documentElement.style.fontSize=''")
+   # Matched baseline and candidate full Overview render plus forced layout, same synthetic import and browser.
+   base_dir=tmp/'baseline';base_dir.mkdir();archive=subprocess.check_output(['git','archive','cf9a5d17fd44e4a0ae1d4e1b4be1456578084a3a'],cwd=ROOT);subprocess.run(['tar','-xf','-','-C',str(base_dir)],input=archive,check=True)
+   base_server=subprocess.Popen(['python3','-m','http.server','8766','--bind','127.0.0.1'],cwd=base_dir,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+   try:
+    time.sleep(.5);bc=browser.new_context(viewport={'width':1280,'height':844},reduced_motion='reduce');bp=bc.new_page();bp.clock.set_fixed_time(NOW)
+    def br(q):
+     if q.request.url.startswith('http://127.0.0.1:8766/'):q.continue_()
+     else:q.abort()
+    bc.route('**/*',br);bp.on('dialog',lambda d:d.accept());bp.goto('http://127.0.0.1:8766/',wait_until='networkidle')
+    bp.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click();bp.locator('#file').set_input_files(fixture);expect(bp.locator('#notice')).to_contain_text('Imported 9 new records');expect(bp.locator('#file')).to_be_enabled()
+    bp.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Bill Pay',exact=True).click();expect(bp.locator('#overview .profile-card')).to_have_count(4)
+    page.set_viewport_size({'width':1280,'height':844});page.emulate_media(color_scheme='light');nav('Overview')
+    measure="""()=>{const t=performance.now();document.querySelector('button[data-view=overview]').click();document.querySelector('#overview').getBoundingClientRect();return performance.now()-t}"""
+    for _ in range(4):bp.evaluate(measure);page.evaluate(measure)
+    old=[];new=[]
+    for _ in range(15):old.append(bp.evaluate(measure));new.append(page.evaluate(measure))
+    bm,cm=statistics.median(old),statistics.median(new);print('MATCHED_RENDER_MS',bm,cm);assert bm>0 and cm<=bm*1.25+2,(bm,cm)
+    bc.close()
+   finally:base_server.terminate();base_server.wait(timeout=5)
    page.set_viewport_size({'width':390,'height':844});nav('Activity');open_it(pending);open_it(details('notice-conditional'))
    corr=details('notice-conditional').locator('details[data-disclosure^="notice-correct-"]').first
    target=corr.locator(':scope > summary');target.focus();page.keyboard.press('Enter');assert corr.evaluate('(e)=>e.open');page.keyboard.press('Tab');assert corr.evaluate('(e)=>e.contains(document.activeElement)')
