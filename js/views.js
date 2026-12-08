@@ -291,7 +291,7 @@ const isoDay=n=>new Date(n*86400000).toISOString().slice(0,10);
 // Fixed ET window: first unassigned planned reload day + two days is the anchor.
 // Its inclusive +/-2 calendar-day window cannot chain or overlap the next batch.
 export function reloadBatches(plans){
- return clusterReloads(plans.flatMap(({profile:p,data:d})=>d&&d.recommendation.at!==null?d.recommendation.loads.map(l=>({...l,profile:p.label,profileId:p.id,day:dayNumber(l.at)})):[]);
+ return clusterReloads(plans.flatMap(({profile:p,data:d})=>d&&d.recommendation.at!==null?d.recommendation.loads.map(l=>({...l,profile:p.label,profileId:p.id,day:dayNumber(l.at)})):[]));
 }
 export function clusterReloads(entries){
  entries=entries.map(l=>({...l,day:dayNumber(l.at)}));
