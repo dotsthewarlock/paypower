@@ -548,9 +548,10 @@ function correctionLabel(x){
   return 'Reverse correction · '+x.data.target;
 }
 export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now()){
+  const previous=root.querySelector('#pending-review'),wasOpen=previous?.open??false,previousReviews=Number(previous?.dataset.reviewAccounts??0);
   root.replaceChildren(node('h2','Activity','page-title'));
   const notices=renderPending(view,handlers.onResolve,settings,now);
-  const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.open=notices.reviewAccounts>0;root.append(pending);
+  const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.dataset.reviewAccounts=String(notices.reviewAccounts);pending.open=wasOpen||notices.reviewAccounts>previousReviews;root.append(pending);
   const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
   const resolutions=disclosure('Reviewed payment notices','resolutions');
   for(const r of view.data.resolutions){

@@ -268,5 +268,5 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 #pending-review .notice-exception .notice-item{border-color:currentColor}
 #pending-review .notice-review-title{font-weight:600;color:var(--warning-ink)}
 #pending-review .notice-group{border-radius:8px;padding-inline:8px;background:var(--surface-low)}
-#pending-review .disclosure>summary{min-height:48px;box-sizing:border-box;padding-block:12px;overflow-wrap:anywhere}
+#pending-review>summary,#pending-review .disclosure>summary{min-height:48px;box-sizing:border-box;padding-block:12px;overflow-wrap:anywhere}
 #pending-review .notice-item{overflow-wrap:anywhere}

@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     page.set_viewport_size({'width':320,'height':844});page.evaluate("document.documentElement.style.fontSize='200%'")
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),theme
     page.evaluate("document.documentElement.style.fontSize=''")
-   page.set_viewport_size({'width':390,'height':844});pending.locator(':scope > summary').focus();page.keyboard.press('Enter');assert not opened(pending);page.keyboard.press('Enter');assert opened(pending)
+   page.set_viewport_size({'width':390,'height':844});pending.locator(':scope > summary').focus();page.keyboard.press('Tab');assert pending.evaluate('(e)=>e.contains(document.activeElement)');page.keyboard.press('Shift+Tab');expect(pending.locator(':scope > summary')).to_be_focused();page.keyboard.press('Enter');assert not opened(pending);page.keyboard.press('Enter');assert opened(pending)
    page.reload(wait_until='networkidle');assert store()==current
    assert not errors,errors;assert not external,external;assert len(dialogs)==4,dialogs
    print('PASS: quiet full group and inferred history, explicit choice and correction/reopen/reversal, exception and pending/history classification, dashboard navigation, 8 responsive checks, 200% text, keyboard and storage unchanged by presentation.')
