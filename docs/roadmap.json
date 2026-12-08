@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.3.9",
+  "candidate": "0.4.2",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -29,9 +29,9 @@
     },
     "R6": {
       "scope": "standard GitHub Pages publication",
-      "authorized": true,
+      "authorized": false,
       "conditional": true,
-      "status": "rc2_release_superseded_by_v034",
+      "status": "v042_deployed_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
       "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
       "procedural_enforcement": "owner_approved_paypower_specific",
@@ -42,10 +42,10 @@
     },
     "R7": {
       "scope": "companion email exporter",
-      "authorized": true,
-      "allow_implementation": true,
+      "authorized": false,
+      "allow_implementation": false,
       "allow_gmail_authorization": false,
-      "status": "bounded_isolated_synthetic_development"
+      "status": "hold_synthetic_only_native_unverified"
     },
     "R8": {
       "scope": "automated synchronization",
@@ -208,7 +208,7 @@
   },
   "dashboard_preview": {
     "version": "0.3.9",
-    "status": "deployed_native_acceptance_pending_hold",
+    "status": "historical_superseded_by_v042_owner_native_unverified",
     "scope": "U1–U5",
     "baseline": "797916fea37ad35241002656c5cf09b2b29ecd88",
     "candidate": "cc6c9c26e141d7fe9f48ef0b8a9f3e614d7f6e10",
@@ -225,12 +225,29 @@
   },
   "R7_candidate": {
     "version": "0.4.0-rc.1",
-    "status": "isolated_development_only",
+    "status": "hold_synthetic_only_native_unverified",
     "baseline": "cceb81f7bcac40cec8b2ed735ab93e909de463b6",
     "scope": "A1–A7 P1–P3; on-demand only",
-    "implementation_authorized": true,
+    "implementation_authorized": false,
     "live_gmail_authorized": false,
     "publication_authorized": false,
     "automatic_refresh_authorized": false
+  },
+  "v042": {
+    "version": "0.4.2",
+    "status": "deployed_native_unverified_hold",
+    "scope": "U1–U8 G1–G6 C1–C6",
+    "candidate": "e6ef5970b0573be1faf1d461cfe21e1c7dcdd159",
+    "static_release": "60cd4db1519ae1aea49778bc9c465f716c9fdb0c",
+    "acceptance_run": 47909963340,
+    "visual_artifact": 16098559580,
+    "pages_run": 47983790060,
+    "source_rollback": "c089ceacd5bccc47bcb013b9f85d4df29935b156",
+    "pages_rollback": "c51adac58815b3625a004f58f34dca2af500200b",
+    "source_rollback_note": "Use exact metadata-successor rollback if main has advanced; see docs/validation.md.",
+    "native_acceptance": "unverified_no_owner_qa",
+    "further_publication_authorized": false,
+    "current_evidence": "docs/validation.md",
+    "source_rollback_branch": "rollback/paypower-v042-metadata-source"
   }
 }
