@@ -126,81 +126,6 @@ function addLoads(events,loads,at,n,method){
   events.push({lo:at,hi:at,date:null,amount:n*LOAD_UNIT,confirmed:false});
   loads.push({at:new Date(at).toISOString(),count:n,amount:n*LOAD_UNIT,fee:n*LOAD_FEES[method]});
 }
-// Replay a fixed funded prefix in chronological order. The lower balance pays
-// principal/fees; the independent upper bound retains unsettled debit headroom.
-// At equal timestamps non-advance scenarios load before payment, as before.
-function replayContext(events){
- const cache=new Map();
- return at=>{
-  if(!cache.has(at))cache.set(at,{...loadUsage(events,at),day:dayKey(at),month:monthKey(at)});
-  return cache.get(at);
- };
-}
-export function replayFunding(events,rows,loads,now,initial,settings,method,reserve=0,advanceOnly=true,prefundedCommitments=true,headroomOffset=0,usageAt=replayContext(events)){
- const history=[],ordered=loads.slice().sort((a,b)=>a.at.localeCompare(b.at)),out=[];
- if(!Number.isSafeInteger(initial)||initial<0||initial+headroomOffset>BALANCE_CAP)return null;
- const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0;
- let cash=initial,protectedReserve=reserve+committed,li=0;
- if(prefundedCommitments&&cash<protectedReserve)return null;
- let held=[];
- const paymentTimes=new Set(rows.map(r=>r.at));
- for(const row of rows){
-  const t=Date.parse(row.at);
-  while(li<ordered.length&&ordered[li].at<=row.at){
-   const l=ordered[li++],at=Date.parse(l.at),deadline=Date.parse(l.deadline);
-   if(!Number.isSafeInteger(at)||at<now||at>deadline||(advanceOnly&&(at>=deadline||paymentTimes.has(l.at)))||!Number.isSafeInteger(l.count)||l.count<=0||l.amount!==l.count*LOAD_UNIT||l.fee!==l.count*LOAD_FEES[method])return null;
-   held=held.filter(x=>x.release>=at);
-   const upper=cash+sum(held,x=>x.debit)+headroomOffset;
-   const fixed=usageAt(at);let daily=fixed.daily,monthly=fixed.monthly,rolling=fixed.rolling;
-   for(const h of history){if(h.day===fixed.day)daily+=h.amount;if(h.month===fixed.month)monthly+=h.amount;if(h.expiry>at)rolling+=h.amount}
-   const room=Math.min(DAILY_CAP-daily,BALANCE_CAP-upper,settings.calendar?RELOAD_CAP-monthly:Infinity,settings.rolling?RELOAD_CAP-rolling:Infinity);
-   if(room<l.amount)return null;
-   cash+=l.amount;history.push({day:fixed.day,month:fixed.month,expiry:loadExpiry({hi:at,date:null}),amount:l.amount});
-  }
-  const debit=row.amount+row.fee;
-  if(prefundedCommitments&&row.kind==='commitment')protectedReserve-=debit;
-  if(cash<debit+protectedReserve)return null;
-  cash-=debit;out.push({...row,projectedBalance:cash});
-  if(row.latest&&Date.parse(row.latest)>=t)held.push({release:Date.parse(row.latest),debit});
- }
- return li===ordered.length?out:null;
-}
-// Deadline-oriented improvement over the existing feasible plan, not a claim
-// of a globally optimal joint payment/reload schedule. Prefer the previous
-// Toronto calendar day for advance funding (avoid near-midnight reload advice).
-// Move each attributed group only later; retain earlier capacity when necessary.
-// A full replay guards both earlier and later rolling/monthly/daily constraints.
-function deferFunding(events,rows,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset){
- const prefix=rows.filter(r=>r.funded);
- if(!loads.length||!prefix.length)return {rows,loads};
- const tailReserve=prefundedCommitments?sum(rows.filter(r=>!r.funded&&r.kind==='commitment'),r=>r.amount+r.fee):0;
- const usageAt=replayContext(events),replay=ls=>replayFunding(events,prefix,ls,now,initial,settings,method,reserve+tailReserve,advanceOnly,prefundedCommitments,headroomOffset,usageAt);
- let plan=loads.map(l=>({...l})),safe=replay(plan);
- if(!safe)return null;
- // Grouped bounded candidates: previous-day midnight, exact boundary slots,
- // original reload slots; preserve same-day funding if it is already necessary.
- // Keep existing payment times and original allocation counts/fees unchanged.
- let base=null;
- const order=plan.map((_,i)=>i).sort((a,b)=>plan[b].deadline.localeCompare(plan[a].deadline)||plan[b].at.localeCompare(plan[a].at));
- for(const i of order){
-  const l=plan[i],original=Date.parse(l.at),deadline=Date.parse(l.deadline);
-  const preferred=Math.max(now,localMidnight(dayKey(deadline),-1));
-  const cutoff=advanceOnly?deadline-1:deadline;
-  // Prefer a whole-day preparation boundary. If the original feasible slot is
-  // already later, do not move it backwards. Never imply a merchant is open.
-  const target=Math.max(original,Math.min(preferred,cutoff));
-  if(target<=original)continue;
-  base??=slots(events,now,Date.parse(prefix.at(-1).at),prefix);
-  const candidates=[...new Set([target,...base.filter(t=>t>original&&t<=target),...plan.map(x=>Date.parse(x.at)).filter(t=>t>original&&t<=target)])].sort((a,b)=>b-a);
-  for(const t of candidates){
-   const moved={...l,at:new Date(t).toISOString()},trial=plan.slice();trial[i]=moved;
-   const checked=replay(trial);
-   if(checked){plan=trial;safe=checked;break}
-  }
- }
- plan.sort((a,b)=>a.at.localeCompare(b.at)||a.deadline.localeCompare(b.deadline));
- let j=0;return {rows:rows.map(r=>r.funded?safe[j++]:r),loads:plan};
-}
 // Pre-fund the fixed earliest limit-only timeline using the fewest whole reloads
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
@@ -249,9 +174,9 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
       need-=take;offset+=take;if(offset===l.count){li++;offset=0}
     }
   }
-  const optimized=deferFunding(events,result,allocated,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset);
-  if(!optimized)return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Funding replay could not establish a safe timeline'};
-  return {...optimized,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
+  let remainingPhysical=initial,li2=0;const orderedLoads=allocated.slice().sort((a,b)=>a.at.localeCompare(b.at));
+  for(const r of result){if(!r.funded)continue;while(li2<orderedLoads.length&&orderedLoads[li2].at<=r.at){remainingPhysical+=orderedLoads[li2++].amount}remainingPhysical-=r.amount+r.fee;r.projectedBalance=remainingPhysical;}
+  return {rows:result,loads:allocated,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
 }
 export function monthCapacity(events,now,balance,settings,rows=[],headroomOffset=0){
   const m=monthBounds(now),used=loadUsage(events,now),budget=positive(RELOAD_CAP-used.monthly);
