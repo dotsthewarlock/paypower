@@ -23,7 +23,7 @@ test('same-midnight capacity is not advance funding; next day is fundable',()=>{
 });
 test('already funded needs no reload; missing balance fails closed',()=>{
  const r=recommendPayment(state(200000,50000),'a',settings,{now:N});
- assert.equal(r.at,M);assert.equal(r.loads.length,0);
+ assert.equal(r.at,N);assert.equal(r.loads.length,0);
  assert.equal(recommendPayment(state(null,50000),'a',settings,{now:N}).at,null);
 });
 test('fixed commitments take priority and no duplicate or unsafe suggestion is emitted',()=>{

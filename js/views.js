@@ -345,6 +345,7 @@ function nextAction(d,now){
  const r=d.recommendation,first=r.loads[0],count=r.loads.reduce((n,l)=>n+l.count,0),amount=r.loads.reduce((n,l)=>n+l.amount,0);
  if(r.at===null){
   if(r.commitmentsFunded===true&&d.commitments.length&&/^No fundable eligible payment/.test(r.reason??''))return {kind:'scheduled',title:'Await posting',reason:'Existing reservations covered; no additional fundable opportunity established.'};
+  if(/^No fundable eligible payment/.test(r.reason??''))return {kind:'projected',title:'No fundable date yet',reason:'No modeled funding window within 30 days.'};
   return {kind:'blocked',title:'Review funding evidence',reason:r.reason,notice:/exposure|issuer evidence|reservations.*reconcile|funding ownership/i.test(r.reason??'')};
  }
  if(count)return {kind:'reload',title:'Reload '+money(amount),first,count,amount};
@@ -441,7 +442,7 @@ function pageStart(root,title,view,settings,onSettings,now,bill){
 export function renderDashboard(root,view,go,settings,onSettings,now=Date.now()){
   pageStart(root,'Bill Pay',view,settings,onSettings,now,true);
   const profiles=groupPlans(view,settings,now),grid=node('div',undefined,'grid decision-grid');
-  const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funds available'],['scheduled','Await posting'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
+  const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0,projected:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funds available'],['scheduled','Await posting'],['projected','No funding window'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
   if(!profiles.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d),n=d.projected[0],first=d.schedule.first,lim=first.limiters.map(l=>l.hours);

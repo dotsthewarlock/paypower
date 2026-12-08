@@ -215,7 +215,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  for(const e of entries){
   const p=e.record,i=paymentInterval(p.occurred_at,p.timestamp_precision);
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
-  if(!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000||!Number.isFinite(i.lo)||i.lo>now){reason='Unbounded payment exposure';continue}
+  if(!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000||!Number.isFinite(i.lo)||i.lo>now||e.forecast&&!Number.isFinite(e.forecast.hi)){reason='Unbounded payment exposure';continue}
   reserve+=p.amount_cents+FEE;
   // Conditional scenario: no additional execution later than this bound.
   // Keep the cash reserve throughout the horizon even when velocity expires.
