@@ -4,20 +4,18 @@ import {fundingDateStates,reloadBatches} from '../js/views.js';
 const at=n=>Date.parse('2026-12-'+String(n).padStart(2,'0')+'T05:00:00.000Z');
 const dates=[8,10,12,14,16].map(n=>({at:at(n)}));
 test('date funding allocates cash only once and includes fees',()=>{
- const d={uncommittedBalance:150000,availableFunds:150000,recentUncertain:false,recommendation:{at:at(8),loads:[{amount:50000}]}};
+ const d={uncommittedBalance:150000,recentUncertain:false,recommendation:{at:at(8),loads:[{amount:50000}]}};
  const s=fundingDateStates(d,dates,100000,195);
  assert.deepEqual(s.map(x=>x.allocated),[100195,49805,0,0,0]);
  assert.deepEqual(s.map(x=>x.state),['funded','reload','projected','projected','projected']);
  assert.equal(s.reduce((n,x)=>n+x.allocated,0),d.uncommittedBalance);
  assert.equal(d.uncommittedBalance,150000);
 });
-test('unknown cash is not zero; eligibility and funding are distinct',()=>{
- for(const d of [{availableFunds:null,recommendation:{at:at(8)}},{availableFunds:undefined,recommendation:{at:null}}])
+test('unknown and blocked evidence never earns funded status',()=>{
+ for(const d of [{uncommittedBalance:null,recentUncertain:false,recommendation:{at:at(8)}},{uncommittedBalance:200000,recentUncertain:true,recommendation:{at:at(8)}},{uncommittedBalance:200000,recentUncertain:false,recommendation:{at:null}}])
   assert.ok(fundingDateStates(d,dates,100000,195).every(s=>s.state==='blocked'&&s.allocated===null));
- const s=fundingDateStates({availableFunds:100195,recommendation:{at:at(10)}},dates,100000,195);
- assert.deepEqual(s.map(x=>x.state),['funded','projected','projected','projected','projected']);
- const zero=fundingDateStates({availableFunds:0,recommendation:{at:null}},dates,100000,195);
- assert.ok(zero.every(x=>x.allocated===0&&x.state==='projected'));
+ const s=fundingDateStates({uncommittedBalance:100195,recentUncertain:false,recommendation:{at:at(10)}},dates,100000,195);
+ assert.deepEqual(s.map(x=>x.state),['blocked','funded','projected','projected','projected']);
 });
 test('fixed ET window uses calendar days across DST and cannot chain or duplicate',()=>{
  const load=(at,deadline,count=1)=>({at,deadline,count,amount:count*50000,fee:count*695});

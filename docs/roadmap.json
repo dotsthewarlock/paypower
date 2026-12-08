@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.4.4",
+  "candidate": "0.4.3",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,14 +31,14 @@
       "scope": "standard GitHub Pages publication",
       "authorized": false,
       "conditional": true,
-      "status": "v044_deployed_hold",
+      "status": "v043_deployed_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
-      "expected_main": "3659a61dc332bceb7f0304e7f3eabf3bf4ae6f6b",
+      "expected_main": "094fcf55035167c3a27077c36cceacf0709728fa",
       "procedural_enforcement": "owner_approved_paypower_specific",
       "origin_policy": "owner_trusted_shared_labs_origin",
-      "validated_candidate": "d383f75279380861063b7cff5b77e0a63cde0142",
-      "acceptance_run": 48100242099,
-      "static_release": "409b0e313345337ad7de02c5849b935839acc763"
+      "validated_candidate": "057a9e25a5fbc247f74392bf6fd9dcda7a71be4e",
+      "acceptance_run": 47254983622,
+      "static_release": "89949f8bdc2b2239ccd078b19ddeb6677f6b093d"
     },
     "R7": {
       "scope": "companion email exporter",
@@ -252,7 +252,7 @@
   },
   "v043": {
     "version": "0.4.3",
-    "status": "historical_superseded_by_v044_native_unverified",
+    "status": "deployed_native_unverified_hold",
     "scope": "U1–U5 G1–G6",
     "candidate": "f47ea0abfe195d2be752c0a824a0631a6c66e1d3",
     "static_release": "319486d112634d64361b4479d702137db1ef26bd",
@@ -266,30 +266,5 @@
     "current_evidence": "docs/validation.md",
     "source_rollback_branch": "rollback/paypower-v043-metadata-source",
     "source_rollback_note": "Use exact metadata-successor rollback against current main, original candidate rollback retained."
-  },
-  "v044": {
-    "version": "0.4.4",
-    "status": "deployed_native_unverified_hold",
-    "scope": "M1–M4/U1–U2/G1–G8",
-    "candidate": "d383f75279380861063b7cff5b77e0a63cde0142",
-    "static_release": "409b0e313345337ad7de02c5849b935839acc763",
-    "analytical_run": 48089988770,
-    "acceptance_run": 48100242099,
-    "visual_artifact": 16186191225,
-    "pages_run": 48100691847,
-    "source_rollback": "f4dd84cfcd979541e027a87d906ee7dd660b8c76",
-    "pages_rollback": "7b35cd7e54fb2c17ebb9c1af51ccaf953d81ad5e",
-    "source_rollback_branch": "rollback/paypower-v044-metadata-source",
-    "native_acceptance": "unverified_no_owner_qa",
-    "further_publication_authorized": false,
-    "current_evidence": "docs/validation.md",
-    "ci_prov_01": {
-      "status": "adopted_affected_candidate",
-      "provision_seconds": 17.5,
-      "chromium": "159.0.8154.6",
-      "os_install": false,
-      "library_example_blob": "24a42ba8b538df82da85a431acd4b0e1d361feea",
-      "evidence": 48100242099
-    }
   }
 }

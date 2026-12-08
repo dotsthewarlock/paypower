@@ -36,15 +36,15 @@ test('incremental minute-precision post and fee reconcile inferred match; future
 test('equal amounts ambiguous, no double-count or silent auto-match; manual cancellation/match precedence',async()=>{
  const t=M+35*60000,s=await state([...base,rec('bill_created',P,N+15000),rec('bill_payment',-P,t,49805)]);
  const e=accountEvents(s,'A',t+1000);
- assert.equal(e.reconciliation.matches.length,0);assert.equal(e.uncertain.length,2);assert.equal(e.commitments.length,0);assert.equal(e.events.filter(x=>x.kind==='posted').length,1);const bounded=recommendPayment(s,'a',settings,{now:t+1000});assert.equal(bounded.at,null);assert.match(bounded.reason,/bounded unresolved exposure/);assert.equal(bounded.exposure.reserve,200390);
+ assert.equal(e.reconciliation.matches.length,0);assert.equal(e.uncertain.length,2);assert.equal(e.commitments.length,0);assert.equal(e.events.filter(x=>x.kind==='posted').length,1);assert.equal(recommendPayment(s,'a',settings,{now:t+1000}).at,null);
  const notices=s.records.filter(x=>x.type==='bill_created'),post=s.records.find(x=>x.type==='bill_payment');
  const manual=[{pending_fingerprint:notices[0].fingerprint,status:'matched',posted_fingerprint:post.fingerprint,evidence_status:'user',resolved_at:iso(t+1000)},{pending_fingerprint:notices[1].fingerprint,status:'cancelled',posted_fingerprint:null,evidence_status:'confirmed',resolved_at:iso(t+1000)}];
  const reviewed=await state(s.records,manual);const r=accountEvents(reviewed,'A',t+2000);
  assert.equal(r.pending.length,0);assert.equal(r.events.filter(x=>x.kind==='posted').length,1);assert.equal(r.reconciliation.matches.length,0);
 });
-test('overdue date is anchored, not rolled forward; bounded recent exposure yields conditional planning',async()=>{
+test('overdue date is anchored, not rolled forward; recent uncertain blocks recommendation; old review separate',async()=>{
  const s=await state(),later=localMidnight('2026-12-07')+1000,e=accountEvents(s,'A',later);
- assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'overdue');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');const bounded=recommendPayment(s,'a',settings,{now:later});assert.notEqual(bounded.at,null);assert.equal(bounded.exposure.reserve,100195);assert.equal(bounded.exposure.available,49805);assert.equal(bounded.exposure.conditional,true);
+ assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'overdue');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');assert.equal(recommendPayment(s,'a',settings,{now:later}).at,null);
  const old=accountEvents(s,'A',later+31*D);assert.equal(old.recentUncertain.length,0);assert.equal(old.uncertain.length,1);
 });
 test('balance shortfall is reconciliation warning, never a reload for scheduled payment',async()=>{
