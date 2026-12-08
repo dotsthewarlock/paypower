@@ -1,4 +1,5 @@
 import {normalize,normalizeCard,normalizeRecord,normalizeResolution,empty,merge,MAX_BYTES,sha256} from './model.js';
+import {paymentDay} from './engine.js';
 export const FORMAT='paypower.workspace.v2', KEY='paypower.workspace.v2', LEGACY_KEY='paypower.jsonfirst.v1';
 const fail=m=>{throw Error(m)};
 const plain=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
@@ -77,6 +78,7 @@ function upcomingData(d){
 export async function recordUpcoming(w,cardId,rows,now=Date.now()){
  const view=await effective(w),card=view.data.cards.find(c=>c.card_id===cardId);
  if(!card||!eligible(card))fail('Choose an active card');
+ if(!Number.isFinite(now)||now>Date.now()||!Array.isArray(rows)||rows.some(r=>dayLabel(r.day)<=paymentDay(now)))fail('Upcoming dates must be future Toronto calendar dates');
  return change(w,'upcoming',{format:UPCOMING_FORMAT,card_id:cardId,observed_at:new Date(now).toISOString(),timezone:'America/Toronto',complete:true,basis:await upcomingBasis(view.data,cardId),rows});
 }
 // Retains every other correction, including reversals; never silently mutates storage.
@@ -89,6 +91,7 @@ export async function effective(w){
   const active=activeChanges(w.changes);for(const x of active)if(x.kind!=='upcoming')apply(state,profiles,x);
   const data=await normalize(state);
   const latest=new Map();for(const x of active.filter(x=>x.kind==='upcoming')){const prior=latest.get(x.data.card_id);if(!prior||x.data.observed_at>=prior.data.observed_at)latest.set(x.data.card_id,x)}
+  if([...latest.keys()].some(cardId=>!data.cards.some(c=>c.card_id===cardId)))fail('Upcoming observation references an unknown card');
   const snapshots=await Promise.all([...latest.values()].map(async x=>({...x.data,id:x.id,basisValid:x.data.basis===await upcomingBasis(data,x.data.card_id)})));
   Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
   for(const c of data.cards)if(!profiles.has(c.account_id))profiles.set(c.account_id,profileDefault(c.account_id));

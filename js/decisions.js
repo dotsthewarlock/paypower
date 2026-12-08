@@ -303,6 +303,8 @@ export function planningExposure(evidence,report,cardId,now,state=null){
   const matches=entries.filter(e=>e.record.card_id===cardId&&gap.delta===-(e.record.amount_cents+FEE)&&Date.parse(e.record.occurred_at)<=t&&t-Date.parse(e.record.occurred_at)<=30*D);
   if(matches.length)corroborated.push({at:gap.at,amount:-gap.delta,noticeFingerprints:matches.map(e=>e.record.fingerprint),confidence:'balance corroboration only'});
  }
+ for(const row of evidence.inventoryFallback??[]){reserve+=row.amount+FEE;if(row.card_id!==cardId)reason='Review funding ownership of unresolved reservations';}
+ if(evidence.inventoryFallback?.length&&!reason)reason='Upcoming inventory stale or expired; refresh issuer evidence before adding a payment';
  const knownReserve=sum(evidence.commitments,r=>r.amount+r.fee);
  if(evidence.commitments.some(r=>r.card_id!==cardId))reason='Review funding ownership of existing reservations';
  if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
@@ -310,7 +312,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  if(!reason&&(lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
  if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
  if(!reason&&lower<knownReserve+reserve)reason='Reported balance does not cover bounded unresolved exposure and commitments';
- return {reserve,knownReserve,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length),corroborated,noticeCount:allEntries.length,historicalCount:evidence.uncertain.length-allEntries.length};
+ return {reserve,knownReserve,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:evidence.uncertain.length-allEntries.length};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
   if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>(mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days))throw Error('Invalid horizon');
@@ -346,15 +348,16 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   // Do not spend known reservations after the modeled horizon; keep them reserved.
   const outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee);
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
-  const fixedConflict=LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end));
+  const fixedConflict=LIMITS.some(w=>blockedSpans(evidence.events.filter(e=>!e.snapshotHistorical),w,0).some(s=>s.hi>now&&s.lo<=end));
   const usable=otherCard||exposure.reason||fixedConflict?null:exposure.lower;
   const funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,mode==='hybrid',true,exposure.headroomOffset);
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
+  if(capacity.available===null&&(otherCard||exposure.reason||fixedConflict))capacity.reason=exposure.reason??(otherCard?'Commitment funding ownership needs review':'Existing reservations may exceed modeled limits');
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
-  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:report.balance-knownReserve,reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
+  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:report.balance-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
 }
 export function cobaltBudget(settings,now,plans=[]){
   const m=monthBounds(now),r=settings.cobalt;
@@ -379,7 +382,7 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
  let existingFunding=null;
  const stop=reason=>({...fail(reason),exposure,commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
  if(exposure.reason)return stop(exposure.reason);
- if(LIMITS.some(w=>blockedSpans(evidence.events,w,0).some(s=>s.hi>now&&s.lo<=end)))return stop('Existing reservations may exceed modeled limits');
+ if(LIMITS.some(w=>blockedSpans(evidence.events.filter(e=>!e.snapshotHistorical),w,0).some(s=>s.hi>now&&s.lo<=end)))return stop('Existing reservations may exceed modeled limits');
  const fixed=commitments.filter(r=>Date.parse(r.at)<=end),outside=sum(commitments.filter(r=>Date.parse(r.at)>end),r=>r.amount+r.fee)+exposure.reserve,history=sharedLoads??reloadEvents(state,card.account_id);
  existingFunding=fundTimeline(history,fixed,now,exposure.lower,settings,method,outside,true,true,exposure.headroomOffset);
  if(!existingFunding.complete)return stop('Existing reservations require funding review before adding another payment');
