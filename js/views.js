@@ -1,5 +1,5 @@
 import {
-  balances, transfers, plan, unresolved, matchCandidates, effectiveMatches, paymentDay, accountEvents, reconcilePayments, overnightSchedule, localMidnight, FEE
+  balances, transfers, plan, unresolved, matchCandidates, effectiveMatches, paymentDay, accountEvents, reconcilePayments, overnightSchedule, localMidnight, FEE, upcomingStatus
 } from './engine.js';
 import {simulate,LOAD_FEES} from './planning.js';
 import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress,reloadEvents} from './decisions.js';
@@ -75,7 +75,7 @@ export function reconciliationPresentation(evidence,recommendations=[]){
    if(!grouped.has(key))grouped.set(key,{group:e.group,entries:[]});
    grouped.get(key).entries.push(e);
   }else if(recent.has(e.record.fingerprint))(bounded?out.conditional:out.exceptions).push(e);
-  else if(e.status==='pending')out.scheduled.push(e);
+  else if(e.status==='pending'&&!evidence.inventory?.some(s=>s.ids.includes(e.record.fingerprint)))out.scheduled.push(e);
   else if(e.status==='probable_nsf')out.nsf.push(e);
   else if(['matched','cancelled','group_reconciled'].includes(e.status))out.reconciled.push(e);
   else out.historical.push(e);
@@ -83,7 +83,7 @@ export function reconciliationPresentation(evidence,recommendations=[]){
  out.groups=[...grouped.values()];
  // Match the existing decision layer's evidence blockers, not an independent risk threshold.
  out.warnings=[...new Set([
-  ...evidence.warnings.filter(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|NSF risk at modeled trigger/.test(w)),
+  ...evidence.warnings.filter(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|NSF risk at modeled trigger|Conflicting upcoming snapshot/.test(w)),
   ...recommendations.filter(r=>r.at===null&&/funding ownership|reported balance does not cover|existing reservations (may exceed|require funding review)|conflicting or uncertain issuer|unbounded payment exposure/i.test(r.reason??'')).map(r=>r.reason)
  ])];
  return out;
@@ -96,6 +96,7 @@ function noticeEvidence(e,account,state,records,onResolve){
  if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'muted'));
  if(e.triggerFunding)detail.append(node('p','NSF risk near modeled trigger: '+money(e.triggerFunding.shortfall)+' shortfall; not a confirmed failure','caution-text'));
  if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','muted'));
+ if(e.group&&!e.group.full)detail.append(node('p',(e.group.necessarilyCovered.includes(r.fingerprint)?'Covered in every maximum correlation assignment':'Competing residual identity')+' · conditional, not an individual match','muted'));
  if(e.forecast)detail.append(node('p',(e.forecast.basis==='explicit'?'Reported schedule: ':e.forecast.basis==='immediate'?'Immediate debit candidate: ':'Forecast date: ')+e.forecast.day+' ET'+(e.forecast.basis==='inferred'?' · 00:30–05:40 assumed':e.forecast.eligibility?' · observed-history eligibility '+(e.forecast.eligibility.safe?'passes':'conflicts'):''),'muted'));
  if(e.match?.posted_fingerprint){const post=records.get(e.match.posted_fingerprint);if(post)detail.append(node('p','Actual posting: '+eventDate(post)+' · '+money(-post.amount_cents),'muted'))}
  const correction=disclosure('Correct reconciliation','notice-correct-'+r.fingerprint);
@@ -126,7 +127,9 @@ function renderPending(view,onResolve,settings,now=Date.now()){
    section.append(node('h4',label+' · review required'));
    if(p.exceptions.length)section.append(node('p',p.exceptions.length+' recent unresolved notice(s) affect funding. Review evidence before further funding.'));
    for(const warning of p.warnings)section.append(node('p',warning));
-   for(const e of p.exceptions)section.append(noticeEvidence(e,label,state,records,onResolve));
+   const partialGroups=evidence.reconciliation.groups.filter(g=>!g.full&&g.residual>0&&p.exceptions.some(x=>g.members.includes(x.record.fingerprint)));
+   const groupedIds=new Set();for(const g of partialGroups){const members=p.exceptions.filter(x=>g.members.includes(x.record.fingerprint));members.forEach(x=>groupedIds.add(x.record.fingerprint));const detail=disclosure(g.possibleResolved+'/'+g.members.length+' correlated · '+g.residual+' unmatched under model','partial-'+g.members[0]);detail.append(node('p','Individual identity unresolved. Conditional residual is not proof of current outstanding payments. Full fallback retained unless sufficient evidence supports a smaller bound.','muted'));for(const x of members)detail.append(noticeEvidence(x,label,state,records,onResolve));section.append(detail)}
+   for(const e of p.exceptions.filter(x=>!groupedIds.has(x.record.fingerprint)))section.append(noticeEvidence(e,label,state,records,onResolve));
    if(p.scheduled.length&&p.warnings.length){const link=button('Review scheduled commitments',()=>{scheduled.open=true;scheduled.querySelector('summary').focus();scheduled.scrollIntoView({block:'start'})});section.append(link)}
    exceptions.append(section);
   }
@@ -142,6 +145,7 @@ function renderPending(view,onResolve,settings,now=Date.now()){
   for(const e of p.reconciled){reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const e of p.scheduled){scheduledCount++;scheduled.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const e of p.historical){historicalCount++;historical.append(noticeEvidence(e,label,state,records,onResolve))}
+  for(const s of evidence.inventory??[]){scheduledCount+=s.count;const section=node('div',undefined,'notice-item');section.append(node('strong',label+' · issuer-observed upcoming'),node('p','Complete inventory observed '+date(s.observed_at)+' ET. Historical identity remains unconfirmed.','muted'));for(const c of evidence.commitments.filter(x=>x.snapshot&&x.card_id===s.card_id))section.append(row(c.forecastDay+' · time unknown',money(c.amount)));if(!s.count)section.append(node('p','No upcoming payments observed.','muted'));scheduled.append(section)}
   for(const e of p.nsf){nsfCount++;nsf.append(noticeEvidence(e,label,state,records,onResolve))}
  }
  const title=reviewAccounts?reviewAccounts+' account(s) require review':'No actionable notice exceptions';
@@ -402,10 +406,10 @@ export function billPayPreview(d,now){
  const scheduled=[];
  for(const c of d.commitments??[]){
   const e=d.reconciliation.entries.find(e=>e.record.fingerprint===c.fingerprint);
-  if(c.legacy||c.basis!=='explicit'||!c.scheduled_at||e?.status!=='pending'||e.record.evidence_status!=='confirmed'||Date.parse(c.latest??c.at)<now)continue;
+  if(c.legacy||c.basis!=='explicit'||!c.scheduled_at||(!c.snapshot&&(e?.status!=='pending'||e.record.evidence_status!=='confirmed'))||Date.parse(c.latest??c.at)<now)continue;
   const at=c.precision==='date'?localMidnight(c.forecastDay):Date.parse(c.scheduled_at);
   if(!Number.isFinite(at))continue;
-  const covered=d.recommendation.commitmentsFunded===true&&Number.isFinite(d.exposure.lower)&&d.exposure.lower>=d.knownReserve+d.exposure.reserve&&d.commitments.every(x=>x.card_id===d.report.card.card_id);
+  const covered=(c.snapshot?!d.exposure.reason:d.recommendation.commitmentsFunded===true)&&Number.isFinite(d.exposure.lower)&&d.exposure.lower>=d.knownReserve+d.exposure.reserve&&d.commitments.every(x=>x.card_id===d.report.card.card_id);
   scheduled.push({state:'scheduled',at,amount:c.amount,commitment:c,covered});
  }
  // A same-date payment can be distinct; suppress only an identical modeled
@@ -693,11 +697,27 @@ function correctionLabel(x){
   if(x.kind==='card')return 'Card correction •'+x.data.after.card_last4+' · '+x.data.before.account_id+' → '+x.data.after.account_id+' · '+x.data.after.status;
   if(x.kind==='resolution')return x.data.after?'Payment resolution · '+x.data.after.status:'Reopen payment notice';
   if(x.kind==='plan')return 'Local plan · '+money(x.data.record.amount_cents);
+  if(x.kind==='upcoming')return 'Issuer upcoming inventory · '+x.data.rows.length+' entries';
   return 'Reverse correction · '+x.data.target;
+}
+function upcomingForm(view,handlers,now){
+ const panel=disclosure('Reconcile upcoming payments','upcoming-inventory'),cards=profileCards(view);
+ panel.append(node('p','Record the complete issuer Upcoming list for one card, not Payment History. Confirm dates in Toronto calendar time; unknown time remains date-only. No issuer payment is created. Current authority expires after 24 hours, at the earliest scheduled date, or when relevant evidence changes.','muted'));
+ for(const c of cards){
+  const s=view.data.upcomingSnapshots?.find(x=>x.card_id===c.card_id);
+  if(s)panel.append(row(cardName(c),upcomingStatus(view.data,s,now)+' · '+s.rows.length+' upcoming · '+date(s.observed_at)+' ET'));
+ }
+ if(!cards.length||!handlers.onUpcoming)return panel;
+ const select=selectOf(cards.map(c=>[c.card_id,cardName(c)]),cards[0].card_id,'Upcoming card'),rows=node('div',undefined,'snapshot-rows'),check=node('input');check.type='checkbox';check.required=true;check.setAttribute('aria-label','Complete issuer upcoming inventory and Toronto dates verified');
+ const add=()=>{if(rows.children.length>=20)return;const entry=node('div',undefined,'snapshot-row'),day=node('input'),amount=numberField(1000,.01,1000,.01,'Upcoming principal');day.type='date';day.required=true;day.min=paymentDay(now);day.setAttribute('aria-label','Upcoming date');entry.append(field('Date',day),field('Principal CAD',amount),button('Remove',()=>entry.remove()));rows.append(entry)};
+ const save=node('button','Save issuer snapshot','primary');save.type='submit';
+ const f=node('form');f.append(field('Card',select),rows,button('Add upcoming payment',add),field('I verified the complete Upcoming list (including empty) and Toronto dates',check,true),save);
+ f.addEventListener('submit',event=>{event.preventDefault();if(!check.checked)return;const list=[...rows.children].map(r=>({day:r.querySelector('input[type=date]').value,amount_cents:Math.round(Number(r.querySelector('input[type=number]').value)*100)}));if(list.some(r=>!r.day||localMidnight(r.day)<=now)){handlers.onEvidenceError?.('Use a future Toronto date; same-day or unknown dates require review.');return}handlers.onUpcoming(select.value,list)});
+ panel.append(f);return panel;
 }
 export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now()){
   const previous=root.querySelector('#pending-review'),wasOpen=previous?.open??false,previousReviews=Number(previous?.dataset.reviewAccounts??0);
-  root.replaceChildren(node('h2','Activity','page-title'));
+  root.replaceChildren(node('h2','Activity','page-title'),upcomingForm(view,handlers,now));
   const notices=renderPending(view,handlers.onResolve,settings,now);
   const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.dataset.reviewAccounts=String(notices.reviewAccounts);pending.open=wasOpen||notices.reviewAccounts>previousReviews;root.append(pending);
   const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
@@ -713,6 +733,7 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
   transfer.append(row('Matched pairs',String(tr.pairs.length)),row('Unpaired events',String(tr.unpaired.length)));
   for(const pair of tr.pairs)transfer.append(row('•'+pair.from.card_last4+' → •'+pair.to.card_last4+(pair.linked?'':' · lineage requires review'),money(pair.amount)));
   root.append(transfer);
+  const gaps=disclosure('Missing transaction evidence','balance-gaps');for(const b of balances(view.data))for(const g of b.discrepancies.filter(x=>x.type==='balance_gap'))gaps.append(node('p',cardName(b.card)+' · '+date(g.at)+' ET · unexplained '+money(g.delta)+' · no transaction inferred','muted'));if(gaps.children.length>1)root.append(gaps);
   const historical=disclosure('All card balances and lifecycle','historical');
   for(const b of balances(view.data)){
     const details=node('details',undefined,'notice-item');details.append(node('summary',cardName(b.card)+' · '+money(b.balance)+' · '+b.card.status),row('Issuer report',date(b.as_of)),row('Reloadable',b.card.reloadable===null?'Unknown':String(b.card.reloadable)));
