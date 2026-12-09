@@ -378,6 +378,7 @@ export function upcomingStatus(state,snapshot,now){
  if(now>=inventoryExpiry(snapshot))return 'expired';
  const {later,corrections}=inventoryChanges(state,snapshot,now);
  if(corrections.length||later.some(r=>!isPosted(r)||!['reload','purchase','maintenance_fee','bill_payment','bill_fee'].includes(r.type)))return 'stale';
+ if(later.some(r=>r.type==='bill_fee'&&!later.some(p=>p.type==='bill_payment'&&p.card_id===r.card_id&&Math.abs(observed(p)-observed(r))<=120000)))return 'stale';
  // A posted principal is relevant. Only applyUpcoming can prove it is
  // represented by one inventory row; status alone does not authorize release.
  return later.some(r=>r.type==='bill_payment')?'reassess':'current';
