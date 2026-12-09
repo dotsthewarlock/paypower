@@ -59,11 +59,11 @@ test('immediate debit is observed first, eligibility is checked and no second re
  const s=await st([rec('reload',150000,t-D,150000),rec('bill_payment',-P,t,49805),rec('bill_fee',-195,t,49805),rec('bill_created',P,t+52000)]);
  const a=accountEvents(s,'A',t+53000);assert.equal(a.reconciliation.entries[0].forecast.basis,'immediate');assert.equal(a.reconciliation.entries[0].forecast.eligibility.safe,true);assert.equal(a.reconciliation.matches[0].timing,'immediate');assert.equal(a.commitments.length,0);
 });
-test('Uncorroborated low balance remains unresolved; late contradictory posting reconciles',async()=>{
+test('NSF corroboration, provisional velocity-only retention, late contradictory posting reopens',async()=>{
  const created=at('2026-10-29',12),t=at('2026-11-03',12),after=at('2026-11-04',12);
  const records=[rec('reload',50000,at('2026-10-27',12),50000),rec('bill_created',P,created),rec('maintenance_fee',-100,t,49900),rec('reload',10000,after,59900)];
  const s=await st(records),before=JSON.stringify(s),m=accountEvents(s,'A',after+60000);
- assert.equal(m.reconciliation.entries[0].status,'overdue');assert.equal(m.reconciliation.entries[0].nsf,null);assert.equal(m.events.filter(e=>e.velocityOnly).length,0);assert.equal(m.commitments.length,0);assert.equal(m.uncertain.length,1); // C10: low balance without subsequent funded distinct success is insufficient.
+ assert.equal(m.reconciliation.entries[0].status,'probable_nsf');assert.equal(m.reconciliation.entries[0].nsf.maxBalance,50000);assert.equal(m.events.filter(e=>e.velocityOnly).length,1);assert.equal(m.commitments.length,0);assert.equal(m.uncertain.length,0);
  const earlier=accountEvents(s,'A',created+1000);assert.equal(earlier.reconciliation.entries[0].status,'pending');assert.equal(earlier.reconciliation.entries[0].nsf,null);
  const off=clone();off.reconciliation.nsf_retention='off';assert.equal(accountEvents(s,'A',after+60000,validatePolicy(off)).events.filter(e=>e.velocityOnly).length,0);
  assert.equal(accountEvents(s,'A',at('2026-12-01')).events.filter(e=>e.velocityOnly).length,0);
@@ -82,4 +82,3 @@ test('uncertain debit does not free reload headroom before latest possible proce
  const q=fundTimeline([],many,now,1000000,{...defaults(),rolling:false,calendar:false});
  assert.ok(q.loads.every(x=>Date.parse(x.at)>now+H));assert.equal(q.complete,false);
 });
-

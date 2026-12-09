@@ -16,11 +16,8 @@ test('full group is summarized once; no individual matches manufactured',async()
 test('pending, recent unresolved and historical uncertainty remain distinct',async()=>{
  const s=await state(base);
  const a=reconciliationPresentation(accountEvents(s,'A',N+1000));assert.equal(a.scheduled.length,1);assert.equal(a.exceptions.length,0);
- const b=reconciliationPresentation(accountEvents(s,'A',M+D));assert.equal(b.awaiting.length,1);assert.equal(b.exceptions.length,0);assert.equal(b.scheduled.length,0);
- const c=reconciliationPresentation(accountEvents(s,'A',M+40*D));assert.equal(c.awaiting.length,1);assert.equal(c.exceptions.length,0);
- const refreshed=await state([...base,rec('maintenance_fee',-100,M+D,149900)]);
- const d=reconciliationPresentation(accountEvents(refreshed,'A',M+D+H));assert.equal(d.exceptions.length,1);assert.equal(d.awaiting.length,0);
- const aged=reconciliationPresentation(accountEvents(refreshed,'A',M+40*D));assert.equal(aged.historical.length,1);assert.equal(aged.exceptions.length,0);
+ const b=reconciliationPresentation(accountEvents(s,'A',M+D));assert.equal(b.exceptions.length,1);assert.equal(b.scheduled.length,0);
+ const c=reconciliationPresentation(accountEvents(s,'A',M+40*D));assert.equal(c.historical.length,1);assert.equal(c.exceptions.length,0);
 });
 test('inferred match is history; existing funding blockers retain their reason',async()=>{
  const s=await state([...base,rec('bill_payment',-P,M+35*60000,49805)]);

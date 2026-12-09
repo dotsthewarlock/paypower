@@ -1,9 +1,7 @@
 import {plan,velocity,interval,D,localMidnight,FEE,unresolved} from './engine.js';
 import {isPosted} from './model.js';
-import {FINANCIAL_LIMITS} from './contracts.js';
-const reload=FINANCIAL_LIMITS.reload;
-export const LOAD_UNIT=reload.standard_planning_unit_cents, BALANCE_CAP=reload.maximum_balance_cents, DAILY_CAP=reload.daily_combined_limit_cents;
-export const LOAD_FEES=reload.methods_fee_cents;
+export const LOAD_UNIT=50000, BALANCE_CAP=1000000, DAILY_CAP=1000000;
+export const LOAD_FEES=Object.freeze({in_store:695,online_credit:495,online_debit:395,interac:100,direct_deposit:0});
 const torontoDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'});
 const dayKey=t=>{const p=Object.fromEntries(torontoDate.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
 const cents=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -30,7 +28,7 @@ export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=
   const capacity=(key)=>physical===null?null:Math.max(0,Math.floor(Math.min(BALANCE_CAP-physical,DAILY_CAP-usedOnDay(key))/LOAD_UNIT));
   const immediate=capacity(dayKey(now));
   const room=physical===null?null:Math.max(0,Math.min(BALANCE_CAP-physical,DAILY_CAP-usedOnDay(dayKey(now))));
-  const immediateAmount=room===null?null:room<reload.minimum_load_cents?0:room;
+  const immediateAmount=room===null?null:room<2000?0:room;
   const warnings=[...p.warnings];
   if(loads.some(r=>!isPosted(r)))warnings.push('Uncertain reload evidence included in daily estimate');
   if(balanceOverride!==null)warnings.push('Illustrative balance override; reported balance unchanged');
@@ -68,4 +66,3 @@ export function simulate(state,cardId,{now=Date.now(),amount=100000,horizonDays=
     confidence:warnings.length?'Review required':'Modeled only',method,balanceOverride,
     unknownExposure:p.unknown_exposure??0,knownReserve:p.known_reserve??0};
 }
-
