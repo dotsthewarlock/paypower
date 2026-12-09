@@ -19,7 +19,7 @@ test('pending, recent unresolved and historical uncertainty remain distinct',asy
  const b=reconciliationPresentation(accountEvents(s,'A',M+D));assert.equal(b.awaiting.length,1);assert.equal(b.exceptions.length,0);assert.equal(b.scheduled.length,0);
  const c=reconciliationPresentation(accountEvents(s,'A',M+40*D));assert.equal(c.awaiting.length,1);assert.equal(c.exceptions.length,0);
  const refreshed=await state([...base,rec('maintenance_fee',-100,M+D,149900)]);
- const d=reconciliationPresentation(accountEvents(refreshed,'A',M+D+H));assert.equal(d.exceptions.length,0);assert.equal(d.conditional.length,1);assert.equal(d.awaiting.length,0);
+ const d=reconciliationPresentation(accountEvents(refreshed,'A',M+D+H));assert.equal(d.exceptions.length,1);assert.equal(d.awaiting.length,0);
  const aged=reconciliationPresentation(accountEvents(refreshed,'A',M+40*D));assert.equal(aged.historical.length,1);assert.equal(aged.exceptions.length,0);
 });
 test('inferred match is history; existing funding blockers retain their reason',async()=>{
@@ -27,7 +27,7 @@ test('inferred match is history; existing funding blockers retain their reason',
  const ev=accountEvents(s,'A',M+H),p=reconciliationPresentation(ev);assert.equal(p.reconciled.length,1);assert.equal(p.exceptions.length,0);
  const blockers=['Possible duplicate scheduled reservations; reconcile explicitly before relying on funding','Future-dated posted payment','Uncertain payment evidence','NSF risk at modeled trigger; balance is insufficient; execution not confirmed'];
  const r=reconciliationPresentation({...ev,warnings:[...blockers,'Historical unresolved notices retained for review']},[{at:null,reason:'Review funding ownership of existing reservations'},{at:null,reason:'Reported balance does not cover scheduled principal and fees; reconcile issuer evidence'}]);
- assert.equal(r.warnings.length,5);assert.ok(blockers.slice(0,3).every(w=>r.warnings.includes(w)));assert.ok(!r.warnings.includes(blockers[3]));assert.equal(r.exceptions.length,0);
+ assert.equal(r.warnings.length,6);assert.ok(blockers.every(w=>r.warnings.includes(w)));assert.equal(r.exceptions.length,0);
 });
 test('provisional NSF is informational, with no invented closure or reserve',()=>{
  const e={record:{fingerprint:'nsf'},status:'probable_nsf',nsf:{retained:true}};

@@ -58,7 +58,7 @@ test('V4 independently allocated later same-principal success does not block con
  const cond=ev.evidence('A','conditional'),cons=ev.evidence('A','conservative');
  assert.equal(cond.reconciliation.entries[0].status,'probable_nsf');
  assert.equal(planningExposure(cond,balances(linked)[0],'a',N,linked).reserve,0);
- assert.equal(planningExposure(cons,balances(linked)[0],'a',N,linked).reserve,0);assert.equal(cons.reconciliation.entries[0].resolutionConfidence,'high');
+ assert.equal(planningExposure(cons,balances(linked)[0],'a',N,linked).reserve,A+F);
  assert.equal(cond.events.filter(x=>x.noticeFingerprint===ns[0].fingerprint).length,0);
  assert.equal(cond.reconciliation,cons.reconciliation);
  assert.equal(ev.reconstructions,1);
@@ -79,7 +79,7 @@ test('V6/V8 shared reconstruction once per account/snapshot; conservative aggreg
  const s=await state([row('reload',310000,N-60*D,310000),row('bill_created',80000,N-8*D),row('bill_created',80000,N-7*D),row('bill_payment',-80000,Date.parse('2025-12-03T05:35:00Z'),229805),row('bill_fee',-F,Date.parse('2025-12-03T05:35:00Z'),229805),row('bill_payment',-80000,Date.parse('2025-12-06T05:35:00Z'),149610),row('bill_fee',-F,Date.parse('2025-12-06T05:35:00Z'),149610)]);
  const before=JSON.stringify(s),ev=createAccountEvaluation(s,N),a=ev.evidence('A','conditional'),b=ev.evidence('A','conservative');
  assert.equal(a.reconciliation,b.reconciliation);assert.equal(ev.evidence('A','conditional'),a);assert.equal(ev.reconstructions,1);
- assert.equal(planningExposure(b,balances(s)[0],'a',N,s).reserve,0);assert.equal(planningExposure(b,balances(s)[0],'a',N,s).available,149610);assert.notEqual(recommendPayment(s,'a',defaults(),{now:N,sharedEvidence:b}).at,null);assert.equal(JSON.stringify(s),before);
+ assert.equal(planningExposure(b,balances(s)[0],'a',N,s).reserve,160390);assert.equal(recommendPayment(s,'a',defaults(),{now:N,sharedEvidence:b}).at,null);assert.equal(JSON.stringify(s),before);
  const dense=await state([row('reload',500000,N-50*D,500000),...Array.from({length:129},(_,i)=>row('bill_created',1000,N-D+i*1000))]);
  const fallback=createAccountEvaluation(dense,N).evidence('A','conservative');
  assert.equal(fallback.reconciliation.budgetFallback,true);assert.equal(fallback.reconciliation.entries.length,129);

@@ -192,10 +192,9 @@ function performChange(kind,data,success,confirmation=null){
   if(confirmation&&!window.confirm(confirmation))return;
   return mutate(async()=>{await persist(await change(bundle,kind,data));notify(success)},'Change not saved: ');
 }
-function resolve(record,status,postedFingerprint,approveSuggested=false){
-  if(approveSuggested){const card=view.data.cards.find(c=>c.card_id===record.card_id),entry=card?createAccountEvaluation(view.data,Date.now()).evidence(card.account_id,'conservative').reconciliation.entries.find(e=>e.record.fingerprint===record.fingerprint):null,s=entry?.suggestedResolution;if(!s||s.status!==status||s.posted_fingerprint!==postedFingerprint){notify('Suggested resolution changed; review refreshed evidence.','warning');render();return;}}
+function resolve(record,status,postedFingerprint){
   const before=view.data.resolutions.find(r=>r.pending_fingerprint===record.fingerprint)??null;
-  return performChange('resolution',{before,after:{pending_fingerprint:record.fingerprint,status,posted_fingerprint:postedFingerprint,evidence_status:'user',resolved_at:new Date().toISOString()}},'Resolution saved.',approveSuggested?null:'Confirm this notice classification?');
+  return performChange('resolution',{before,after:{pending_fingerprint:record.fingerprint,status,posted_fingerprint:postedFingerprint,evidence_status:'user',resolved_at:new Date().toISOString()}},'Resolution saved.','Confirm this notice classification?');
 }
 function reopen(r){return performChange('resolution',{before:r,after:null},'Notice reopened.','Reopen this user resolution?')}
 function reverse(id){
