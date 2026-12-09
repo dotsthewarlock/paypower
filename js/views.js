@@ -64,15 +64,14 @@ function field(label, input, wide = false) {
 // Presentation-only partition: the engine supplies exposure and confidence;
 // the existing recommendation supplies account-level funding blockers.
 export function reconciliationPresentation(evidence,recommendations=[]){
- const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint)),inventoryIds=new Set((evidence.inventory??[]).flatMap(x=>x.ids));
+ const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint)),unresolvedIds=new Set((evidence.uncertain??evidence.recentUncertain).map(e=>e.record.fingerprint)),inventoryIds=new Set((evidence.inventory??[]).flatMap(x=>x.ids));
  const out={exceptions:[],conditional:[],scheduled:[],awaiting:[],historical:[],reconciled:[],groups:[],nsf:[],warnings:[]};
- const bounded=recommendations.length>0&&recommendations.every(r=>r.exposure&&!r.exposure.reason);
  const grouped=new Map();
  for(const e of evidence.reconciliation.entries){
   if(e.status==='not_pending'||e.status==='cancelled'&&e.confidence==='explicit'||e.status==='matched'&&e.confidence==='explicit')continue;
   if(e.status==='awaiting_capture'){out.awaiting.push(e);continue}
   if(e.status==='probable_nsf'){out.nsf.push(e);continue}
-  if(evidence.tier==='conservative'&&e.resolutionConfidence!=='high'&&recent.has(e.record.fingerprint)&&['group_reconciled','matched','cancelled'].includes(e.status)){out.conditional.push(e);continue}
+  if(evidence.tier==='conservative'&&e.resolutionConfidence!=='high'&&unresolvedIds.has(e.record.fingerprint)&&['group_reconciled','matched','cancelled'].includes(e.status)){out.conditional.push(e);continue}
   if(e.status==='group_reconciled'&&e.group?.full){
    const key=JSON.stringify(e.group.members.slice().sort());
    if(!grouped.has(key))grouped.set(key,{group:e.group,entries:[]});
@@ -122,7 +121,8 @@ function noticeEvidence(e,account,state,records,onResolve){
 function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
  const state=view.data,item=card('Reconciliation'),records=new Map(state.records.map(r=>[r.fingerprint,r]));
  const accountIds=[...new Set(state.cards.map(c=>c.account_id))],history=disclosure('Reconciliation history','notice-history'),scheduled=disclosure('Scheduled commitments','notice-scheduled'),historical=disclosure('Historical uncertainty','notice-historical'),nsf=disclosure('Probable NSF evidence','notice-nsf');
- let reviewAccounts=0,reconciledCount=0,scheduledCount=0,historicalCount=0,nsfCount=0,conditionalCount=0,awaitingCount=0,highNSFCount=0;
+ let reviewAccounts=0,reconciledCount=0,scheduledCount=0,historicalCount=0,nsfCount=0,conditionalCount=0,awaitingCount=0,approvalCount=0;
+ const approvals=disclosure('Suggested resolutions','notice-approvals');
  const awaiting=disclosure('Awaiting evidence refresh','notice-awaiting-capture');
  const conditional=disclosure('Conditional exposure','notice-conditional');
  const exceptions=node('div',undefined,'notice-exceptions');
@@ -151,9 +151,10 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
    const key='notice-group-'+account+'-'+group.members.slice().sort()[0],d=disclosure(label+' · '+entries.length+' group-reconciled notice(s)',key);
    d.classList.add('notice-group');d.dataset.count=String(entries.length);
    d.append(node('p',group.possibleResolved+'/'+group.members.length+' notices correlate with distinct observed outcomes; individual identity is not required for aggregate financial closure when high confidence.','muted'),node('p',group.postedCount+' posting / '+group.cancelCount+' cancellation assignments in the aggregate evidence; not stored confirmations.','muted'));
+   for(const id of group.outcomes){const q=records.get(id);if(q)d.append(row(eventDate(q)+' · '+(q.type==='bill_cancelled'?'Cancellation':'Posted'),money(Math.abs(q.amount_cents))))}
    for(const e of entries)d.append(noticeEvidence(e,label,state,records,onResolve));history.append(d);
   }
-  const conditionalGroups=new Map();for(const e of p.conditional){conditionalCount++;if(e.group&&!e.group.full){const key=e.group.members[0];if(!conditionalGroups.has(key)){const g=e.group,detail=disclosure(label+' · '+g.possibleResolved+'/'+g.members.length+' correlated · '+g.residual+' residual','conditional-partial-'+key);detail.append(node('p','Correlation is conditional; no individual match stored. '+(evidence.residualGroups?.some(x=>x.members.includes(e.record.fingerprint))?'Certified conditional residual applies.':'Conservative fallback applies.'),'muted'));conditionalGroups.set(key,detail);conditional.append(detail)}conditionalGroups.get(key).append(noticeEvidence(e,label,state,records,onResolve))}else conditional.append(noticeEvidence(e,label,state,records,onResolve))}
+  const conditionalGroups=new Map();for(const e of p.conditional){if(e.suggestedResolution){approvalCount++;approvals.append(noticeEvidence(e,label,state,records,onResolve));continue}conditionalCount++;if(e.group&&!e.group.full){const key=e.group.members[0];if(!conditionalGroups.has(key)){const g=e.group,detail=disclosure(label+' · '+g.possibleResolved+'/'+g.members.length+' correlated · '+g.residual+' residual','conditional-partial-'+key);detail.append(node('p','Correlation is conditional; no individual match stored. '+(evidence.residualGroups?.some(x=>x.members.includes(e.record.fingerprint))?'Certified conditional residual applies.':'Conservative fallback applies.'),'muted'));conditionalGroups.set(key,detail);conditional.append(detail)}conditionalGroups.get(key).append(noticeEvidence(e,label,state,records,onResolve))}else conditional.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const rec of recommendations.filter(r=>r.exposure?.corroborated.length))for(const gap of rec.exposure.corroborated)conditional.append(node('p','Balance gap '+money(gap.amount)+' · '+date(gap.at)+' · possible payment; no confirmed match.','muted'));
   for(const e of p.reconciled){reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const e of p.scheduled){scheduledCount++;scheduled.append(noticeEvidence(e,label,state,records,onResolve))}
@@ -161,16 +162,17 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
   const historyGroups=new Map();for(const e of p.historical){historicalCount++;if(e.group&&!e.group.full){const key=e.group.members[0];if(!historyGroups.has(key)){const g=e.group,detail=disclosure(label+' · '+g.possibleResolved+'/'+g.members.length+' correlated · identities unresolved','historical-partial-'+key);detail.append(node('p','Historical evidence is retained. Current issuer inventory and possible past executions are distinct.','muted'));historyGroups.set(key,detail);historical.append(detail)}historyGroups.get(key).append(noticeEvidence(e,label,state,records,onResolve))}else historical.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const s of (evidence.inventory??[]).filter(x=>x.current)){scheduledCount+=s.count;const section=node('div',undefined,'notice-item');section.append(node('strong',label+' · issuer-observed upcoming'),node('p','Complete inventory observed '+date(s.observed_at)+' ET. Historical identity remains unconfirmed.','muted'));for(const c of evidence.commitments.filter(x=>x.snapshot&&x.card_id===s.card_id))section.append(row(c.forecastDay+' · time unknown',money(c.amount)));if(!s.count)section.append(node('p','No upcoming payments observed.','muted'));scheduled.append(section)}
   for(const s of evidence.inventorySettled??[]){reconciledCount++;history.append(row(label+' · upcoming correlated to posting · '+s.day,money(s.amount)));}
-  for(const e of p.nsf){if(e.resolutionConfidence==='high'){highNSFCount++;reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}else{nsfCount++;nsf.append(noticeEvidence(e,label,state,records,onResolve))}}
+  for(const e of p.nsf){if(e.resolutionConfidence==='high'){reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}else{nsfCount++;nsf.append(noticeEvidence(e,label,state,records,onResolve))}}
  }
  const title=reviewAccounts?reviewAccounts+' account(s) require review':'No actionable notice exceptions';
  item.append(node('p',title,reviewAccounts?'notice-review-title':'muted'));
  if(reviewAccounts)item.append(exceptions);
  const add=(d,n,label)=>{if(n||d.childElementCount>1){d.firstElementChild.textContent=n?label+' · '+n:label;item.append(d)}};
  if(awaitingCount)item.append(node('p',awaitingCount+' payment notice(s) awaiting newer records. Refresh recommended.','caution-text'));
+ add(approvals,approvalCount,'Suggested resolutions');if(approvalCount)approvals.open=true;
  add(awaiting,awaitingCount,'Awaiting evidence refresh');add(conditional,conditionalCount,'Conditional exposure');add(scheduled,scheduledCount,'Awaiting posting');add(history,reconciledCount,'Reconciliation history');add(nsf,nsfCount,'Probable NSF evidence');add(historical,historicalCount,'Historical uncertainty');
  item.append(node('p','Derived matches are not stored confirmations. Evidence coverage and individual identity may remain uncertain.','muted'));
- return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting',conditionalCount+' conditional',...(awaitingCount?[awaitingCount+' awaiting evidence']:[])].join(' · '))};
+ return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting',conditionalCount+' conditional',...(approvalCount?[approvalCount+' suggested']:[]),...(awaitingCount?[awaitingCount+' awaiting evidence']:[])].join(' · '))};
 }
 export function renderRecords(root, state, selected, onFilter) {
   root.replaceChildren(node('h3','Transaction records','section-title'));
@@ -323,7 +325,7 @@ function groupPlans(view,settings,now,evaluation=createAccountEvaluation(view.da
  const sharedReport=p.selected?evaluation.report(p.selected.card_id):null,sharedLoads=p.selected?reloadEvents(view.data,p.selected.account_id):null;
  const data=p.selected?decisions(view.data,p.selected.card_id,settings,{now,sharedEvidence,sharedReport,sharedLoads,mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days}):null;
  if(data){data.recommendation=recommendPayment(view.data,p.selected.card_id,settings,{now,sharedEvidence,sharedReport,sharedLoads,sharedSchedule:data.schedule,sharedExposure:data.exposure});data.currentProgress=paymentProgress(data.exposure.events,now);data.events=data.exposure.events;
- data.refreshRecommended=sharedEvidence.reconciliation.entries.some(e=>e.status==='awaiting_capture')||Boolean(sharedEvidence.inventoryFallback.length);
+ data.refreshRecommended=sharedEvidence.reconciliation.entries.some(e=>e.status==='awaiting_capture')||Boolean(sharedEvidence.inventoryFallback.length)||Boolean(sharedReport?.as_of&&now-Date.parse(sharedReport.as_of)>86400000);
  const ce=evaluation.evidence(p.selected.account_id,'conditional');
  const differs=ce.uncertain.length!==sharedEvidence.uncertain.length||ce.events.length!==sharedEvidence.events.length||ce.residualGroups.length!==sharedEvidence.residualGroups.length;
  if(differs)data.conditionalOutlook=recommendPayment(view.data,p.selected.card_id,settings,{now,sharedEvidence:ce,sharedReport,sharedLoads});
@@ -755,7 +757,7 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
   const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);root.append(table);
   const resolutions=disclosure('Reviewed payment notices','resolutions');
   for(const r of view.data.resolutions){
-    const item=node('div',undefined,'notice-item');item.append(node('p',r.status+' · '+date(r.resolved_at)+' · '+r.evidence_status));
+    const item=node('div',undefined,'notice-item'),notice=view.data.records.find(x=>x.fingerprint===r.pending_fingerprint),post=view.data.records.find(x=>x.fingerprint===r.posted_fingerprint);item.append(node('p',r.status+' · '+date(r.resolved_at)+' · '+r.evidence_status));if(notice)item.append(node('p','•'+notice.card_last4+' · '+money(notice.amount_cents)+' · created '+eventDate(notice),'muted'));if(post)item.append(node('p','Approved posting '+eventDate(post)+' · '+money(-post.amount_cents),'muted'));
     if(r.evidence_status==='user')item.append(button('Reopen notice',()=>handlers.onReopen(r)));
     resolutions.append(item);
   }
