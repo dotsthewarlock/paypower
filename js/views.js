@@ -461,12 +461,12 @@ export function overnightPreview(box,d,now){
  }
  box.append(legend);return dates;
 }
-function nextAction(d,now){
+export function nextAction(d,now){
  const r=d.recommendation,first=r.loads[0],count=r.loads.reduce((n,l)=>n+l.count,0),amount=r.loads.reduce((n,l)=>n+l.amount,0);
  if(r.at===null){
   if(r.commitmentsFunded===true&&d.commitments.length&&/^No fundable eligible payment/.test(r.reason??''))return {kind:'scheduled',title:'Await posting',reason:'Existing reservations covered; no additional fundable opportunity established.'};
   if(d.inventory?.length&&/^Existing reservations may exceed/.test(r.reason??'')&&!d.exposure.reason)return {kind:'blocked',title:'Review payment limits',reason:'Scheduled funds covered; timing may exceed modeled limits.',notice:true};
-  if(/^No fundable eligible payment/.test(r.reason??''))return {kind:'projected',title:'No fundable date yet',reason:'No modeled funding window within 30 days.'};
+  if(/^No fundable eligible payment/.test(r.reason??''))return {kind:'projected',title:'No fundable date yet',reason:'No modeled funding and timing window within 30 days.',notice:Boolean(d.exposure.provenance?.timingEvidence?.unresolvedFuture)};
   return {kind:'blocked',title:'Review funding evidence',reason:r.reason,notice:/exposure|issuer evidence|reservations.*reconcile|funding ownership|upcoming inventory/i.test(r.reason??'')};
  }
  if(count)return {kind:'reload',title:'Reload '+actionMoney(amount),first,count,amount};
@@ -487,6 +487,9 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
    summary.append(list);if(!compact&&actions.some(a=>a.conditional))summary.append(node('span','Subsequent outlook conditional; verify funding before acting.','action-date'));
   }
   if(d.exposure.conditional){const held=d.exposure.reserve+(d.inventory?.length?d.knownReserve:0);const warning=node('p',compact?overviewMoney(held,Math.ceil)+' reserved · Refresh evidence':'Conditional plan · '+money(held)+' reserved. Refresh issuer evidence before paying.','action-date');warning.title='Conditional plan · '+money(held)+' reserved. Refresh issuer evidence before paying.';warning.setAttribute('aria-label',warning.title);summary.append(warning)}
+  const timing=d.exposure.provenance?.timingEvidence;
+  if(timing?.unresolvedFuture)summary.append(node('p','Timing conditional on no later unresolved execution; verify upcoming payments before acting.','action-date'));
+  else if(timing?.historicalRelease&&timing.historicalRelease>now)summary.append(node('p','Historical execution uncertainty retained through '+date(timing.historicalRelease)+' ET (30-day bound; earlier windows may release sooner).','action-date'));
   if(!compact){const detail=disclosure('Funding times and deadlines','action-funding-'+p.id);
   detail.append(row('Next fundable payment',money(r.payment.amount)+' · '+date(r.at)+' ET'),row('Available funding',money(d.availableFunds)),row('Required including fee',money(r.payment.amount+r.payment.fee)));
   for(const l of r.loads)detail.append(row(date(l.at)+' → '+date(l.deadline)+' ET',money(l.amount)));
@@ -499,7 +502,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
   summary.append(node('strong',action.title,'action-title'),node('p',action.reason??'Funding could not be established','action-date'));
   const evidence=d.exposure.provenance;
   if(evidence&&evidence.possibleReserve+evidence.knownReserve>0){summary.append(node('p','Balance '+money(evidence.reportedBalance)+' · known reserve '+money(evidence.knownReserve)+' · possible reserve '+money(evidence.possibleReserve)+(evidence.shortfall?' · shortfall '+money(evidence.shortfall):''),'action-date'));if(evidence.conditionalReserve!==null&&evidence.conditionalReserve<evidence.possibleReserve)summary.append(node('p','Conditional correlation reserve '+money(evidence.conditionalReserve)+' · not actionable without evidence','action-date'));}
-  if(action.notice){const reconcile=/bounded unresolved exposure|upcoming inventory stale|scheduled principal and fees/i.test(r.reason??'');summary.append(keyed(button(reconcile?'Verify upcoming payments':'Review payment notices',()=>go('records',reconcile?'upcoming-inventory':'pending-review',p.selected.card_id)),'review-'+p.id));}
+  if(action.notice){const reconcile=/bounded unresolved exposure|upcoming inventory stale|scheduled principal and fees/i.test(r.reason??'')||Boolean(d.exposure.provenance?.timingEvidence?.unresolvedFuture);summary.append(keyed(button(reconcile?'Verify upcoming payments':'Review payment notices',()=>go('records',reconcile?'upcoming-inventory':'pending-review',p.selected.card_id)),'review-'+p.id));}
 
  }
  box.append(summary);
