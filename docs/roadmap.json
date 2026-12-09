@@ -462,12 +462,24 @@
     "version": "0.8.0",
     "baseline": "a7f4dd5067120a52670cfcb2508367ef7c69fe3c",
     "baseline_pages": "e435e4bc8f7a70664ec800499f9f7985c14abbe9",
-    "status": "isolated_candidate_pending_hosted_acceptance",
+    "status": "isolated_hosted_validated_native_private_deferred_publication_hold",
     "scope": "P1–P8 G1–G8 delivery-only",
     "contract": "docs/PWA.md",
     "prior_acceptance": 48367225054,
     "publication_authorized": false,
     "native_device_acceptance": "deferred",
-    "private_operational_acceptance": "deferred"
+    "private_operational_acceptance": "deferred",
+    "candidate": "fa6a4c3d95744d9a7a4fd9541ae39df0ce93a901",
+    "tree": "09ef5e578f2b4c1b45b7a1f55c315dacecbbfe80",
+    "acceptance_run": 48414806848,
+    "tests": "213/213",
+    "gates": "P1–P8 G1–G8 hosted/synthetic PASS",
+    "release_identity": "060aba8365a6f60165888e896af66749d17ec6fdcb677327e90b36c75d136d02",
+    "runtime_artifact": 16338029769,
+    "visual_artifact": 16339533632,
+    "prepared_static": "852e8a1d29f40eb61e3f68ff2cd06a1dfab4fb87",
+    "source_rollback": "7c3e0d6cdb2fce8b6493eb7fff39c5f52ac4632f",
+    "pages_retirement_rollback": "f44c06cbd8403d8049c0c48576255f0d2e497829",
+    "checkpoint": "docs/validation.md"
   }
 }
