@@ -1,3 +1,13 @@
+# PayPower v0.6.0 — published; HOLD restored
+
+2026-12-09. Explicit Quick Deploy publication authority executed. Exact accepted source 45b044d4357482328d6d1ecbdb71ffce554e5e61 and static candidate baa39a0c863c435e1a7cba71c4d6d8a479fec484 promoted to main and gh-pages using expected heads 79050b781ed9c8e30cce3f86c33c52c372d05f94 and 47532b4672adf4912d858f6dcdb92c55fca97d55 respectively, without force. Both resulting heads verified. Exact 25-asset source/static correspondence and both guarded rollback parent/tree identities verified before promotion. Existing PayPower procedural enforcement: both branches unprotected, rulesets empty; no GitHub-enforced protection claim.
+
+[Pages run 48338113592](https://github.com/dotsthewarlock/paypower/actions/runs/48338113592) completed success at exact static SHA, 15:34:52–15:35:20 UTC (28 seconds). Pages artifact 16301242266 reported digest sha256:aea32eb4866a2d721de76ff34550d57bfa6817a7ca49e469e4e342fecb1c9cc2. [Live application](https://dotsthewarlock.github.io/paypower/). Independent served HTTP bytes/version could not be verified through the available public retrieval path. Do not equate deployment success with verified HTTP content or native operational acceptance. No additional validation dispatch, runtime editing, provider interaction or publication scope expansion. Initial deployment configuration endpoint unsupported; used actual Pages workflow evidence. WF3: reused exact accepted run and batched identity checks; no redundant acceptance, dependency provisioning or new infrastructure. Guarded source rollback ace077695630d10229ddc458d8d57212cb4b50b1 and static rollback 6dd1552dfaa6e2b79eeb4a922dea15634f9fcffb remain prepared; never apply without expected current heads and authority. Preserve private backup before downgrade. Development, R7/R8 and container security HOLD restored. This checkpoint is metadata-only on prep/v060-proposal4; main and gh-pages retain exact promoted identities.
+
+---
+
+## Prior acceptance evidence (pre-publication snapshot)
+
 # PayPower v0.6.0 consolidated P5 adoption — acceptance and HOLD
 2026-12-09. Adopted SPEC SHA-256 76800352ee4b5d88e4d80dae161b1ae962fdd41b7872032a388727ca8f3cbda7 by explicit GO, including revised G3a–G3c; no publication. Historical P5 checkpoint 9c54cc52a83554ceeb83ab7487625ecf2db0f06c and run 48306895123 (176/176, old G3 not met) remain immutable. One PayPower RWA. No separate consumer, acquisition activation, private CI data, new dependency/infrastructure, canonical changes or migration.
 
