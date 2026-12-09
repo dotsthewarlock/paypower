@@ -162,7 +162,7 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
  const title=reviewAccounts?reviewAccounts+' account(s) require review':'No actionable notice exceptions';
  item.append(node('p',title,reviewAccounts?'notice-review-title':'muted'));
  if(reviewAccounts)item.append(exceptions);
- const add=(d,n,label)=>{if(n){d.firstElementChild.textContent=label+' · '+n;item.append(d)}};
+ const add=(d,n,label)=>{if(n||d.childElementCount>1){d.firstElementChild.textContent=n?label+' · '+n:label;item.append(d)}};
  add(awaiting,awaitingCount,'Awaiting evidence refresh');add(conditional,conditionalCount,'Conditional exposure');add(scheduled,scheduledCount,'Awaiting posting');add(history,reconciledCount,'Reconciliation history');add(nsf,nsfCount,'Probable NSF evidence');add(historical,historicalCount,'Historical uncertainty');
  item.append(node('p','Derived matches are not stored confirmations. Evidence coverage and individual identity may remain uncertain.','muted'));
  return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting',conditionalCount+' conditional',...(awaitingCount?[awaitingCount+' awaiting evidence']:[])].join(' · '))};
