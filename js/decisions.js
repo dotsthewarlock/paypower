@@ -2,10 +2,8 @@
 import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives} from './engine.js';
 import {isMoney,isPosted} from './model.js';
 import {DURABLE_POLICY} from './policy.js';
-import {FINANCIAL_LIMITS} from './contracts.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';
-const RELOAD=FINANCIAL_LIMITS.reload;
-export const RELOAD_CAP=RELOAD.rolling.principal_limit_cents,CAUTION=800000,COBALT_CAP=250000;
+export const RELOAD_CAP=1000000,CAUTION=800000,COBALT_CAP=250000;
 const tz='America/Toronto';
 const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'});
 export const dayKey=t=>fmt.format(t);
@@ -16,7 +14,7 @@ export function monthBounds(t){
 }
 const expiry=paymentExpiry;
 // One elapsed 31-day reload planning window; never apply to Bill Pay velocity.
-export const loadExpiry=e=>Math.max(e.hi+RELOAD.rolling.duration_days*D+RELOAD.rolling.operational_buffer_seconds*1000+(e.date?1:0),e.date?localMidnight(e.date,RELOAD.rolling.date_only_offset_days):0);
+export const loadExpiry=e=>Math.max(e.hi+30*D+DURABLE_POLICY.reload_planning.known_timestamp_buffer_seconds*1000+(e.date?1:0),e.date?localMidnight(e.date,31):0);
 const validTime=t=>Number.isSafeInteger(t)&&Number.isFinite(new Date(t).getTime());
 const sum=(rows,fn)=>rows.reduce((a,r)=>a+fn(r),0);
 const positive=n=>Math.max(0,n);
@@ -112,7 +110,7 @@ export function reloadRoom(events,t,balance,settings){
   const used=loadUsage(events,t);
   const capacities=[DAILY_CAP-used.daily];
   if(settings.rolling)capacities.push(RELOAD_CAP-used.rolling);
-  if(settings.calendar)capacities.push(RELOAD.calendar_month.principal_limit_cents-used.monthly);
+  if(settings.calendar)capacities.push(RELOAD_CAP-used.monthly);
   const capRoom=positive(Math.min(...capacities));
   return {...used,limitRoom:capRoom,room:balance===null?null:positive(Math.min(capRoom,BALANCE_CAP-balance))};
 }
@@ -155,7 +153,7 @@ export function replayFunding(events,rows,loads,now,initial,settings,method,rese
    const upper=cash+sum(held,x=>x.debit)+headroomOffset;
    const fixed=usageAt(at);let daily=fixed.daily,monthly=fixed.monthly,rolling=fixed.rolling;
    for(const h of history){if(h.day===fixed.day)daily+=h.amount;if(h.month===fixed.month)monthly+=h.amount;if(h.expiry>at)rolling+=h.amount}
-   const room=Math.min(DAILY_CAP-daily,BALANCE_CAP-upper,settings.calendar?RELOAD.calendar_month.principal_limit_cents-monthly:Infinity,settings.rolling?RELOAD_CAP-rolling:Infinity);
+   const room=Math.min(DAILY_CAP-daily,BALANCE_CAP-upper,settings.calendar?RELOAD_CAP-monthly:Infinity,settings.rolling?RELOAD_CAP-rolling:Infinity);
    if(room<l.amount)return null;
    cash+=l.amount;history.push({day:fixed.day,month:fixed.month,expiry:loadExpiry({hi:at,date:null}),amount:l.amount});
   }
@@ -256,7 +254,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
   return {...optimized,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
 }
 export function monthCapacity(events,now,balance,settings,rows=[],headroomOffset=0){
-  const m=monthBounds(now),used=loadUsage(events,now),budget=positive(RELOAD.calendar_month.principal_limit_cents-used.monthly);
+  const m=monthBounds(now),used=loadUsage(events,now),budget=positive(RELOAD_CAP-used.monthly);
   // The three-color bar is the selected $10k monthly target; rolling-only capacity
   // is an independent upper bound. Balance and daily limits can reduce opportunity.
   if(balance===null||!Number.isSafeInteger(balance)||balance<0||balance>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||balance+headroomOffset>BALANCE_CAP||events.some(e=>e.lo>now))return {...used,available:null,restricted:null,rollingRoom:positive(RELOAD_CAP-used.rolling),reset:m.end,reason:'Unknown balance or future-dated reload evidence'};
@@ -345,7 +343,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  if(evidence.inventoryFallback?.length&&!reason)reason='Upcoming inventory stale or expired; refresh issuer evidence before adding a payment';
  const knownReserve=sum(evidence.commitments,r=>r.amount+r.fee);
  if(evidence.commitments.some(r=>r.card_id!==cardId))reason='Review funding ownership of existing reservations';
- if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
+ if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
  if(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(asOf)||asOf>now)reason='Balance unavailable or future-dated';
  if(!reason&&(lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
  if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
@@ -354,7 +352,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  const velocityBounds=paymentProgress([...evidence.events,...events],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const historicalEvents=evidence.events.filter(e=>e.snapshotHistorical),historicalRelease=historicalEvents.length?Math.max(...historicalEvents.map(e=>paymentExpiry(e,LIMITS.at(-1)))):null;
  const timingEvidence={historicalRelease,unresolvedFuture:entries.length>0||(evidence.residualGroups??[]).length>0||(evidence.inventoryFallback??[]).length>0};
- const provenance={...scenario,velocityBounds,timingEvidence,historicalProofs:evidence.historicalProofs??[],reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
+ const provenance={...scenario,velocityBounds,timingEvidence,reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
  return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:Math.max(0,evidence.uncertain.length-evidence.recentUncertain.length)};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
@@ -374,7 +372,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(exposure.conditional)warnings.push('Conditional on no unresolved notice executing after its modeled bound; refresh issuer evidence before paying');
   if(exposure.corroborated.length)warnings.push('Balance gaps corroborate possible payment exposure, not individual posting');
   if(exposure.reason)warnings.push(exposure.reason);
-  if(new Set(state.cards.map(c=>c.account_id)).size!==1||!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
+  if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
   if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D))warnings.push('Recent unexplained balance changes');
@@ -416,11 +414,11 @@ export function cobaltBudget(settings,now,plans=[]){
 }
 
 // No unrelated hypothetical payments compete for recommendation funding.
-export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null,sharedEvidence=null,sharedReport=null,sharedLoads=null,sharedSchedule=null,sharedExposure=null,evidenceTier='conditional'}={}){
+export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null,sharedEvidence=null,sharedReport=null,sharedLoads=null,sharedSchedule=null,sharedExposure=null}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
  if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
- const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now,DURABLE_POLICY,{tier:evidenceTier}),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
+ const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
  const exposure=sharedExposure??planningExposure(evidence,report,cardId,now,state),commitments=evidence.commitments;
  let existingFunding=null;
  const stop=reason=>({...fail(reason),exposure,commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
@@ -442,7 +440,7 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
    const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
    const funding=fundTimeline(history,rows,now,exposure.lower,settings,method,outside,true,true,exposure.headroomOffset);
    if(funding.complete&&funding.loads.every(l=>l.paymentKind==='suggestion'&&Date.parse(l.at)<Date.parse(l.deadline))){
-    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true,evidenceTier:evidence.tier??evidenceTier,exposure};
+    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true,exposure};
    }
   }
   if(exact)break;
@@ -457,19 +455,3 @@ export function paymentProgress(events,at,suggestion=null){
   return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
  });
 }
-
-
-// Isolated non-actionable comparison. The robust recommendation always keeps
-// possible rejected-attempt usage. Never feed this preview into funding actions.
-export function conditionalHistoricalRecommendation(state,cardId,settings,{now,amount=100000,method='in_store',evidence=null}={}){
- if(!Number.isSafeInteger(now))throw Error('Explicit evaluation time required');
- const card=state.cards.find(c=>c.card_id===cardId);if(!card)return null;
- const source=evidence??accountEvents(state,card.account_id,now),proofs=source.historicalProofs??[];
- if(!proofs.length)return null;
- const ids=new Set(proofs.filter(p=>p.modelConditioned===true&&p.actionable===false&&p.card_id===cardId).map(p=>p.noticeFingerprint));
- if(!ids.size)return null;
- const narrowed={...source,events:source.events.filter(e=>!e.snapshotHistorical||!ids.has(e.noticeFingerprint))};
- const r=recommendPayment(state,cardId,settings,{now,amount,method,sharedEvidence:narrowed});
- return {at:r.at,amount_cents:amount,model_conditioned:true,actionable:false,prerequisite:'Independent issuer evidence that rejected/ineligible attempts do not consume velocity',reason:r.reason,evidence_refs:proofs.flatMap(p=>p.evidenceRefs)};
-}
-
