@@ -4,6 +4,14 @@
 // A current verified empty inventory must establish terminal scope at the caller.
 const H=3600000;
 const EXPECTED=[[24,100000,5],[168,250000,10],[720,500000,15]];
+// Bound the whole proof scope before any notice is changed. No partial
+// best-witness release on cap exhaustion; independent proof costs are charged
+// conservatively across the entire scope.
+export function withinHistoricalProofBudget(noticeCount,postingCount){
+ if(!Number.isSafeInteger(noticeCount)||!Number.isSafeInteger(postingCount)||
+    noticeCount<0||noticeCount>128||postingCount<0||postingCount>128)return false;
+ return noticeCount*(4*postingCount*postingCount+8*postingCount+16)<=100000;
+}
 export function impossibleHistoricalExecution({lo,hi,amount,postings,windows}){
  if(!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||hi<lo||
     !Number.isSafeInteger(amount)||amount<1||amount>100000||
@@ -36,3 +44,4 @@ export function impossibleHistoricalExecution({lo,hi,amount,postings,windows}){
  }
  return null;
 }
+

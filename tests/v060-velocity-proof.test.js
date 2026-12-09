@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';
 import {join} from 'node:path';import {pathToFileURL} from 'node:url';import {execFileSync} from 'node:child_process';
 import {normalize} from '../js/model.js';import {fresh,effective,recordUpcoming} from '../js/workspace.js';
 import {accountEvents} from '../js/engine.js';import {recommendPayment} from '../js/decisions.js';import {defaults} from '../js/settings.js';
-import {impossibleHistoricalExecution} from '../js/adaptive-fifo-proof.js';
+import {impossibleHistoricalExecution,withinHistoricalProofBudget} from '../js/adaptive-fifo-proof.js';
 const H=3600000,D=24*H,P=100000,F=195,N=Date.parse('2026-12-08T16:00:00Z'),iso=t=>new Date(t).toISOString();
 const windows=[{duration_hours:24,principal_limit:100000,count_limit:5},{duration_hours:168,principal_limit:250000,count_limit:10},{duration_hours:720,principal_limit:500000,count_limit:15}];
 // Independent reference: check candidate start and all exact observed starts,
@@ -60,4 +60,12 @@ test('same normalized evidence: actual recommendation versus exact protected v05
    assert.equal(x.at,y.at);assert.equal(x.exposure.reserve,y.exposure.reserve);assert.equal(accountEvents(negative,'Synthetic',N).historicalProofs.length,0);
   }
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('whole proof scope work cap fails closed before any pruning',()=>{
+ assert.equal(withinHistoricalProofBudget(2,1),true);
+ assert.equal(withinHistoricalProofBudget(128,128),false);
+ assert.equal(withinHistoricalProofBudget(129,1),false);
+ assert.equal(withinHistoricalProofBudget(1,129),false);
+ assert.equal(withinHistoricalProofBudget(-1,1),false);
 });

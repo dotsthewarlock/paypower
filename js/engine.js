@@ -1,6 +1,6 @@
 import {isMoney,isPosted,isPending} from './model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
-import {impossibleHistoricalExecution} from './adaptive-fifo-proof.js';
+import {impossibleHistoricalExecution,withinHistoricalProofBudget} from './adaptive-fifo-proof.js';
 export const H=3600000,D=24*H,BUFFER=60000;
 export const LIMITS=Object.freeze(policyLimits(DURABLE_POLICY).map(Object.freeze));
 export const FEE=DURABLE_POLICY.bill_payment_fee_cents;
@@ -500,7 +500,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    // inventory and no later evidence. No change to cash or other snapshots.
    const proofScope=policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
    const priorPayments=proofScope?state.records.filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&paymentInterval(r.occurred_at,r.timestamp_precision).lo<=at):[];
-   const proofPostings=proofScope&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
+   const proofPostings=proofScope&&withinHistoricalProofBudget(before.length,priorPayments.length)&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
    for(const x of before){
     if(linked.has(x.record.fingerprint)||bounds.covered.has(x.record.fingerprint))continue;
     // An old creation can still have executed recently. Complete upcoming
@@ -605,4 +605,5 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
   const next=earliest(events,now,amount,now+30*D);
   return {windows,next,eligibleNow:next===now,warnings};
 }
+
 
