@@ -345,15 +345,25 @@
     "publication_completed": true,
     "source_rollback_expected_head": "metadata_successor_requires_guarded_revert"
   },
-  "current_release": "0.5.0",
+  "current_release": "0.5.1",
   "v051": {
     "version": "0.5.1",
-    "status": "isolated_candidate_pending_acceptance",
+    "status": "published_hosted_acceptance_hold",
     "scope": "C1-C4/G1-G6",
     "baseline": "d391e5ae539468d262dba8c96404019d66f8fbef",
     "baseline_probe": "99c0636190d827b0d6022d44cd2abcfac1571303",
     "baseline_run": 48218817999,
-    "checkpoint": "docs/v051-spec.md",
-    "publication_authorized": false
+    "checkpoint": "docs/validation.md",
+    "publication_authorized": false,
+    "candidate": "2b00c96a4a1f09007bded7b7ccb8dc116d72c3c8",
+    "acceptance_run": 48219076664,
+    "visual_artifact": 16244776413,
+    "static_release": "47532b4672adf4912d858f6dcdb92c55fca97d55",
+    "source_rollback": "d0ae39c2c3ca404cc40a25e2445a51358a44f3f9",
+    "pages_rollback": "528a236abd549e77007d34e3f30b308bd596308b",
+    "native_acceptance": "unverified",
+    "pages_run": 48219427648,
+    "publication_completed": true,
+    "source_rollback_expected_head": "rollback/paypower-v051-published-source"
   }
 }
