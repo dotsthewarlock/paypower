@@ -497,8 +497,6 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
   summary.append(detail)}box.dataset.refreshAt=String(r.at);
  }else{
   summary.append(node('strong',action.title,'action-title'),node('p',action.reason??'Funding could not be established','action-date'));
-  const evidence=d.exposure.provenance;
-  if(evidence&&evidence.possibleReserve+evidence.knownReserve>0){summary.append(node('p','Balance '+money(evidence.reportedBalance)+' · known reserve '+money(evidence.knownReserve)+' · possible reserve '+money(evidence.possibleReserve)+(evidence.shortfall?' · shortfall '+money(evidence.shortfall):''),'action-date'));if(evidence.conditionalReserve!==null&&evidence.conditionalReserve<evidence.possibleReserve)summary.append(node('p','Conditional correlation reserve '+money(evidence.conditionalReserve)+' · not actionable without evidence','action-date'));}
   if(action.notice){const reconcile=/bounded unresolved exposure|upcoming inventory stale|scheduled principal and fees/i.test(r.reason??'');summary.append(keyed(button(reconcile?'Verify upcoming payments':'Review payment notices',()=>go('records',reconcile?'upcoming-inventory':'pending-review',p.selected.card_id)),'review-'+p.id));}
 
  }
