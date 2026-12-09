@@ -1,9 +1,5 @@
 # PayPower MVP validation and release checkpoint
 
-## v0.4.9 — isolated operational reconciliation candidate pending
-
-[Specification](v049-spec.md). Candidate branch `candidate/v049-reconciliation`. R1–R7 prior evidence preserved; M1–M4/U1–U2/G1–G8 mandatory. Production v0.4.8 unchanged; no publication. Resume authorized GO after terminal hosted run, inspect exact screenshots, prepare exact guarded rollback and close HOLD.
-
 ## v0.4.8 — isolated reconciliation accepted — 2026-12-08
 
 **R1–R7 implemented; G1–G7 accepted in hosted synthetic scope; G8 exact-candidate readiness and guarded rollback verified; explicit publication authorized and exact revisions promoted. Pages deployment verified; HOLD restored.** [Specification](v048-spec.md).
