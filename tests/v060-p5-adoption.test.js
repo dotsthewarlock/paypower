@@ -98,3 +98,42 @@ test('V5 current successor inventory independently establishes outstanding prede
  assert.equal(p.knownReserve,P+F);assert.equal(p.reserve,0);assert.equal(p.available,300000-P-F);
  assert.equal(observed.records.find(x=>x.type==='bill_created').card_id,'old');
 });
+
+// Independent replay of a closed exact-time funded prefix, including load
+// windows, physical headroom and commitment precedence.
+test('V7/G3a independently verify fee-inclusive reload-dependent recommendation and pre-funded commitment; blocked negative',async()=>{
+ const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'});
+ const day=t=>dayFmt.format(t),month=t=>day(t).slice(0,7),scheduled=N+10*D;
+ const s=await state([row('reload',110000,N-2*D,110000),row('bill_created',80000,N-D,null,{scheduled_at:iso(scheduled),scheduled_precision:'second'})]);
+ const ev=createAccountEvaluation(s,N).evidence('A','conservative'),r=recommendPayment(s,'a',defaults(),{now:N,sharedEvidence:ev});
+ assert.notEqual(r.at,null);assert.ok(r.at>=scheduled+D);assert.equal(r.payment.funded,true);
+ assert.equal(r.rows.filter(x=>x.kind==='commitment').length,1);assert.equal(r.rows.find(x=>x.kind==='commitment').at,iso(scheduled));
+ assert.equal(r.loads.reduce((a,l)=>a+l.amount,0),100000);
+ let cash=110000,reserve=80195;const loadHistory=[{at:N-2*D,hi:N-2*D+59999,amount:110000}],payHistory=[];
+ const events=[...r.loads.map(l=>({...l,type:'load',t:Date.parse(l.at)})),...r.rows.map(p=>({...p,type:'payment',t:Date.parse(p.at)}))].sort((a,b)=>a.t-b.t);
+ for(const x of events){
+  if(x.type==='load'){
+   assert.ok(x.t>=N&&x.t<Date.parse(x.deadline));assert.equal(x.amount,x.count*50000);assert.equal(x.fee,x.count*695);assert.equal(x.paymentKind,'suggestion');
+   assert.ok(cash+x.amount<=1000000);
+   const rolling=loadHistory.filter(l=>l.at<=x.t&&l.hi+31*D>x.t).reduce((n,l)=>n+l.amount,0);
+   const daily=loadHistory.filter(l=>day(l.at)===day(x.t)).reduce((n,l)=>n+l.amount,0),monthly=loadHistory.filter(l=>month(l.at)===month(x.t)).reduce((n,l)=>n+l.amount,0);
+   assert.ok(rolling+x.amount<=1000000&&daily+x.amount<=1000000&&monthly+x.amount<=1000000);
+   loadHistory.push({at:x.t,hi:x.t,amount:x.amount});cash+=x.amount;
+  }else{
+   const lo=x.earliest?Date.parse(x.earliest):x.t,hi=x.latest?Date.parse(x.latest):x.t;
+   assert.ok(x.funded&&x.fee===195&&hi>=lo);
+   for(const [hours,cap,count] of [[24,100000,5],[168,250000,10],[720,500000,15]]){
+    const active=payHistory.filter(p=>p.lo<=hi&&p.hi+hours*H>lo);
+    assert.ok(active.reduce((n,p)=>n+p.amount,x.amount)<=cap&&active.length+1<=count);
+   }
+   if(x.kind==='commitment')reserve-=x.amount+x.fee;
+   assert.ok(cash>=x.amount+x.fee+reserve);cash-=x.amount+x.fee;payHistory.push({lo,hi,amount:x.amount});
+   assert.equal(x.projectedBalance,cash);
+  }
+ }
+ assert.equal(cash,29610);assert.equal(reserve,0);
+ const negative=await state([row('reload',50000,N-2*D,50000),s.records.find(x=>x.type==='bill_created')]);
+ const blocked=recommendPayment(negative,'a',defaults(),{now:N,sharedEvidence:createAccountEvaluation(negative,N).evidence('A','conservative')});
+ assert.equal(blocked.at,null);assert.equal(blocked.loads.length,0);
+ console.log('P5_G3A_FUNDING',JSON.stringify({committed:80195,reloads:100000,finalCash:cash,negativeBlocked:true,earliest:r.at}));
+});

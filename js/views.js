@@ -127,7 +127,7 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
   const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence,sharedReport:evaluation.report(p.selected.card_id)})):[];
   const p=reconciliationPresentation(evidence,recommendations);
   const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
-  for(const alias of evidence.fundingAliases??[])history.append(node('p',label+' · verified replacement funding: '+cardName(state.cards.find(c=>c.card_id===alias.origin_card_id))+' → '+cardName(state.cards.find(c=>c.card_id===alias.card_id))+' · current inventory confirms scheduled obligation','muted'));
+  for(const alias of evidence.fundingAliases??[])history.append(node('p',label+' · verified replacement funding: '+cardName(state.cards.find(c=>c.card_id===alias.origin_card_id))+' → '+cardName(state.cards.find(c=>c.card_id===alias.card_id))+' · current inventory supports matching scheduled exposure; individual historical identity remains conditional','muted'));
   for(const s of evidence.reconciliation.adaptive?.stabilization??[])if(s.consecutive_count>0)history.append(node('p',label+' · '+s.consecutive_count+'/'+s.threshold+' consecutive independently corroborated scheduled matches · '+s.status.replaceAll('_',' ')+'; not completeness or cash clearance.','muted'));
   if(evidence.historicalProofs?.length)history.append(node('p','Model-conditioned historical timing: rejected-attempt velocity remains possible. Conservative recommendation retained.','muted'));
   if(p.exceptions.length||p.warnings.length){
@@ -165,7 +165,7 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
  const add=(d,n,label)=>{if(n){d.firstElementChild.textContent=label+' · '+n;item.append(d)}};
  add(awaiting,awaitingCount,'Awaiting evidence refresh');add(conditional,conditionalCount,'Conditional exposure');add(scheduled,scheduledCount,'Awaiting posting');add(history,reconciledCount,'Reconciliation history');add(nsf,nsfCount,'Probable NSF evidence');add(historical,historicalCount,'Historical uncertainty');
  item.append(node('p','Derived matches are not stored confirmations. Evidence coverage and individual identity may remain uncertain.','muted'));
- return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting',conditionalCount+' conditional'].join(' · '))};
+ return {item,reviewAccounts,label:'Payment notices · '+(reviewAccounts?reviewAccounts+' account(s) require review':[reconciledCount+' reconciled',scheduledCount+' awaiting posting',conditionalCount+' conditional',...(awaitingCount?[awaitingCount+' awaiting evidence']:[])].join(' · '))};
 }
 export function renderRecords(root, state, selected, onFilter) {
   root.replaceChildren(node('h3','Transaction records','section-title'));
@@ -602,9 +602,9 @@ function paymentDetails(p,d,settings){
     compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),row('Conditional exposure reserve',money(d.exposure.reserve)),row('Conservative available funds',money(d.availableFunds)),row('Modeled balance bounds',money(d.exposure.lower)+' – '+money(d.exposure.upper)),node('p','Conditional dates assume unresolved notices do not execute after their modeled bound. Reported cash is allocated once; future reloads are not cash.','muted'),evidenceDetails(d,d.report));
     projectedProgress(more,d,settings,p.id);return more;
 }
-export function renderDashboard(root,view,go,settings,onSettings,now=Date.now()){
+export function renderDashboard(root,view,go,settings,onSettings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
   pageStart(root,'Overview',view,settings,onSettings,now,true);
-  const profiles=groupPlans(view,settings,now),grid=node('div',undefined,'grid decision-grid');
+  const profiles=groupPlans(view,settings,now,evaluation),grid=node('div',undefined,'grid decision-grid');
   const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0,projected:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funds available'],['scheduled','Await posting'],['projected','No funding window'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
   if(!profiles.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
@@ -614,9 +614,9 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now())
   }
   root.append(grid);inactiveProfiles(root,profiles,go);
 }
-export function renderReload(root,view,settings,onSettings,go,now=Date.now()){
+export function renderReload(root,view,settings,onSettings,go,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
   pageStart(root,'Reload',view,settings,onSettings,now,false);
-  const grid=node('div',undefined,'grid decision-grid'),plans=groupPlans(view,settings,now),combined=[];
+  const grid=node('div',undefined,'grid decision-grid'),plans=groupPlans(view,settings,now,evaluation),combined=[];
   root.append(batchSummary(plans));
   if(!plans.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of plans.filter(x=>x.data)){
@@ -664,8 +664,8 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
   const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset));
   item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restore via the unified importer. Cobalt snapshots replace only current-month eligible posted and pending totals.','muted'),actions);root.append(item);
 }
-export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now()){
-  const state=view.data,cards=profileCards(view),evaluation=createAccountEvaluation(state,now);
+export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
+  const state=view.data,cards=profileCards(view);
   root.replaceChildren(node('h2','Schedule','page-title'),node('p','Conditional timeline · ET · '+(scenario.mode==='hybrid'?'Immediate first, then overnight opportunities.':scenario.mode==='midnight'?'Overnight opportunities · 00:30–05:40 ET assumed.':'Manual eligibility at exact elapsed boundaries.'),'muted'));
   const controls=disclosure('Scenario settings','scenario'),amount=numberField(scenario.amount/100,0.01,1000,0.01,'Scenario principal CAD'),
     horizon=numberField(scenario.horizonDays,1,DURABLE_POLICY.projection.horizon_days,1,'Horizon days'),
@@ -740,8 +740,8 @@ function upcomingForm(view,handlers,now,evaluation){
  f.addEventListener('submit',event=>{event.preventDefault();if(!check.checked)return;const list=[...rows.children].map(r=>({day:r.querySelector('input[type=date]').value,amount_cents:Math.round(Number(r.querySelector('input[type=number]').value)*100)}));if(list.some(r=>!r.day||r.day<paymentDay(now))){handlers.onEvidenceError?.('Use today or a future verified Toronto date.');return}handlers.onUpcoming(select.value,list)});
  panel.append(f);return panel;
 }
-export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now()){
-  const evaluation=createAccountEvaluation(view.data,now),previous=root.querySelector('#pending-review'),wasOpen=previous?.open??false,previousReviews=Number(previous?.dataset.reviewAccounts??0);
+export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
+  const previous=root.querySelector('#pending-review'),wasOpen=previous?.open??false,previousReviews=Number(previous?.dataset.reviewAccounts??0);
   root.replaceChildren(node('h2','Activity','page-title'),upcomingForm(view,handlers,now,evaluation));
   const notices=renderPending(view,handlers.onResolve,settings,now,evaluation);
   const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.dataset.reviewAccounts=String(notices.reviewAccounts);pending.open=wasOpen||notices.reviewAccounts>previousReviews;root.append(pending);

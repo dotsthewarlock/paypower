@@ -374,7 +374,7 @@ function lineageSupports(links,notice,post){
  return false;
 }
 const RECONCILIATION_BUDGET=Symbol('reconciliation budget');
-function charge(work,n=1){if(work&&(work.transitions+=n)>ADAPTIVE_MODEL.inference.budget.transition_evaluations_per_account)throw RECONCILIATION_BUDGET}
+function charge(work,n=1){if(!work)return;if(n>ADAPTIVE_MODEL.inference.budget.transition_evaluations_per_account-work.transitions)throw RECONCILIATION_BUDGET;work.transitions+=n}
 function reconstructAccount(state,account,now,policy,work){
  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
  const rows=state.records.filter(r=>ids.has(r.card_id));
