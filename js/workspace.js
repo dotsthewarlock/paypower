@@ -1,5 +1,4 @@
-import {normalize,normalizeCard,normalizeRecord,normalizeResolution,empty,merge,MAX_BYTES,sha256} from './model.js';
-import {paymentDay} from './engine.js';
+import {normalize,normalizeCard,normalizeRecord,normalizeResolution,empty,merge,MAX_BYTES} from './model.js';
 export const FORMAT='paypower.workspace.v2', KEY='paypower.workspace.v2', LEGACY_KEY='paypower.jsonfirst.v1';
 const fail=m=>{throw Error(m)};
 const plain=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
@@ -24,7 +23,7 @@ export function activeChanges(changes) {
       fields(x.data,['target']);id(x.data.target);
       const index=active.findIndex(a=>a.id===x.data.target);if(index<0)fail('Correction is not active');
       active.splice(index,1);
-    }else if(['profile','register','card','resolution','plan','upcoming'].includes(x.kind)){
+    }else if(['profile','register','card','resolution','plan'].includes(x.kind)){
       active.push(x);
     }else fail('Unknown correction');
   }
@@ -60,40 +59,10 @@ function apply(state,profiles,x){
     if(d.after!==null)state.resolutions.push(copy(d.after));
   }
 }
-export const UPCOMING_FORMAT='paypower.upcoming.v1';
-const dayLabel=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s?s:fail('Invalid Toronto calendar date');
-export async function upcomingBasis(state,cardId){
- const card=state.cards.find(c=>c.card_id===cardId);if(!card)return null;
- const cards=state.cards.filter(c=>c.account_id===card.account_id).sort((a,b)=>a.card_id.localeCompare(b.card_id)),ids=new Set(cards.map(c=>c.card_id));
- const records=state.records.filter(r=>ids.has(r.card_id)).sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint)),fps=new Set(records.map(r=>r.fingerprint));
- const resolutions=state.resolutions.filter(r=>fps.has(r.pending_fingerprint)).sort((a,b)=>a.pending_fingerprint.localeCompare(b.pending_fingerprint));
- return sha256(JSON.stringify([cards,records,resolutions]));
-}
-function upcomingData(d){
- fields(d,['format','card_id','observed_at','timezone','complete','basis','rows']);
- if(d.format!==UPCOMING_FORMAT||d.timezone!=='America/Toronto'||d.complete!==true||typeof d.basis!=='string'||! /^[a-f0-9]{64}$/.test(d.basis)||!Array.isArray(d.rows)||d.rows.length>20)fail('Invalid complete upcoming-payment snapshot');
- const observed_at=iso(d.observed_at);
- return {format:UPCOMING_FORMAT,card_id:id(d.card_id),observed_at,timezone:d.timezone,complete:true,basis:d.basis,rows:d.rows.map(r=>{fields(r,['day','amount_cents']);if(!Number.isSafeInteger(r.amount_cents)||r.amount_cents<1||r.amount_cents>100000)fail('Invalid upcoming principal');return {day:dayLabel(r.day),amount_cents:r.amount_cents}})};
-}
-export async function recordUpcoming(w,cardId,rows,now=Date.now()){
- const view=await effective(w),card=view.data.cards.find(c=>c.card_id===cardId);
- if(!card||!eligible(card))fail('Choose an active card');
- if(!Number.isFinite(now)||now>Date.now()||!Array.isArray(rows)||rows.some(r=>dayLabel(r.day)<=paymentDay(now)))fail('Upcoming dates must be future Toronto calendar dates');
- return change(w,'upcoming',{format:UPCOMING_FORMAT,card_id:cardId,observed_at:new Date(now).toISOString(),timezone:'America/Toronto',complete:true,basis:await upcomingBasis(view.data,cardId),rows});
-}
-// Retains every other correction, including reversals; never silently mutates storage.
-export async function rollbackCompatible(w){
- const omitted=new Set(w.changes.filter(x=>x.kind==='upcoming').map(x=>x.id));
- return validate({...w,changes:w.changes.filter(x=>!omitted.has(x.id)&&!(x.kind==='undo'&&omitted.has(x.data.target)))});
-}
 export async function effective(w){
   const state=copy(w.source),profiles=new Map();
-  const active=activeChanges(w.changes);for(const x of active)if(x.kind!=='upcoming')apply(state,profiles,x);
+  for(const x of activeChanges(w.changes))apply(state,profiles,x);
   const data=await normalize(state);
-  const latest=new Map();for(const x of active.filter(x=>x.kind==='upcoming')){const prior=latest.get(x.data.card_id);if(!prior||x.data.observed_at>=prior.data.observed_at)latest.set(x.data.card_id,x)}
-  if([...latest.keys()].some(cardId=>!data.cards.some(c=>c.card_id===cardId)))fail('Upcoming observation references an unknown card');
-  const snapshots=await Promise.all([...latest.values()].map(async x=>({...x.data,id:x.id,basisValid:x.data.basis===await upcomingBasis(data,x.data.card_id)})));
-  Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
   for(const c of data.cards)if(!profiles.has(c.account_id))profiles.set(c.account_id,profileDefault(c.account_id));
   const list=[...profiles.values()].map(p=>{
     const cards=data.cards.filter(c=>c.account_id===p.id),candidates=cards.filter(eligible);
@@ -129,7 +98,7 @@ export async function validate(w){
       fields(d,['record']);const record=await normalizeRecord(d.record);
       if(record.type!=='payment_plan'||record.evidence_status!=='user'||record.amount_cents>100000||!record.scheduled_at)fail('Invalid plan');
       data={record};
-    }else if(x.kind==='upcoming'){data=upcomingData(d);if(data.observed_at>x.at)fail('Observation after correction time')}else data={target:id(d.target)};
+    }else data={target:id(d.target)};
     changes.push({id:x.id,at:x.at,kind:x.kind,data});
   }
   const next={format:FORMAT,source,changes};
