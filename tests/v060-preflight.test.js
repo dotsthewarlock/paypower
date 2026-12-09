@@ -80,7 +80,8 @@ test('actual v051 comparator: explicit date-only scheduled notices with continuo
  const data={at:r.at,reason:r.reason,reserve:r.exposure.reserve,available:r.exposure.available,windows:r.windows,payment:r.payment};
  console.log('BASELINE_DATE_ONLY',JSON.stringify(data));
  assert.equal(r.exposure.reserve,0);
- assert.ok(r.at===null||Date.parse(r.at)>=N);
+ assert.equal(r.at,N+7*D);assert.equal(r.payment.funded,true);assert.equal(r.exposure.available,399610);assert.equal(r.payment.projectedBalance,299415);
  // Coverage is query-window metadata, not proof of a complete transaction history.
  // Actual baseline result is recorded, not replaced with the closed-world oracle.
 });
+
