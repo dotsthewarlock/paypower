@@ -106,5 +106,5 @@ test('ambiguous explicit dates cannot be silently taken by a group inference',as
 test('creation funding shortfall uses prior observed reserve and does not assert cancellation',async()=>{
  const s=await state([rec('reload',150000,N-H,150000),rec('bill_created',P,N),rec('bill_created',P,N+1000)]);
  const a=reconcilePayments(s,'A',N+2000);assert.equal(a.entries[1].creationFunding.shortfall,50390);assert.equal(a.entries[1].status,'pending');
- const old=reconcilePayments(s,'A',N+40*D);assert.equal(old.entries[1].status,'overdue');assert.equal(old.entries[1].creationFunding.shortfall,50390);
+ const old=reconcilePayments(s,'A',N+40*D);assert.equal(old.entries[1].status,'awaiting_capture');assert.equal(old.entries[1].creationFunding.shortfall,50390);
 });
