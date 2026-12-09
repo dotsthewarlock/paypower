@@ -1,11 +1,8 @@
 import {isMoney,isPosted,isPending} from './model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
-import {FINANCIAL_LIMITS,ADAPTIVE_MODEL} from './contracts.js';
-import {adaptiveAlignment} from './adaptive-alignment.js';
-import {impossibleHistoricalExecution,withinHistoricalProofBudget} from './adaptive-fifo-proof.js';
 export const H=3600000,D=24*H,BUFFER=60000;
 export const LIMITS=Object.freeze(policyLimits(DURABLE_POLICY).map(Object.freeze));
-export const FEE=FINANCIAL_LIMITS.bill_pay.fee_cents;
+export const FEE=DURABLE_POLICY.bill_payment_fee_cents;
 const tz=DURABLE_POLICY.timezone;
 const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function parts(t){return Object.fromEntries(fmt.formatToParts(new Date(t)).filter(x=>x.type!=='literal').map(x=>[x.type,+x.value]));}
@@ -118,7 +115,7 @@ const dayDistance=(a,b)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:0
 const warmup=(state,t,policy)=>{
  const starts=state.coverage.map(c=>Date.parse(c.from)).filter(Number.isFinite);
  const first=starts.length?Math.min(...starts):state.records.reduce((n,r)=>Math.min(n,observed(r)),Infinity);
- return t<first+(policy===DURABLE_POLICY?ADAPTIVE_MODEL.inference.warmup_days:policy.reconciliation.warmup_days)*D;
+ return t<first+policy.reconciliation.warmup_days*D;
 };
 // A record's possible presence in each rolling window is [lo, hi + duration).
 // Checking each start inside the candidate span is sufficient: expirations only
@@ -375,20 +372,13 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   }
   return {record:p,forecast:f,status,creationFunding,triggerFunding,nsf,warmup:warmup(state,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
  });
- const reconciliation={entries,matches:result.matches,groups:result.groups};
- if(policy===DURABLE_POLICY)reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{intervalFor:interval,balanceReports:balances({cards:state.cards.filter(c=>ids.has(c.card_id)),records:rows.filter(r=>interval(r.occurred_at,r.timestamp_precision).hi<=now)}),nextForecast:(n,posts,anchor)=>{
-  if(n.scheduled_at)return forecastAt(n,[],policy);
-  const observedHistory=posts.map(p=>({...paymentInterval(p.occurred_at,p.timestamp_precision),amount:-p.amount_cents,kind:'posted'}));
-  const start=Math.max(observed(n)+1,anchor.observed_interval.hi+1),f=nextOvernight(observedHistory,start,n.amount_cents,start+policy.reconciliation.max_correlation_days*D,policy);
-  return f.at===null?null:{...f,day:paymentDay(f.lo),basis:'anchored'};
- }});
- return reconciliation;
+ return {entries,matches:result.matches,groups:result.groups};
 }
 export function effectiveMatches(state,now=Date.now()){
  return [...new Set(state.cards.map(c=>c.account_id))].flatMap(a=>reconcilePayments(state,a,now).matches);
 }
 export function unresolved(state,account,now=Date.now()){
- return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status)).map(e=>e.record);
+ return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled','probable_nsf'].includes(e.status)).map(e=>e.record);
 }
 export function matchCandidates(state,p){
  const account=state.cards.find(c=>c.card_id===p.card_id)?.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
@@ -443,8 +433,8 @@ export function exposureGroups(state,evidence,account,now){
  }
  return {groups:result,covered:seen};
 }
-function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy){
- const applied=[],fallback=[],settled=[],historicalProofs=[],globallyClaimed=new Set();
+function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation){
+ const applied=[],fallback=[],settled=[],globallyClaimed=new Set();
  const cards=state.cards.filter(c=>c.account_id===account);
  const outcomeGroups=new Map(reconciliation.groups.flatMap(g=>g.outcomes.map(id=>[id,g])));
  const matches=new Map(reconciliation.matches.map(m=>[m.posted_fingerprint,m.pending_fingerprint]));
@@ -505,11 +495,6 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    for(let i=uncertain.length-1;i>=0;i--)if(ids.has(uncertain[i].record.fingerprint))uncertain.splice(i,1);
    // Incomplete historical coverage still retains independent velocity-only
    // uncertainty. Never convert a possible historical execution into cash.
-   // Bounded proof path: exact policy, one confirmed active card, valid empty
-   // inventory and no later evidence. No change to cash or other snapshots.
-   const proofScope=current&&policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
-   const priorPayments=proofScope?state.records.filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&paymentInterval(r.occurred_at,r.timestamp_precision).lo<=at):[];
-   const proofPostings=proofScope&&withinHistoricalProofBudget(before.length,priorPayments.length)&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
    for(const x of before){
     if(linked.has(x.record.fingerprint)||bounds.covered.has(x.record.fingerprint))continue;
     // An old creation can still have executed recently. Complete upcoming
@@ -517,11 +502,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
     // execution date. Retain the possible execution through the fixed observation
     // boundary, independently of notice age; expire only by rolling policy.
     const lo=Math.min(observed(x.record)-120000,x.forecast?.lo??observed(x.record));
-    if(lo<=at&&at+30*D>now){
-     const proof=proofPostings&&x.record.type==='bill_created'&&x.record.evidence_status==='confirmed'&&x.record.timestamp_precision!=='date'&&!x.legacyConflict?impossibleHistoricalExecution({lo,hi:at,amount:x.record.amount_cents,postings:proofPostings,windows:policy.windows}):null;
-     if(proof)historicalProofs.push({...proof,noticeFingerprint:x.record.fingerprint,card_id:card.card_id,observed_at:s.observed_at,actionable:false,prerequisite:'Confirm whether rejected/ineligible attempts consume velocity'});
-     events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
-    }
+    if(lo<=at&&at+30*D>now)events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
    }
    for(const g of bounds.groups.filter(g=>g.card_id===card.card_id))for(let i=0;i<g.count;i++)events.push({lo:g.lo,hi:at,date:null,amount:g.amount,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,groupResidual:true});
    applied.push({card_id:card.card_id,observed_at:s.observed_at,expires:inventoryExpiry(s),ids:[...ids],count:current?remaining.length:0,current,settled:discharged.size});
@@ -553,8 +534,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
  }
  if(fallback.length)warnings.push('Upcoming inventory stale or expired; refresh issuer evidence before adding a payment');
  if(events.some(e=>e.snapshotHistorical))warnings.push('Historical execution uncertainty retained in velocity bounds; not an outstanding cash reservation');
- if(historicalProofs.length)warnings.push('Eligible historical execution excluded under modeled limits only; rejected-attempt velocity remains in conservative bounds');
- return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled,historicalProofs};
+ return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled};
 }
 export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY){
  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id)),events=[],warnings=[];
@@ -563,10 +543,10 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   if(t.lo>now){warnings.push('Future-dated posted payment');continue}
   if(t.hi>=now-31*D){events.push({...t,amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'});if(!isPosted(r))warnings.push('Uncertain payment evidence')}
  }
- const reconciliation=reconcilePayments(state,account,now,policy),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status));
+ const reconciliation=reconcilePayments(state,account,now,policy),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled','probable_nsf'].includes(e.status));
  for(const e of reconciliation.entries)if(e.status==='probable_nsf'&&e.nsf?.retained&&e.forecast.hi+720*H>now){
   events.push({...e.forecast,amount:e.record.amount_cents,kind:'uncertain',velocityOnly:true});
-  warnings.push('Provisional NSF attempt velocity; no observed debit. Retry exposure remains until terminal evidence.');
+  warnings.push('Provisional NSF velocity retention; no debit or funding reservation');
  }
  const pending=open.map(e=>e.record),commitments=[],uncertain=[];
  for(const e of open){
@@ -579,7 +559,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   }
  }
  const bounds=exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
- const {inventory,inventoryFallback,inventorySettled,historicalProofs}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
+ const {inventory,inventoryFallback,inventorySettled}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
  for(const x of uncertain)warnings.push(x.status==='overdue'?'Overdue scheduled notice; posting not reconciled':x.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  if(reconciliation.entries.some(e=>e.triggerFunding&&!inventoryIds.has(e.record.fingerprint)))warnings.push('NSF risk at modeled trigger; balance is insufficient; execution not confirmed');
@@ -591,7 +571,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
  for(const x of open){const p=x.record;if(!p.scheduled_at||inventoryIds.has(p.fingerprint))continue;const k=p.amount_cents+'|'+p.scheduled_at+'|'+p.scheduled_precision;if(seenExplicit.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seenExplicit.add(k)}
  const seen=new Set();
  for(const c of commitments){if(c.snapshot)continue;const k=c.card_id+'|'+c.amount+'|'+c.forecastDay;if(seen.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seen.add(k)}
- return {events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,historicalProofs,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
+ return {events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
 }
 // Recorded-minute operational boundary for payments; date-only remains conservative. Reload intervals unchanged.
 function windowUsage(events,end,w){let active=events.filter(e=>velocityActive(e,w,end));return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}
@@ -614,7 +594,3 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
   const next=earliest(events,now,amount,now+30*D);
   return {windows,next,eligibleNow:next===now,warnings};
 }
-
-
-
-

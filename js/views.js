@@ -93,8 +93,8 @@ function noticeEvidence(e,account,state,records,onResolve){
  const r=e.record,detail=node('div',undefined,'notice-item');
  const status=e.inventoryCovered?'Historical notice · current inventory recorded':e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
  detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
- if(e.warmup)detail.append(node('p','Initial 35-day warm-up · prior rolling history may be missing','muted'));
- if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional attempt velocity; no observed debit. Retry remains reserved unless terminal evidence supports closure.':'No retained velocity assumption.'),'muted'));
+ if(e.warmup)detail.append(node('p','Initial 30-day warm-up · prior rolling history may be missing','muted'));
+ if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Provisional velocity-only exposure; no debit or funding reservation.':'No retained velocity assumption.'),'muted'));
  if(e.triggerFunding)detail.append(node('p','NSF risk near modeled trigger: '+money(e.triggerFunding.shortfall)+' shortfall; not a confirmed failure','caution-text'));
  if(e.creationFunding?.shortfall)detail.append(node('p','Possible funding shortfall at creation: '+money(e.creationFunding.shortfall)+' · not proof of failure or cancellation','muted'));
  if(e.group&&!e.group.full)detail.append(node('p',(e.group.necessarilyCovered.includes(r.fingerprint)?'Covered in every maximum correlation assignment':'Competing residual identity')+' · conditional, not an individual match','muted'));
@@ -123,8 +123,6 @@ function renderPending(view,onResolve,settings,now=Date.now()){
   const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence})):[];
   const p=reconciliationPresentation(evidence,recommendations);
   const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
-  for(const s of evidence.reconciliation.adaptive?.stabilization??[])if(s.consecutive_count>0)history.append(node('p',label+' · '+s.consecutive_count+'/'+s.threshold+' consecutive independently corroborated scheduled matches · '+s.status.replaceAll('_',' ')+'; not completeness or cash clearance.','muted'));
-  if(evidence.historicalProofs?.length)history.append(node('p','Model-conditioned historical timing: rejected-attempt velocity remains possible. Conservative recommendation retained.','muted'));
   if(p.exceptions.length||p.warnings.length){
    reviewAccounts++;const section=node('section',undefined,'notice-exception');
    section.append(node('h4',label+' · review required'));
@@ -807,4 +805,3 @@ export function renderManagement(root,view,handlers){
   registration.append(f,node('p','Register only cards supported by your own evidence. This does not create an issuer account.','muted'));
   root.append(registration);
 }
-
