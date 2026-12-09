@@ -138,7 +138,7 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
   const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
   if(evidence.forwardModel){
    if(p.warnings.length){reviewAccounts++;const section=node('section',undefined,'notice-exception');section.append(node('h4',label+' · review required'));for(const w of p.warnings)section.append(node('p',w));exceptions.append(section)}
-   if(p.historical.length){historicalCount+=p.historical.length;const detail=disclosure(label+' · '+p.historical.length+' historical notices','forward-history-'+account);detail.append(node('p','Historical attribution is optional. Actual postings govern usage; modeled terminal notices do not reserve current cash.','muted'));for(const e of p.historical)detail.append(noticeEvidence(e,label,state,records,onResolve));historical.append(detail)}
+   if(p.historical.length){historicalCount+=p.historical.length;const detail=disclosure(label+' · '+p.historical.length+' historical notices','forward-history-'+account);detail.append(node('p','Historical attribution is optional. Actual postings and modeled scheduled attempts govern usage; terminal notices do not reserve current cash.','muted'));for(const e of p.historical)detail.append(noticeEvidence(e,label,state,records,onResolve));historical.append(detail)}
    for(const e of p.awaiting){awaitingCount++;awaiting.append(noticeEvidence(e,label,state,records,onResolve))}
    for(const e of p.conditional){conditionalCount++;conditional.append(noticeEvidence(e,label,state,records,onResolve))}
    for(const c of evidence.commitments){scheduledCount++;scheduled.append(row(label+' · '+commitmentDate(c),money(c.amount)))}
@@ -431,7 +431,7 @@ export function billPayPreview(d,now){
   const posted=d.recent?.[0],past=posted?[{state:'completed',at:Date.parse(posted.occurred_at),amount:-posted.amount_cents}]:[];
   const modeled=d.modeledExecutions.filter(e=>e.hi<now).sort((a,b)=>b.hi-a.hi)[0];
   if(modeled&&(!past.length||modeled.hi>past[0].at))past.push({state:'modeled',at:modeled.hi,amount:modeled.amount,outcome:modeled.outcome});
-  const rows=d.rows.filter(r=>Date.parse(r.at)>=now).slice(0,4).map(r=>({state:r.kind==='commitment'?'scheduled':r.funded?'ready':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));
+  const rows=d.rows.filter(r=>Date.parse(r.at)>=now).slice(0,4).map(r=>({state:r.kind==='commitment'?'scheduled':r.funded&&!r.standard_reload_count?'ready':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));
   return [...past.slice(-1),...rows];
  }
  const principal=DURABLE_POLICY.preferred_payment_principal;
@@ -626,7 +626,7 @@ function paymentDetails(p,d,settings){
     for(const w of d.schedule.windows)more.append(row(windowName(w.hours),money(w.used)+' / '+money(w.cap)+' · '+w.count+'/'+w.countCap));
     more.append(row('7d / 30d funded projection',money(d.totals7.principal)+' / '+money(d.totals30.principal)),row('7d / 30d limit-only opportunities',d.totals7.opportunities+' / '+d.totals30.opportunities),node('p','Projection horizons include their exact endpoints; a payment at expiry can be included without exceeding a rolling limit.','muted'));
     const meters=node('div',undefined,'compact-meters');for(const w of d.currentProgress.filter(w=>settings.filter==='all'||lim.includes(w.hours)))meters.append(progressMeter(w,settings));if(settings.filter==='limiter'&&!lim.length)meters.append(node('p','No modeled rolling limiter','muted'));more.append(node('h4','Detailed rolling utilization'),meters);
-    compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),row('Conditional exposure reserve',money(d.exposure.reserve)),row('Conservative available funds',money(d.availableFunds)),row('Modeled balance bounds',money(d.exposure.lower)+' – '+money(d.exposure.upper)),node('p','Forward dates are conditional. Actual postings govern usage; allocations are not issuer holds. Reported cash is allocated once; future reloads are not cash.','muted'),evidenceDetails(d,d.report));
+    compactHistory(more,d);more.append(row('Reserved commitments',money(d.knownReserve)),row('Unresolved notice exposure',money(d.unknownExposure)),row('Conditional exposure reserve',money(d.exposure.reserve)),row('Conservative available funds',money(d.availableFunds)),row('Modeled balance bounds',money(d.exposure.lower)+' – '+money(d.exposure.upper)),node('p','Forward dates are conditional. Actual postings and modeled attempts govern usage; allocations are not issuer holds. Reported cash is allocated once; future reloads are not cash.','muted'),evidenceDetails(d,d.report));
     projectedProgress(more,d,settings,p.id);return more;
 }
 export function renderDashboard(root,view,go,settings,onSettings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
@@ -712,9 +712,9 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const c=profile.selected,projection=forwardForecast(state,c.card_id,settings,{now,amount:scenario.amount,horizonDays:scenario.horizonDays,method:scenario.method,mode:scenario.mode,
       balanceOverride:scenario.overrideCard===c.card_id?scenario.balanceOverride:null,evaluation});
     const item=card(profile.label+' · •'+c.card_last4);
-    item.append(node('p',projection.fundedComplete?'Conditional funded schedule':'Funding incomplete or unknown',projection.warnings.length?'warn':'muted'),
+    item.append(node('p',projection.fundedComplete?'Modeled funded schedule':'Funding incomplete or unknown',projection.exposure.reason?'warn':'muted'),
       row('Month-end potential',money(projection.capacity.available)),
-      row('Known reserve',money(projection.knownReserve)),row('Unresolved exposure',money(projection.unknownExposure)),row('Conditional exposure reserve',money(projection.exposure.reserve)),row('Available funds',money(projection.availableFunds)),
+      row('Scheduled allocations',money(projection.knownReserve)),row('Unresolved exposure',money(projection.unknownExposure)),row('Available funds',money(projection.availableFunds)),
       row('Modeled payment opportunities',String(projection.projected.length)),
       row('Weekly planning target','$2,000 (not a cap)'),evidenceDetails(projection,null));
     overview.append(item);
@@ -781,7 +781,7 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
   }
   if(!view.data.resolutions.length)resolutions.append(node('p','No manual resolutions.','muted'));
   root.append(resolutions);
-  const tr=transfers(view.data),transfer=disclosure('Transfer evidence','transfers');
+  const tr=transfers(view.data,true),transfer=disclosure('Transfer evidence','transfers');
   transfer.append(row('Matched pairs',String(tr.pairs.length)),row('Unpaired events',String(tr.unpaired.length)));
   for(const pair of tr.pairs)transfer.append(row('•'+pair.from.card_last4+' → •'+pair.to.card_last4+(pair.linked?'':' · lineage requires review'),money(pair.amount)));
   root.append(transfer);
@@ -853,6 +853,7 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  const next=d.rows.find(x=>x.kind==='commitment'&&Date.parse(x.at)>=now);
  const head=node('div',undefined,'action-primary'),shown=next&&(!r.payment||next.at<r.payment.at)?next:r.payment;
  if(shown){const label=shown.kind==='commitment'?(shown.snapshot||shown.basis==='explicit'?'Scheduled':'Scheduled · modeled'):'Next available payment';head.dataset.at=shown.at;head.append(node('span',label,'action-label'),node('strong',opportunityLabel(Date.parse(shown.at),now,Boolean(shown.latest)),'action-title'));summary.append(head)}
+ if(shown?.kind==='commitment')summary.append(node('p',money(shown.amount)+' scheduled · '+(shown.funded?'Funding covered':'Funding requires review'),'action-date'));
  if(r.at!==null){const amount=r.loads.reduce((n,l)=>n+l.amount,0);summary.append(node('p',(shown?.kind==='commitment'?'Next additional opportunity '+shortDate(r.at)+' · ':'')+money(r.payment.amount)+' payment · '+(amount?'Reload '+money(amount):'No additional reload'),'action-date'));
  const list=node('ol',undefined,'action-list');for(const row of d.rows.filter(x=>x.funded).slice(0,3)){for(const l of d.loads.filter(l=>l.deadline===row.at)){const line=node('li',undefined,'action-line');line.append(node('span','Reload '+money(l.amount)),node('span',shortDate(Date.parse(l.at))));list.append(line)}const line=node('li',undefined,'action-line');line.append(node('span',(row.kind==='commitment'?'Scheduled ':'Available ')+money(row.amount)),node('span',shortDate(Date.parse(row.at))));list.append(line)}summary.append(list);
  }else if(action.kind!=='scheduled')summary.append(node('p',action.title+' · '+(r.reason??'Funding not established'),'action-date'));
@@ -862,6 +863,6 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),row('Modeled cash',money(d.exposure.lower)),row('Next safe overnight',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p','Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));summary.append(detail);
  box.append(summary);
  if(dashboardNow!==null){reloadOverview(box,d);overnightPreview(box,d,now);utilizationOverview(box,d)}
- const times=[r.at,...d.commitments.map(c=>Date.parse(c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));
+ const times=[r.at,...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));
  item.append(box);
 }

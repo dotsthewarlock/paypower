@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalize} from '../js/model.js';
 import {fresh,change,effective,recordUpcoming} from '../js/workspace.js';
-import {createProspectiveEvaluation,localMidnight,paymentDay,paymentExpiry,velocityActive,LIMITS,D,H} from '../js/engine.js';
+import {createProspectiveEvaluation,localMidnight,paymentDay,paymentExpiry,velocityActive,transfers,LIMITS,D,H} from '../js/engine.js';
 import {prospectiveForecast,forwardForecast,decisions,reloadEvents,cobaltBudget} from '../js/decisions.js';
 import {billPayPreview,reloadBatches} from '../js/views.js';
 import {defaults} from '../js/settings.js';
@@ -35,7 +35,7 @@ test('G2/G3/G5: elapsed prospective schedules advance cash and rolling usage; P1
  assert.equal(a.recommendation.at,t('2026-12-14T06:35:00'));assert.equal(paymentDay(a.schedule.overnight.at),'2026-12-15');assert.equal(a.recommendation.loads.reduce((n,l)=>n+l.amount,0),100000);
  assert.equal(b.currentProgress[2].used,498000);assert.equal(b.exposure.lower,51025);assert.equal(b.recommendation.at,t('2026-12-13T05:35:00'));assert.equal(b.recommendation.loads.reduce((n,l)=>n+l.amount,0),50000);assert.equal(b.modeledExecutions.length,0);assert.equal(b.failedAttemptSensitivity,undefined);
  assert.equal(v.reconstructions,2);assert.equal(JSON.stringify(s),before);safe(a);safe(b);
- for(const d of [a,b])assert.equal(billPayPreview(d,N).find(x=>x.state==='ready').at,d.recommendation.at);
+ for(const d of [a,b])assert.equal(billPayPreview(d,N).find(x=>x.state==='ready'||x.state==='funding').at,d.recommendation.at);
  console.log('V071_EQUIVALENT_CASES',JSON.stringify({aCash:a.exposure.lower,aAt:iso(a.recommendation.at),aOvernight:paymentDay(a.schedule.overnight.at),bAt:iso(b.recommendation.at),b30d:b.currentProgress[2].used}));
 });
 test('G4: modeled NSF is a full failed attempt, not partial debit, cash hold or retry',async()=>{
@@ -77,7 +77,7 @@ test('I1–I9: bidirectional independence across velocity, reloads, commitments,
    [...otherRows,rec(changed,'bill_payment',-P,N-H),rec(changed,'bill_fee',-F,N-H)],
    [...otherRows,rec(changed,'reload',900000,N-2*H,900000)],
    [...otherRows,notice(changed,N-3*H,N+2*D)],
-   [...otherRows,rec(changed,'card_status_notice',null,N-60000)],
+   [...otherRows,rec(changed,'card_status_notice',null,N-60000,null,{posted:false})],
    [...otherRows,rec(changed,'reload',50000,N-60000,50000)],
    [...otherRows,rec(changed,'reload',50000,N-60000,40000),rec(changed,'reload',60000,N-60000,60000)],
    [...otherRows,notice(changed,N-4*H,N+3*D),rec(changed,'bill_cancelled',P,N-4*H+30000)]
@@ -109,4 +109,21 @@ test('G6/G8: portable contract matches UI model; aggregation is downstream only'
  assert.equal(out.recommendation.at,iso(a.recommendation.at));assert.equal(out.exposure.balanceLower,a.exposure.lower);assert.equal(out.recommendation.actionable,false);
  const plans=[{profile:{id:A.account_id,label:'A'},data:a},{profile:{id:B.account_id,label:'B'},data:b}];
  reloadBatches(plans);cobaltBudget(config,N,[...a.loads.map(x=>({...x,profile:'A'})),...b.loads.map(x=>({...x,profile:'B'}))]);assert.deepEqual(summary(a),before);
+});
+
+test('G2/G3: inferred schedules become elapsed at original overnight intervals, without retry or duplicate cash',async()=>{
+ const s=await source([A],[rec(A,'reload',205000,t('2026-12-05T20:00:00'),205000),rec(A,'bill_created',P,t('2026-12-06T22:00:00')),rec(A,'bill_created',P,t('2026-12-08T22:00:00'))]);
+ const before=forecast(s,A,{now:t('2026-12-08T23:00:00')});
+ assert.equal(before.modeledExecutions.length,1);assert.equal(before.commitments.length,1);
+ assert.equal(before.commitments[0].forecastDay,'2026-12-09');assert.equal(before.knownReserve,P+F);
+ const after=forecast(s,A);
+ assert.equal(after.modeledExecutions.length,2);assert.equal(after.knownReserve,0);assert.equal(after.exposure.reserve,0);assert.equal(after.exposure.lower,4610);
+ assert.equal(after.modeledExecutions[1].fingerprint,before.commitments[0].fingerprint);assert.equal(after.modeledExecutions[1].hi,Date.parse(before.commitments[0].latest));
+ assert.equal(after.currentProgress[1].used,2*P);assert.equal(paymentDay(after.recommendation.at),'2026-12-14');assert.equal(paymentDay(after.schedule.overnight.at),'2026-12-15');
+ const posted=await source([A],[...s.records,rec(A,'bill_payment',-P,t('2026-12-09T05:35:00'),4610),rec(A,'bill_fee',-F,t('2026-12-09T05:35:00'),4610)]);
+ const refreshed=forecast(posted,A);assert.equal(refreshed.exposure.lower,4610);assert.equal(refreshed.currentProgress[1].used,2*P);assert.equal(refreshed.modeledExecutions.length,1);
+});
+test('I10: activity transfer candidates never pair across logical accounts',async()=>{
+ const s=await source([A,B],[rec(A,'reissue_transfer',-P,N-H,0,{transfer_id:'pair1'}),rec(B,'reissue_transfer',P,N-H,P,{transfer_id:'pair1'})]);
+ const r=transfers(s,true);assert.equal(r.pairs.length,0);assert.equal(r.unpaired.length,2);
 });
