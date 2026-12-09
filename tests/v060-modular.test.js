@@ -51,3 +51,24 @@ test('F7/F8: future cutoff and independent roots, no forecast as evidence',async
  const s=await fixture(7),a=reconcilePayments(s,'A',N-10*D).adaptive;
  assert.ok(a.anchors.length<7);assert.ok(a.anchors.every(x=>x.observed_interval.hi<=N-10*D&&x.dependency_anchor_ids.length===0));
 });
+
+import {reconcile} from '../js/reconciliation.js';
+test('F10 portable result: canonical identities, exact required fields, no source mutation and deterministic adapter',async()=>{
+ const s=await fixture(6),before=JSON.stringify(s),opts={asOf:N,accountId:'A',cardId:'a'};
+ const result=await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts);
+ assert.ok(ADAPTIVE_MODEL.result_contract.required_fields.every(k=>Object.hasOwn(result,k)));
+ assert.equal(result.stabilization[0].consecutive_count,6);assert.equal(result.recommendation.actionable,false);
+ assert.equal(result.robust_available_cents,null);assert.equal(result.fallback.active,true);
+ assert.equal(JSON.stringify(s),before);
+ const reordered=await reconcile({...s,records:[...s.records].reverse()},FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts);
+ assert.deepEqual(reordered,result);
+ await assert.rejects(reconcile(s,FINANCIAL_LIMITS,{...ADAPTIVE_MODEL,model_revision:'unsupported'},opts),/Unsupported/);
+ const past=await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,{...opts,asOf:N-10*D});
+ assert.ok(past.anchors.every(a=>a.observed_interval.hi<=N-10*D));
+});
+test('F7: balance discontinuity cannot independently stabilize six roots',async()=>{
+ const s=await fixture(6);const rows=s.records.map(x=>{const y={...x};delete y.fingerprint;if(y.type==='bill_payment'&&Date.parse(y.occurred_at)===N-16*D)y.reported_balance_cents-=1;return y});
+ const broken=await normalize({...s,records:rows});
+ const a=reconcilePayments(broken,'A',N).adaptive;
+ assert.ok(a.stabilization[0].consecutive_count<6);
+});

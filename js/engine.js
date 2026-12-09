@@ -376,7 +376,7 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   return {record:p,forecast:f,status,creationFunding,triggerFunding,nsf,warmup:warmup(state,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
  });
  const reconciliation={entries,matches:result.matches,groups:result.groups};
- if(policy===DURABLE_POLICY)reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{nextForecast:(n,posts,anchor)=>{
+ if(policy===DURABLE_POLICY)reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{intervalFor:interval,balanceReports:balances({cards:state.cards.filter(c=>ids.has(c.card_id)),records:rows.filter(r=>interval(r.occurred_at,r.timestamp_precision).hi<=now)}),nextForecast:(n,posts,anchor)=>{
   if(n.scheduled_at)return forecastAt(n,[],policy);
   const observedHistory=posts.map(p=>({...paymentInterval(p.occurred_at,p.timestamp_precision),amount:-p.amount_cents,kind:'posted'}));
   const start=Math.max(observed(n)+1,anchor.observed_interval.hi+1),f=nextOvernight(observedHistory,start,n.amount_cents,start+policy.reconciliation.max_correlation_days*D,policy);
@@ -388,7 +388,7 @@ export function effectiveMatches(state,now=Date.now()){
  return [...new Set(state.cards.map(c=>c.account_id))].flatMap(a=>reconcilePayments(state,a,now).matches);
 }
 export function unresolved(state,account,now=Date.now()){
- return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled','probable_nsf'].includes(e.status)).map(e=>e.record);
+ return reconcilePayments(state,account,now).entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status)).map(e=>e.record);
 }
 export function matchCandidates(state,p){
  const account=state.cards.find(c=>c.card_id===p.card_id)?.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
@@ -507,7 +507,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    // uncertainty. Never convert a possible historical execution into cash.
    // Bounded proof path: exact policy, one confirmed active card, valid empty
    // inventory and no later evidence. No change to cash or other snapshots.
-   const proofScope=policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
+   const proofScope=current&&policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
    const priorPayments=proofScope?state.records.filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&paymentInterval(r.occurred_at,r.timestamp_precision).lo<=at):[];
    const proofPostings=proofScope&&withinHistoricalProofBudget(before.length,priorPayments.length)&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
    for(const x of before){
@@ -614,6 +614,7 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
   const next=earliest(events,now,amount,now+30*D);
   return {windows,next,eligibleNow:next===now,warnings};
 }
+
 
 
 
