@@ -44,7 +44,7 @@ test('equal amounts ambiguous, no double-count or silent auto-match; manual canc
 });
 test('overdue date is anchored, not rolled forward; bounded recent exposure yields conditional planning',async()=>{
  const s=await state(),later=localMidnight('2026-12-07')+1000,e=accountEvents(s,'A',later);
- assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'overdue');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');const bounded=recommendPayment(s,'a',settings,{now:later});assert.notEqual(bounded.at,null);assert.equal(bounded.exposure.reserve,100195);assert.equal(bounded.exposure.available,49805);assert.equal(bounded.exposure.conditional,true);
+ assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'awaiting_capture');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');const bounded=recommendPayment(s,'a',settings,{now:later});assert.notEqual(bounded.at,null);assert.equal(bounded.exposure.reserve,100195);assert.equal(bounded.exposure.available,49805);assert.equal(bounded.exposure.conditional,true);
  const old=accountEvents(s,'A',later+31*D);assert.equal(old.recentUncertain.length,0);assert.equal(old.uncertain.length,1);
 });
 test('balance shortfall is reconciliation warning, never a reload for scheduled payment',async()=>{

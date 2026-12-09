@@ -22,6 +22,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff --exit-code 79050b781ed9c8e30cce3f86c33c52c372d05f94 HEAD -- js/model.js js/policy-data.js js/workspace.js js/settings.js index.html package.json lib companion docs/bill-pay-velocity-rules.json docs/transaction-schema.json
           cd docs/v060-contracts
-          printf '%s\n' '7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9  financial-limits.json' '817507d62853018deefa5e77b180551faa311bb421a955d095ede7800e1fd15a  reconciliation-model.json' '627e381dbd353225af0e2718de35deb513ddfd8f80d7c8178e3bd27e996ef710  transaction-contract.json' | sha256sum -c -
+          printf '%s\n' '7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9  financial-limits.json' '9d566c502562f39131d056bf4039b108880cafb553fe9d6d03e705ec508349b6  reconciliation-model.json' '627e381dbd353225af0e2718de35deb513ddfd8f80d7c8178e3bd27e996ef710  transaction-contract.json' | sha256sum -c -
           cd ../..
           node --test tests/*.test.js

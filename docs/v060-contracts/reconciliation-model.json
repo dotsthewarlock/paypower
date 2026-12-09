@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "artifact_type": "reconciliation_model_contract",
   "model_id": "paypower.reconciliation.adaptive_fifo",
-  "model_revision": "0.6.0-proposal.3",
-  "status": "proposed_unimplemented_unvalidated",
+  "model_revision": "0.6.0-proposal.5",
+  "status": "partial_integrated_proof_not_accepted",
   "owner": "PayPower",
   "consumer": "RWA (proposed adoption; separate authority)",
   "supersedes_model_for_new_development": "paypower.reconciliation.adaptive_fifo@0.6.0-proposal.2",
@@ -99,7 +99,7 @@
       "aggregate_terminal",
       "waiting",
       "ready",
-      "retry_possible",
+      "terminal_classification_uncertain",
       "unresolved",
       "contradictory"
     ],
@@ -199,7 +199,7 @@
       "name": "terminal_closure_and_risk",
       "responsibilities": [
         "high-confidence inferred resolution",
-        "NSF and retries",
+        "Terminal NSF and classification uncertainty",
         "aggregate closure",
         "financial evidence tiers"
       ],
@@ -217,7 +217,7 @@
         {
           "id": "M3.3",
           "kind": "hard",
-          "rule": "NSF requires eligible elapsed attempt window, fee-inclusive upper balance below required throughout all admissible attempts, corroborated continuity and bracketing observations, no compatible success, terminal/no-retry evidence. Retain one principal+fee reserve if retry feasible; preserve existing provisional attempt velocity. No invented debit."
+          "rule": "User-directed terminal NSF and attempted-velocity premise: no automatic repeat attempt. Probable NSF needs elapsed captured eligible interval, insufficient fee-inclusive cash throughout the modeled tolerance window, bracketing continuity, no competing compatible success, and subsequent funded distinct outcome. Conditional terminal classification releases cash, retains one inferred attempt within ordinary windows; conservative classification uncertainty retains one unresolved obligation instead, never a second attempt alias. No invented debit. Premise is not independently verified issuer policy."
         },
         {
           "id": "M3.4",
@@ -399,7 +399,7 @@
       "anchor_conflict",
       "out_of_tolerance",
       "cascade_detected",
-      "retry_possible",
+      "terminal_classification_uncertain",
       "nsf_evidence_insufficient",
       "balance_discontinuity",
       "budget_exhausted",
@@ -445,7 +445,7 @@
     },
     {
       "id": "F4",
-      "case": "terminal NSF, alternate success, low creation only, intervening credit, uncertain retry",
+      "case": "terminal NSF, alternate success, low creation only, intervening credit, uncertain terminal classification",
       "assertion": "Reserve remains when terminal failure not established; keep provisional attempt usage; no debit."
     },
     {

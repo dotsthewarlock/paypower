@@ -16,7 +16,7 @@ function continuousSegments(coverage,asOf){
 export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecast=null,balanceReports=[],intervalFor=null}={}){
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
  const byId=new Map(state.records.filter(r=>ids.has(r.card_id)&&time(r)<=asOf).map(r=>[r.fingerprint,r]));
- const segments=continuousSegments(state.coverage??[],asOf);
+ const segments=continuousSegments(new Set(state.cards.map(c=>c.account_id)).size===1?state.coverage??[]:[],asOf);
  const anchors=[],stabilization=[],candidates=[],segmentBounds=[],work={transitions:0},invalidations=[];
  const result=(fallback=null)=>({modelRevision:ADAPTIVE_MODEL.model_revision,anchors:fallback?[]:anchors,stabilization:fallback?[]:stabilization,candidates:fallback?[]:candidates,segmentBounds:fallback?[]:segmentBounds,invalidations,workCounters:work,fallback,openingQueueUnknown:true,financialClosureAuthorized:false,knowledgeAsOfExact:false});
  if(!Number.isSafeInteger(asOf))return result('invalid_as_of');
@@ -82,7 +82,7 @@ export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecas
    for(let i=0;i<between.length;i++){const c=byNotice.get(between[i].record.fingerprint);c.next_independent_anchor_id=b.anchor.anchor_id;c.position_basis='conditional_closed_segment';for(const o of c.alternatives){if(!rank.has(o.outcome_fingerprint))continue;o.position_offset=rank.get(o.outcome_fingerprint)-i;o.tolerated=o.tolerated||Math.abs(o.position_offset)<=cfg.scheduled_position_tolerance;o.both_known_consistent=o.date_offset_days!==null&&Math.abs(o.date_offset_days)<=cfg.calendar_day_tolerance&&Math.abs(o.position_offset)<=cfg.scheduled_position_tolerance}}
   }
   recordSegment();
-  const count=streak.length,first=streak[0],end=streak.at(-1),mature=Boolean(first&&segment&&first.observed_interval.lo-segment.lo>=cfg.warmup_days*D);
+  const count=streak.length,first=streak[0],end=streak.at(-1),mature=Boolean(first&&segment&&end.observed_interval.lo-Math.max(segment.lo,Math.min(...[...byId.values()].filter(r=>r.card_id===card.card_id&&isMoney(r)&&r.evidence_status==='confirmed'&&r.reported_balance_cents!==null).map(time)))>=cfg.warmup_days*D);
   stabilization.push({queue_scope:card.card_id,consecutive_count:count,threshold,status:count>=threshold?(mature?'stabilized_alignment':'provisional_alignment'):'unstabilized',root_evidence_refs:streak.flatMap(a=>a.root_evidence_refs),notice_outcome_pairs:streak.flatMap(a=>a.notice_outcome_pairs),segment_bounds:count?{lo:first.observed_interval.lo,hi:end.observed_interval.hi}:null,reset_reason:resetReason,warmup:mature?false:true,coverage_scope:segment,opening_queue_unknown:true});
  }
  return result();

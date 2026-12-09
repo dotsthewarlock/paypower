@@ -416,11 +416,11 @@ export function cobaltBudget(settings,now,plans=[]){
 }
 
 // No unrelated hypothetical payments compete for recommendation funding.
-export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null,sharedEvidence=null,sharedReport=null,sharedLoads=null,sharedSchedule=null,sharedExposure=null}={}){
+export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=100000,method='in_store',at=null,sharedEvidence=null,sharedReport=null,sharedLoads=null,sharedSchedule=null,sharedExposure=null,evidenceTier='conditional'}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
  if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
- const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
+ const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now,DURABLE_POLICY,{tier:evidenceTier}),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
  const exposure=sharedExposure??planningExposure(evidence,report,cardId,now,state),commitments=evidence.commitments;
  let existingFunding=null;
  const stop=reason=>({...fail(reason),exposure,commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
@@ -442,7 +442,7 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
    const rows=[...fixed,candidate].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='suggestion'?1:b.kind==='suggestion'?-1:0));
    const funding=fundTimeline(history,rows,now,exposure.lower,settings,method,outside,true,true,exposure.headroomOffset);
    if(funding.complete&&funding.loads.every(l=>l.paymentKind==='suggestion'&&Date.parse(l.at)<Date.parse(l.deadline))){
-    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true,exposure};
+    return {at:t,reason:null,payment:funding.rows.find(r=>r.kind==='suggestion'),loads:funding.loads,commitments,rows:funding.rows,commitmentsFunded:true,windows:paymentProgress(events,f.lo,{...f,amount,kind:'suggestion'}),conditional:true,evidenceTier:evidence.tier??evidenceTier,exposure};
    }
   }
   if(exact)break;
