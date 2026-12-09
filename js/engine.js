@@ -333,7 +333,12 @@ function probableNSF(state,rows,p,f,now,possible,policy,scope){
   prev=x;
  }
  // Require subsequent funded distinct success, not merely absence or age.
- const bypass=rows.filter(r=>r.card_id===p.card_id&&r.type==='bill_payment'&&isPosted(r)&&-r.amount_cents!==p.amount_cents&&observed(r)>through&&interval(r.occurred_at,r.timestamp_precision).hi<=now).sort((a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint)).find(r=>g.some(x=>x.valid&&x.lo>through&&x.hi<observed(r)&&x.balance>=required));
+ const bypass=rows.filter(r=>r.card_id===p.card_id&&r.type==='bill_payment'&&isPosted(r)&&-r.amount_cents!==p.amount_cents&&observed(r)>through&&interval(r.occurred_at,r.timestamp_precision).hi<=now).sort((a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint)).find(r=>{
+  const end=g.findIndex(x=>x.lo===observed(r)&&x.rows.some(y=>y.fingerprint===r.fingerprint));
+  if(end<=after||g[end-1].balance<required)return false;
+  for(let j=after+1;j<=end;j++){const x=g[j],prev=g[j-1];if(!x.valid||x.lo<=prev.hi||prev.balance+x.delta!==x.balance)return false}
+  return true;
+ });
  if(!bypass)return null;
  return {required,maxBalance:max,shortfall:required-max,before:new Date(g[before].lo).toISOString(),after:new Date(g[after].lo).toISOString(),from,through,bypass_fingerprint:bypass.fingerprint,terminal_conditioned:true,retained:policy.reconciliation.nsf_retention==='inferred_trigger'};
 }
@@ -355,13 +360,13 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   const history=range(paymentRows,anchor-31*D,anchor).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'}));
   const known=matching(prior.filter(q=>observed(q)>=anchor-(cfg.max_correlation_days+31)*D),range(posts,anchor-(cfg.max_correlation_days+31)*D,anchor),forecasts,resolvedAt(anchor),range(cancels,anchor-(cfg.max_correlation_days+31)*D,anchor),policy);
   const done=new Set([...known.matches,...resolvedAt(anchor)].map(x=>x.pending_fingerprint).concat([...known.closed.keys()]));
-  let earlierReserve=0;
+  let earlierReserve=0,historicalScope=null;
   for(const q of prior){
    const f=forecasts.get(q.fingerprint);
    if(!f||done.has(q.fingerprint)||f.basis==='immediate'||(q.type==='payment_plan'&&p.type==='bill_created'&&q.amount_cents===p.amount_cents&&anchor-observed(q)<=cfg.max_correlation_days*D))continue;
    if(f.hi>=anchor){history.push({...f,amount:q.amount_cents,kind:'pending'});if(q.card_id===p.card_id)earlierReserve+=q.amount_cents+FEE;}
    else if(f.hi+720*H>anchor&&cfg.nsf_retention==='inferred_trigger'){
-    const nsf=probableNSF(state,rows,q,f,anchor,known.possible.get(q.fingerprint)??[],policy,evidenceScope(state,rows,anchor));
+    const nsf=probableNSF(state,rows,q,f,anchor,known.possible.get(q.fingerprint)??[],policy,historicalScope??=evidenceScope(state,rows,anchor));
     if(nsf)history.push({lo:nsf.from,hi:nsf.through,date:null,amount:q.amount_cents,kind:'uncertain',velocityOnly:true,noticeFingerprint:q.fingerprint});
    }
   }
