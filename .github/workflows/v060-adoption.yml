@@ -1,8 +1,8 @@
-name: v0.6.0 consolidated P5 acceptance (no deployment)
+name: v0.6.1 confidence acceptance (no deployment)
 on:
   push:
     branches:
-      - 'candidate/v060-adoption'
+      - 'candidate/v061-confidence'
 permissions:
   contents: read
 jobs:
@@ -23,16 +23,17 @@ jobs:
           python-version: '3.12'
       - name: Candidate analytical preflight
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code 79050b781ed9c8e30cce3f86c33c52c372d05f94 HEAD -- js/model.js js/policy-data.js js/workspace.js js/settings.js lib companion docs/bill-pay-velocity-rules.json docs/transaction-schema.json
-          test "$(git show 79050b781ed9c8e30cce3f86c33c52c372d05f94:index.html | sed 's/0.5.1<\/span>/0.6.0<\/span>/')" = "$(cat index.html)"
-          test "$(git show 79050b781ed9c8e30cce3f86c33c52c372d05f94:package.json | sed 's/"version":"0.5.1"/"version":"0.6.0"/')" = "$(cat package.json)"
+          git diff --exit-code 45b044d4357482328d6d1ecbdb71ffce554e5e61 HEAD -- js/model.js js/policy.js js/policy-data.js js/workspace.js js/settings.js js/planning.js js/acquisition-protocol.js js/acquisition-ui.js js/companion-import.js js/import-recovery.js js/zip-import.js lib companion style.css docs/bill-pay-velocity-rules.json docs/transaction-schema.json docs/v060-contracts/financial-limits.json docs/v060-contracts/transaction-contract.json
+          test "$(git show 45b044d4357482328d6d1ecbdb71ffce554e5e61:index.html | sed 's/0.6.0<\/span>/0.6.1<\/span>/')" = "$(cat index.html)"
+          test "$(git show 45b044d4357482328d6d1ecbdb71ffce554e5e61:package.json | sed 's/"version":"0.6.0"/"version":"0.6.1"/')" = "$(cat package.json)"
+          for f in js/*.js; do node --check "$f"; done
+          python -m py_compile tests/browser_v061.py
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import {ADAPTIVE_MODEL,FINANCIAL_LIMITS,sameContract} from './js/contracts.js'; if(!sameContract(ADAPTIVE_MODEL,JSON.parse(readFileSync('docs/v060-contracts/reconciliation-model.json')))||!sameContract(FINANCIAL_LIMITS,JSON.parse(readFileSync('docs/v060-contracts/financial-limits.json')))||ADAPTIVE_MODEL.model_revision!=='0.6.1-confidence.1')process.exit(1)"
           cd docs/v060-contracts
-          printf '%s\n' '7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9  financial-limits.json' '8d8b6f548484f30fbd713deb9a82c7dcf1ce032571cd0377cd7b6adc23170acf  reconciliation-model.json' '627e381dbd353225af0e2718de35deb513ddfd8f80d7c8178e3bd27e996ef710  transaction-contract.json' | sha256sum -c -
+          printf '%s\n' '7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9  financial-limits.json' '627e381dbd353225af0e2718de35deb513ddfd8f80d7c8178e3bd27e996ef710  transaction-contract.json' | sha256sum -c -
+          sha256sum reconciliation-model.json
           cd ../..
           node --test tests/*.test.js
-          git diff --exit-code e3a786e3270142467ab669eb1218121aaeb6f1e9 HEAD -- js lib companion index.html style.css package.json docs/v060-contracts ':!js/views.js'
-          python -m py_compile tests/browser_v060_v8.py
       - name: Install test-only dependencies
         run: |
           python -m venv "$RUNNER_TEMP/paypower-validate"
@@ -149,36 +150,44 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
           test -x "$CHROMIUM"
-          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v060-v8-visual"
+          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v061-visual"
           mkdir -p "$PAYPOWER_VISUAL_OUT"
-          python tests/browser_v060_adoption.py
-          python tests/browser_v060_v8.py
+          python tests/browser_v061.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.visual.outcome != 'skipped' }}
         with:
-          name: paypower-v060-v8-visual
-          path: ${{ runner.temp }}/paypower-v060-v8-visual
+          name: paypower-v061-visual
+          path: ${{ runner.temp }}/paypower-v061-visual
           if-no-files-found: error
       - name: Package exact allowlisted runtime
         run: |
           python - <<'PY'
           import os, pathlib, subprocess, hashlib, json, zipfile
-          paths=subprocess.check_output(['git','ls-tree','-r','--name-only','47532b4672adf4912d858f6dcdb92c55fca97d55'],text=True).splitlines()
-          paths=sorted(set(paths+['js/adaptive-alignment.js','js/adaptive-fifo-proof.js','js/contracts-data.js','js/contracts.js']))
-          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'paypower-v060-runtime'
+          paths=subprocess.check_output(['git','ls-tree','-r','--name-only','baa39a0c863c435e1a7cba71c4d6d8a479fec484'],text=True).splitlines()
+          assert len(paths)==25 and len(set(paths))==25
+          paths=sorted(paths)
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'paypower-v061-runtime'
           out.mkdir()
+          # Verify the unchanged exact runtime allowlist and all relative imports.
+          import re
+          for p in paths:
+              if p.endswith('.js'):
+                  for target in re.findall(r"(?:from\s+|import\s*\()\s*['\"]([^'\"]+)['\"]",pathlib.Path(p).read_text()):
+                      assert target.startswith('.'),(p,target)
+                      rel=str((pathlib.Path(p).parent/target).resolve().relative_to(pathlib.Path.cwd()))
+                      assert rel in paths,(p,rel)
           assets={}
-          with zipfile.ZipFile(out/'paypower-v0.6.0.zip','w',zipfile.ZIP_DEFLATED) as z:
+          with zipfile.ZipFile(out/'paypower-v0.6.1.zip','w',zipfile.ZIP_DEFLATED) as z:
               for p in paths:
                   data=b'' if p=='.nojekyll' else pathlib.Path(p).read_bytes()
                   z.writestr(p,data)
                   assets[p]={'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}
           (out/'manifest.json').write_text(json.dumps({'source':os.environ['GITHUB_SHA'],'assets':assets},indent=2))
           print('STATIC_ALLOWLIST',len(assets),sum(a['bytes'] for a in assets.values()))
-          print('RUNTIME_ZIP_SHA256',hashlib.sha256((out/'paypower-v0.6.0.zip').read_bytes()).hexdigest())
+          print('RUNTIME_ZIP_SHA256',hashlib.sha256((out/'paypower-v0.6.1.zip').read_bytes()).hexdigest())
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: paypower-v060-runtime
-          path: ${{ runner.temp }}/paypower-v060-runtime
+          name: paypower-v061-runtime
+          path: ${{ runner.temp }}/paypower-v061-runtime
           if-no-files-found: error

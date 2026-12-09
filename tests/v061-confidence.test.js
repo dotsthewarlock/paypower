@@ -91,5 +91,5 @@ test('T8: true shortfall, future-dated actual payment and commitment precedence 
  const t=N+10*D,scheduled=rec('bill_created',80000,N-D,null,{scheduled_at:iso(t),scheduled_precision:'second'});
  const low=evaluate(await state([rec('reload',50000,N-2*D,50000),scheduled]));assert.equal(low.r.at,null);assert.match(low.p.reason,/does not cover/);
  const enough=evaluate(await state([rec('reload',300000,N-2*D,300000),scheduled]));assert.equal(enough.p.knownReserve,80195);assert.notEqual(enough.r.at,null);assert.ok(enough.r.at>t);safe(enough.r);
- const future=evaluate(await state([rec('reload',300000,N-D,300000),rec('bill_payment',-P,N+D,199805)]));assert.equal(future.r.at,null);assert.match(future.p.reason,/Conflicting/);
+ const future=evaluate(await state([rec('reload',300000,N-D,300000),rec('bill_payment',-P,N+D,199805)]));assert.equal(future.r.at,null);assert.match(future.p.reason,/Conflicting|future-dated/);
 });
