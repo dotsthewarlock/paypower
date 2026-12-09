@@ -187,7 +187,7 @@ function matching(plans,posts,forecasts,resolutions,cancels=[],policy=DURABLE_PO
  const cfg=policy.reconciliation,near=cfg.near_seconds*1000,days=cfg.max_correlation_days;
  const resolved=new Set(resolutions.map(x=>x.pending_fingerprint)),used=new Set(resolutions.filter(x=>x.status==='matched').map(x=>x.posted_fingerprint));
  const p=plans.filter(x=>!resolved.has(x.fingerprint)),q=posts.filter(x=>!used.has(x.fingerprint));
- const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>compatibleExact(r,x)):[],'exact');
+ const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>(r.type==='payment_plan'||r.card_id===x.card_id)&&compatibleExact(r,x)):[],'exact');
  for(const m of exact.matches){resolved.add(m.pending_fingerprint);used.add(m.posted_fingerprint)}
  const matches=[...exact.matches],closed=new Map(),groups=[],possible=new Map(),edges=new Map(),reverse=new Map(),byId=new Map();
  const exactContenders=new Set([...exact.byPlan.values()].flat().map(x=>x.fingerprint));
@@ -529,8 +529,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
    uncertain.push(e);
   }
  }
- const recentBefore=uncertain.filter(e=>observed(e.record)>=now-30*D||e.forecast?.hi>=now-30*D);
- const bounds=exposureGroups(state,{recentUncertain:recentBefore,reconciliation},account,now);
+ const bounds=exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
  const {inventory,inventoryFallback,inventorySettled}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
  for(const x of uncertain)warnings.push(x.status==='overdue'?'Overdue scheduled notice; posting not reconciled':x.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));

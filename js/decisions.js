@@ -276,8 +276,44 @@ export function monthCapacity(events,now,balance,settings,rows=[],headroomOffset
 // A balance gap corroborates exposure, but alone cannot prove which debit occurred.
 // Count each still-unresolved recent notice once as a possible *additional* debit;
 // partial match witnesses never establish that an individual notice is closed.
+// Bounded count-state envelope; closed-world correlation is conditional only.
+// Cash and additional velocity use mutually exclusive states for each obligation.
+// Existing conservative timing envelope remains authoritative for recommendations.
+export function reconciliationScenarios(evidence,cardId,now,fee=FEE){
+ const source=evidence.uncertain??evidence.recentUncertain??[], entries=new Map(source.filter(x=>x.record.card_id===cardId).map(x=>[x.record.fingerprint,x]));
+ const certified=(evidence.residualGroups??[]).filter(g=>g.card_id===cardId);
+ const covered=new Set(evidence.residualCovered??[]), assigned=new Set(), domains=[];
+ let budget=4096, fallback=false;
+ const add=(ids,amount,cap,correlated,conditionalCap,certifiedGroup=false)=>{
+  if(!Number.isSafeInteger(amount)||amount<1||amount>100000||!Number.isSafeInteger(cap)||cap<0||cap>ids.length){fallback=true;return}
+  const states=[];
+  for(let outstanding=0;outstanding<=cap;outstanding++){
+   for(let historical=0;historical<=cap-outstanding;historical++){
+    if(--budget<0){fallback=true;break}
+    states.push({outstanding,historical,other:cap-outstanding-historical,cash:outstanding*(amount+fee),additionalPrincipal:(outstanding+historical)*amount,additionalCount:outstanding+historical});
+   }
+   if(fallback)break;
+  }
+  domains.push({members:ids.length,amount,correlated,certified:certifiedGroup,maximumOutstanding:cap,conditionalMaximumOutstanding:conditionalCap,maximumCash:cap*(amount+fee),conditionalCash:conditionalCap*(amount+fee),maximumAdditionalPrincipal:cap*amount,maximumAdditionalCount:cap,states:fallback?null:states});
+  ids.forEach(id=>assigned.add(id));
+ };
+ for(const g of evidence.reconciliation?.groups??[]){
+  if(g.full)continue;
+  const ids=g.members.filter(id=>entries.has(id)&&!assigned.has(id));
+  if(!ids.length)continue;
+  const amount=entries.get(ids[0]).record.amount_cents;
+  if(ids.some(id=>entries.get(id).record.amount_cents!==amount))continue;
+  const bound=certified.find(b=>b.members.length===ids.length&&b.members.every(id=>ids.includes(id)));
+  const cap=bound?bound.count:ids.length, conditionalCap=ids.length===g.members.length?Math.min(cap,g.residual):cap;
+  add(ids,amount,cap,g.possibleResolved,conditionalCap,Boolean(bound));if(fallback)break;
+ }
+ if(!fallback)for(const [id,x] of entries)if(!assigned.has(id)&&!covered.has(id)){add([id],x.record.amount_cents,1,0,1);if(fallback)break}
+ const total=key=>domains.reduce((n,g)=>n+g[key],0);
+ return {modelRevision:'0.5.0-candidate.1',asOf:new Date(now).toISOString(),status:fallback?'fallback':'bounded_count_envelope',domains:fallback?[]:domains,possibleCommitmentsUpper:fallback?null:total('maximumCash'),conditionalCommitmentsUpper:fallback?null:total('conditionalCash'),maximumAdditionalPrincipal:fallback?null:total('maximumAdditionalPrincipal'),maximumAdditionalCount:fallback?null:total('maximumAdditionalCount'),assumptions:['Closed-world graph attribution is conditional; incomplete coverage does not authorize reserve reduction.','Historical and outstanding states are mutually exclusive; rolling timing uses the conservative existing event envelope.']};
+}
+
 export function planningExposure(evidence,report,cardId,now,state=null){
- const byId=new Map(evidence.recentUncertain.map(e=>[e.record.fingerprint,e]));
+ const byId=new Map([...(evidence.uncertain??[]),...evidence.recentUncertain].map(e=>[e.record.fingerprint,e]));
  const allEntries=[...byId.values()],covered=new Set(evidence.residualCovered??[]),entries=allEntries.filter(e=>!covered.has(e.record.fingerprint)),events=[],corroborated=[];
  let reserve=0,reason=null,lower=report.balance,upper=report.balance;
  const asOf=Date.parse(report.as_of);
@@ -312,7 +348,9 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  if(!reason&&(lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
  if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
  if(!reason&&lower<knownReserve+reserve)reason='Reported balance does not cover bounded unresolved exposure and commitments';
- return {reserve,knownReserve,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:evidence.uncertain.length-allEntries.length};
+ const scenario=reconciliationScenarios(evidence,cardId,now),fallbackReserve=sum(evidence.inventoryFallback??[],r=>r.amount+FEE);
+ const provenance={...scenario,reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
+ return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:Math.max(0,evidence.uncertain.length-evidence.recentUncertain.length)};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
   if(!Number.isSafeInteger(horizonDays)||horizonDays<1||horizonDays>(mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days))throw Error('Invalid horizon');
