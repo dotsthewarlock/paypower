@@ -859,13 +859,13 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY,pro
   // Observed postings before creation establish the historical rolling position.
   // Earlier projected queue slots are a scheduling preference, not actual debits.
   const prior=posts.filter(q=>observed(q)<=anchor&&paymentInterval(q.occurred_at,q.timestamp_precision).hi>=anchor-31*D).map(q=>({...paymentInterval(q.occurred_at,q.timestamp_precision),amount:-q.amount_cents}));
-  const active=queue.filter(q=>q.hi>=anchor&&q.lo<=horizon);
+  const active=queue.filter(q=>(prospective?paymentExpiry(q,policyLimits(policy).at(-1))>anchor:q.hi>=anchor)&&q.lo<=horizon);
   spend(posts.length+queue.length+policy.projection.horizon_days*(1+prior.length+active.length));
   let n=nextOvernight([...prior,...active],anchor+1,p.amount_cents,horizon,policy);
   if(n.at===null)return null;
   if(capture!==null&&n.lo>capture){
    const current=posts.filter(q=>paymentInterval(q.occurred_at,q.timestamp_precision).hi>=capture-31*D).map(q=>({...paymentInterval(q.occurred_at,q.timestamp_precision),amount:-q.amount_cents}));
-   const remaining=active.filter(q=>q.hi>capture);
+   const remaining=active.filter(q=>prospective?paymentExpiry(q,policyLimits(policy).at(-1))>capture:q.hi>capture);
    spend(posts.length+queue.length+policy.projection.horizon_days*(1+current.length+remaining.length));
    n=nextOvernight([...current,...remaining],Math.max(anchor+1,n.at),p.amount_cents,horizon,policy);
    if(n.at===null)return null;

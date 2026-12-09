@@ -2,16 +2,21 @@
 import datetime as dt,json,os,pathlib,subprocess,tempfile,time
 from playwright.sync_api import sync_playwright,expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-NOW=dt.datetime(2026,10,20,15,0,tzinfo=dt.timezone.utc);D=dt.timedelta(days=1);H=dt.timedelta(hours=1)
+NOW=dt.datetime(2026,12,9,15,0,tzinfo=dt.timezone.utc);D=dt.timedelta(days=1);H=dt.timedelta(hours=1)
 def stamp(t):return t.isoformat(timespec='milliseconds').replace('+00:00','Z')
 def card(id,suffix):return dict(card_id=id,card_last4=suffix,account_id=id,status='active',reloadable=True,status_effective_at=None,replacement_card_id=None,evidence_status='confirmed')
 def rec(c,t,a,at,balance=None,**extra):return dict(card_id=c['card_id'],card_last4=c['card_last4'],type=t,amount_cents=a,reported_balance_cents=balance,occurred_at=stamp(at),timestamp_precision='second' if t in ('bill_created','bill_cancelled') else 'minute',posted=t not in ('bill_created','bill_cancelled'),evidence_status='confirmed',**extra)
 def notice(c,t,when):return rec(c,'bill_created',100000,t,scheduled_at=stamp(when),scheduled_precision='second')
 a,b,c,d=[card(x,str(7301+i)) for i,x in enumerate(['Historical','Future','Stale','CashCheckpoint'])]
-rows=[rec(a,'reload',300000,NOW-80*D,300000),*[notice(a,NOW-(75-i*2)*D,NOW-(74-i*2)*D) for i in range(5)],rec(a,'bill_payment',-100000,NOW-6*D,199805),rec(a,'bill_fee',-195,NOW-6*D,199805),rec(a,'reload',50000,NOW-D,249805),
+# Invented, equivalent limit/clock scenarios; not imported owner records.
+def ts(v):return dt.datetime.fromisoformat(v+'+00:00')
+rows=[rec(a,'reload',205000,ts('2026-12-05T20:00:00'),205000),rec(a,'bill_created',100000,ts('2026-12-06T22:00:00')),rec(a,'bill_created',100000,ts('2026-12-08T22:00:00')),
  rec(b,'reload',50000,NOW-D,50000),notice(b,NOW-70*D,NOW+5*D),
- rec(c,'reload',300000,NOW-5*D,300000),notice(c,NOW-4*D,NOW-2*D),
+ rec(c,'reload',550000,ts('2026-11-12T20:00:00'),550000),
  rec(d,'reload',150000,NOW-4*D,150000),notice(d,NOW-4*D+H,NOW-2*D),rec(d,'bill_created',10000,NOW-D,scheduled_at=stamp(NOW+3*D),scheduled_precision='second')]
+for i,(v,principal) in enumerate([('2026-11-13T05:35:00',99000),('2026-11-15T09:35:00',99000),('2026-11-28T14:49:00',100000),('2026-12-02T17:08:00',100000),('2026-12-06T05:35:00',100000)]):
+ balance=51025 if i==4 else None
+ rows.extend([rec(c,'bill_payment',-principal,ts(v),balance),rec(c,'bill_fee',-195,ts(v),balance)])
 with tempfile.TemporaryDirectory() as temp:
  tmp=pathlib.Path(temp);out=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);out.mkdir(parents=True,exist_ok=True)
  fixture=tmp/'synthetic.json';fixture.write_text(json.dumps(dict(schema_version='1.0.0',cards=[a,b,c,d],records=rows,coverage=[],resolutions=[])))
@@ -39,6 +44,12 @@ with tempfile.TemporaryDirectory() as temp:
     nav(pg,'Overview');expect(pg.locator('#overview .profile-card')).to_have_count(4)
    expect(profile(page,'Historical').locator('.next-action')).not_to_have_attribute('data-action','blocked')
    expect(profile(page,'Historical')).to_contain_text('Next available payment')
+   expect(profile(page,'Historical').locator('.action-primary')).to_contain_text('Dec 14')
+   expect(profile(page,'Historical')).to_contain_text('Modeled cash')
+   expect(profile(page,'Historical')).to_contain_text('Dec 9')
+   expect(profile(page,'Historical')).not_to_contain_text('Failed-attempt velocity uncertain')
+   expect(profile(page,'Stale').locator('.action-primary')).to_contain_text('Dec 13')
+   expect(profile(page,'Stale')).not_to_contain_text('Failed-attempt velocity uncertain')
    expect(profile(page,'Future').locator('.next-action')).to_have_attribute('data-action','blocked')
    expect(profile(page,'Stale')).to_contain_text('Records through')
    expect(profile(page,'CashCheckpoint')).to_contain_text('Records through')

@@ -108,7 +108,7 @@ test('G6/G8: portable contract matches UI model; aggregation is downstream only'
  const out=await reconcile(s,FINANCIAL_LIMITS,PROSPECTIVE_MODEL,{asOf:N,accountId:A.account_id,cardId:A.card_id});
  assert.equal(out.recommendation.at,iso(a.recommendation.at));assert.equal(out.exposure.balanceLower,a.exposure.lower);assert.equal(out.recommendation.actionable,false);
  const plans=[{profile:{id:A.account_id,label:'A'},data:a},{profile:{id:B.account_id,label:'B'},data:b}];
- reloadBatches(plans);cobaltBudget(config,N,[...a.loads.map(x=>({...x,profile:'A'})),...b.loads.map(x=>({...x,profile:'B'}))]);assert.deepEqual(summary(a),before);
+ const batches=reloadBatches(plans);assert.ok(batches.length>0);const cobalt={...config,cobaltAssumed:true,cobalt:{month:'2026-12',posted:0,pending:0,asOf:N}};const reward=cobaltBudget(cobalt,N,[...a.loads.map(x=>({...x,profile:'A'})),...b.loads.map(x=>({...x,profile:'B'}))]);assert.ok(reward.allocations.length>0);assert.deepEqual(summary(prospectiveForecast(s,A.card_id,cobalt,{now:N})),before);assert.deepEqual(summary(a),before);
 });
 
 test('G2/G3: inferred schedules become elapsed at original overnight intervals, without retry or duplicate cash',async()=>{
@@ -126,4 +126,13 @@ test('G2/G3: inferred schedules become elapsed at original overnight intervals, 
 test('I10: activity transfer candidates never pair across logical accounts',async()=>{
  const s=await source([A,B],[rec(A,'reissue_transfer',-P,N-H,0,{transfer_id:'pair1'}),rec(B,'reissue_transfer',P,N-H,P,{transfer_id:'pair1'})]);
  const r=transfers(s,true);assert.equal(r.pairs.length,0);assert.equal(r.unpaired.length,2);
+});
+
+test('G2/G5: a new inferred schedule respects earlier elapsed modeled attempts until rolling expiry',async()=>{
+ const s=await source([A],[rec(A,'reload',350000,t('2026-12-05T20:00:00'),350000),rec(A,'bill_created',P,t('2026-12-06T22:00:00')),rec(A,'bill_created',P,t('2026-12-08T22:00:00')),rec(A,'bill_created',P,t('2026-12-09T20:00:00'))]);
+ const d=forecast(s,A,{now:t('2026-12-09T22:00:00')});
+ assert.equal(d.modeledExecutions.length,2);assert.equal(d.currentProgress[1].used,2*P);assert.equal(d.commitments.length,1);
+ assert.equal(d.commitments[0].forecastDay,'2026-12-15');assert.equal(d.knownReserve,P+F);
+ assert.ok(d.recommendation.at===null||d.recommendation.at>Date.parse(d.commitments[0].latest));
+ safe(d);console.log('V071_QUEUE_EXPIRY_PASS',d.commitments[0].forecastDay);
 });
