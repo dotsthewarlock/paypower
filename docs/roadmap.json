@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.5.1",
+  "candidate": "0.6.1",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,14 +31,17 @@
       "scope": "standard GitHub Pages publication",
       "authorized": false,
       "conditional": true,
-      "status": "v049_deployed_hold",
+      "status": "v061_deployed_hosted_acceptance_operational_unverified_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
-      "expected_main": "91f3f94c8b69fffcea2552748d691f2897ec86a2",
+      "expected_main": "3c71a1c0cd5c773947ecdbb50a7d16f00535fa80",
       "procedural_enforcement": "owner_approved_paypower_specific",
       "origin_policy": "owner_trusted_shared_labs_origin",
-      "validated_candidate": "5d764d999a350e0ee61739837bee72f7755533da",
-      "acceptance_run": 48199572872,
-      "static_release": "e5777071690a44263a3929d44613df8116cc98d5"
+      "validated_candidate": "3c71a1c0cd5c773947ecdbb50a7d16f00535fa80",
+      "acceptance_run": 48345221762,
+      "static_release": "4ed7725c1a4bca449aa826b861e25208eb8f7331",
+      "pages_run": 48345629256,
+      "prior_record": "https://github.com/dotsthewarlock/paypower/blob/3c71a1c0cd5c773947ecdbb50a7d16f00535fa80/docs/roadmap.json",
+      "expected_main_note": "Accepted runtime identity, not a lease for future publication; verify actual main."
     },
     "R7": {
       "scope": "companion email exporter",
@@ -345,10 +348,10 @@
     "publication_completed": true,
     "source_rollback_expected_head": "metadata_successor_requires_guarded_revert"
   },
-  "current_release": "0.5.1",
+  "current_release": "0.6.1",
   "v051": {
     "version": "0.5.1",
-    "status": "published_hosted_acceptance_hold",
+    "status": "historical_published_superseded_by_v060_native_unverified",
     "scope": "C1-C4/G1-G6",
     "baseline": "d391e5ae539468d262dba8c96404019d66f8fbef",
     "baseline_probe": "99c0636190d827b0d6022d44cd2abcfac1571303",
@@ -365,5 +368,57 @@
     "pages_run": 48219427648,
     "publication_completed": true,
     "source_rollback_expected_head": "rollback/paypower-v051-published-source"
+  },
+  "v060": {
+    "version": "0.6.0",
+    "status": "historical_published_baseline_superseded_by_v061",
+    "candidate": "45b044d4357482328d6d1ecbdb71ffce554e5e61",
+    "static_release": "baa39a0c863c435e1a7cba71c4d6d8a479fec484",
+    "acceptance_run": 48317573574,
+    "checkpoint": "docs/validation.md",
+    "publication_authorized": false,
+    "notes": "Exact rollback target for v0.6.1. Earlier isolated G3 proof remains historical and was not retroactively accepted."
+  },
+  "v061": {
+    "version": "0.6.1",
+    "status": "published_hosted_acceptance_operational_unverified_hold",
+    "candidate": "3c71a1c0cd5c773947ecdbb50a7d16f00535fa80",
+    "static_release": "4ed7725c1a4bca449aa826b861e25208eb8f7331",
+    "acceptance_run": 48345221762,
+    "pages_run": 48345629256,
+    "runtime_artifact": 16305676683,
+    "visual_artifact": 16304623163,
+    "model_revision": "0.6.1-confidence.1",
+    "publication_completed": true,
+    "publication_authorized": false,
+    "native_acceptance": "unverified",
+    "served_bytes_independently_verified": false,
+    "source_rollback": "11530b24b05a0bc59b4b69e5929b166361d99377",
+    "pages_rollback": "6e5feea31236c48424d572ebbe99605060170350",
+    "rollback_target_source": "45b044d4357482328d6d1ecbdb71ffce554e5e61",
+    "rollback_target_pages": "baa39a0c863c435e1a7cba71c4d6d8a479fec484",
+    "source_rollback_expected_head": "exact v0.6.1 runtime parent; documentation successor requires fresh guarded revert or rollback commit",
+    "checkpoint": "docs/validation.md",
+    "contracts": {
+      "release_ref": "3c71a1c0cd5c773947ecdbb50a7d16f00535fa80",
+      "model_blob": "c223ab9aa697f389bfc62b261bfa2a5b12c3ece5",
+      "limits_blob": "d617ef7285d37dc708aaaac8452374b5ea72b9a1",
+      "transaction_contract_blob": "18e8d3d961afd8d25e82445d7cbcfb8596391677",
+      "schema_blob": "d5264acdebca5ec5ee0de08d9ce797854e0c5a55",
+      "policy_blob": "062f4c5862a69c316a7ad27e613659f55264c2e8",
+      "runtime_mirror_blob": "ea8518b1b05cee07288a7a6cebf8060841152f8e"
+    },
+    "development": "HOLD"
+  },
+  "documentation": {
+    "current_state": "docs/roadmap.json",
+    "semantics": "docs/RECONCILIATION.md",
+    "evidence": "docs/validation.md",
+    "history_baseline": "3c71a1c0cd5c773947ecdbb50a7d16f00535fa80",
+    "canonical_library": "621d387f354d6b855c582a4f3bf23513dcd70baf",
+    "scope": "documentation_only",
+    "development_hold": true,
+    "private_operational_acceptance": "unverified",
+    "historical_manifests": "docs/v060-contracts/proposal-manifest.json and isolated-resource-manifest.json are historical identities; consult immutable original revisions, not current distribution manifests"
   }
 }

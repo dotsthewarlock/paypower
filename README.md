@@ -1,5 +1,26 @@
-# PayPower — personal Labs workspace (v0.6.0 candidate — not deployed)
+# PayPower RWA — personal Labs workspace
 
-Consolidated P5 adoption is under hosted acceptance. Production remains v0.5.1. See docs/v060-proposal4-preparation.md for exact evidence and outstanding gates. PayPower is the RWA; no separate consumer.
+Current release: **v0.6.1**. [Open PayPower](https://dotsthewarlock.github.io/paypower/). Hosted synthetic acceptance and Pages deployment succeeded; private operational acceptance and independent live served-byte verification remain unverified. Development HOLD; no new implementation or publication authority.
 
-Decision-first profile dashboard with five chronological payment opportunities and a shared default seven-opportunity immediate/overnight Schedule, reload funding model, activity and reversible corrections, local profile/card management, canonical JSON acquisition and private full workspace backup. All calculations run in the browser. No runtime dependencies, backend, Gmail, payment execution or sync. Current-card selection and account-lineage limits are conservative planning assumptions; verify issuer evidence and primary load card. Use only a trusted browser/profile and trusted owner-controlled sibling apps. Standard GitHub Pages shares an origin and does not isolate storage. Keep private backups outside source control. RC2 storage is retained untouched; see docs/migration-rollback.md and docs/data-contract.md. [Open PayPower](https://dotsthewarlock.github.io/paypower/). v0.3.8 adds a versioned interval policy, historical reconciliation and provisional NSF velocity exposure, seven-payment forecasts and memory-only rule testing. v0.3.9 consolidates the dashboard date preview and next-payment funding without changing analytical rules. v0.4.2 adds sequential funding tiles, contextual actions and display-only reload batches; existing analytical rules and storage remain unchanged. v0.4.3 makes payment reconciliation exception-first, consolidates full group evidence, and hides routine correction controls behind explicit disclosure. v0.4.4 adds conservative exposure-adjusted conditional funding, unified immediate/overnight forecasts, a single 31-day rolling reload planning window and compact M3 funding presentation. CI-PROV-01 adopted within the affected hosted workflow. v0.4.5 defers reloads toward funding deadlines where feasible, retaining earlier required capacity, and presents compact five-action outlooks and restored semantic funding tiles. Exact candidate hosted acceptance passed; Pages deployment succeeded. Native operational acceptance remains unverified. Funded issuer-created notices are reconciled as pending until actual posting evidence; local payment creation is retired. HOLD; no further development or publication authorized. Back up privately before importing cancellation records; older versions cannot read them. Current release evidence: [docs/validation.md](docs/validation.md). Node 22+: npm test. Restricted hosted CI uses synthetic fixtures; private observations stay outside source control.
+Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, account-scoped reconciliation, activity and reversible corrections, local profiles/cards, canonical JSON acquisition and private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
+
+Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve RC2 storage. Verify issuer evidence and primary load card before acting.
+
+## Living documentation
+
+| Responsibility | Authority |
+| --- | --- |
+| Release state, milestones and holds | [docs/roadmap.json](docs/roadmap.json) |
+| Reconciliation, confidence and AI audit semantics | [docs/RECONCILIATION.md](docs/RECONCILIATION.md) |
+| Acceptance, exact revisions and historical evidence | [docs/validation.md](docs/validation.md) |
+| Canonical transaction format | [docs/data-contract.md](docs/data-contract.md), [schema](docs/transaction-schema.json), [fingerprints](docs/fingerprint-spec.md) |
+| Acquisition, storage and privacy | [docs/import-export-policy.md](docs/import-export-policy.md) |
+| Compatibility and recovery | [docs/migration-rollback.md](docs/migration-rollback.md) |
+| Release-pinned financial/model contracts | [contract directory](docs/v060-contracts/), interpreted by the runtime |
+| Labs adoption | [docs/library-adoption.md](docs/library-adoption.md); [living Labs standard](https://github.com/dotsthewarlock/labs-library/blob/main/workflow/STANDARD.md) |
+
+Version-specific specifications, proposal manifests and earlier reconciliation models preserve historical decisions; they do not define current release state or confer authority. Use the roadmap and validation checkpoint first. Historical README preserved at [the accepted runtime revision](https://github.com/dotsthewarlock/paypower/blob/3c71a1c0cd5c773947ecdbb50a7d16f00535fa80/README.md).
+
+## Development
+
+Node 22+ regression suite: `npm test` in the authorized hosted validation environment. Use trusted synthetic fixtures only; AI-managed hosted validation, no owner-local QA or assistant-local substitute. Existing PayPower-specific procedural release enforcement requires exact candidate evidence, explicit publication authority, expected-head protection, deployment verification and rollback readiness. No server-enforced protection is asserted. R7/R8 and container security HOLD remain.

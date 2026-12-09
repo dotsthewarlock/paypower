@@ -1,3 +1,11 @@
+# Current release recovery — v0.6.1
+
+Use [current release evidence](validation.md) and [roadmap](roadmap.json). The original v0.6.1 source rollback [11530b2](https://github.com/dotsthewarlock/paypower/commit/11530b24b05a0bc59b4b69e5929b166361d99377) restores exact v0.6.0 source tree; the Pages rollback [6e5feea](https://github.com/dotsthewarlock/paypower/commit/6e5feea31236c48424d572ebbe99605060170350) restores exact v0.6.0 static tree. Both parent and target-tree identities were verified. Source documentation successors require a new guarded revert/rollback against the actual expected main head; do not force the old rollback over newer work. Pages rollback is independent and requires explicit authority. For documentation-only recovery, revert the documentation consolidation commit on the then-current expected head, preserving unrelated work; do not change runtime or Pages.
+
+The exact v0.6.1 synthetic acceptance includes v0.6.0 backup compatibility (T7); no new workspace schema or storage migration is introduced by this documentation milestone. Preserve a private full backup and canonical export before any downgrade. Never strip evidence, clear unrelated storage, or mistake code rollback for data rollback. Native operational acceptance remains unverified. Development, R7/R8 and container HOLD apply.
+
+The following earlier recovery records are historical; their release-authority statements apply only to their original milestones.
+
 # Legacy preservation and rollback
 
 The existing Google Apps Script deployment has not been accessed, altered or redeployed. Previous project audit documents seven runtime files reconstructed from V0.1.5c full source and V0.1.5d Evidence.gs patch; 233 prior synthetic assertions are historical audit evidence, not tests run for this candidate. Original source archives remain privately retained.
