@@ -12,32 +12,6 @@ export function interval(at,precision){let t=Date.parse(at);if(precision==='date
 export function paymentInterval(at,precision){const e=interval(at,precision);return precision==='minute'?{...e,hi:e.lo}:e}
 export const paymentExpiry=(e,w)=>Math.max(e.hi+(e.date?1:0)+w.hours*H,e.date?localMidnight(e.date,w.dateDays):0);
 const expiry=paymentExpiry;
-// A scenario slot is one possible execution, not one event per alternative.
-// For equal-principal certified groups, rank k is active only if k distinct
-// candidate members can occupy the window. Pointwise maxima are sufficient
-// for universal safety across all windows; no single witness is asserted.
-export function velocitySpans(e,w){
- const alternatives=e.alternatives;
- if(!Array.isArray(alternatives)||!alternatives.length||alternatives.length>128)return [{lo:e.lo,hi:expiry(e,w)}];
- const points=new Map();
- for(const member of alternatives){
-  if(!Array.isArray(member)||!member.length||member.some(x=>!Number.isFinite(x.lo)||!Number.isFinite(x.hi)||x.hi<x.lo))return [{lo:e.lo,hi:expiry(e,w)}];
-  const spans=member.map(x=>({lo:x.lo,hi:expiry(x,w)})).sort((a,b)=>a.lo-b.lo);
-  const union=[];for(const s of spans){const last=union.at(-1);if(last&&s.lo<=last.hi)last.hi=Math.max(last.hi,s.hi);else union.push({...s})}
-  for(const s of union){points.set(s.lo,(points.get(s.lo)??0)+1);points.set(s.hi,(points.get(s.hi)??0)-1)}
- }
- const rank=e.scenarioRank??1;if(!Number.isSafeInteger(rank)||rank<1||rank>alternatives.length)return [{lo:e.lo,hi:expiry(e,w)}];
- let n=0,start=null;const result=[];
- for(const [t,d] of [...points].sort((a,b)=>a[0]-b[0])){const previous=n;n+=d;if(previous<rank&&n>=rank)start=t;if(previous>=rank&&n<rank){result.push({lo:start,hi:t});start=null}}
- return result;
-}
-export const velocityActive=(e,w,t)=>velocitySpans(e,w).some(s=>s.lo<=t&&t<s.hi);
-export function executionAlternatives(entry,now){
- const r=entry.record,i=paymentInterval(r.occurred_at,r.timestamp_precision),lo=Math.min(i.lo-120000,entry.forecast?.lo??i.lo),hi=Math.max(now,entry.forecast?.hi??now);
- // Unresolved historical execution may be anywhere before as-of; live
- // obligation is a distinct conditional future execution (not an expiry).
- return [[{lo,hi:now,date:null},{lo:now,hi,date:null}]];
-}
 export const paymentDay=t=>{const p=parts(t);return String(p.year).padStart(4,'0')+'-'+String(p.month).padStart(2,'0')+'-'+String(p.day).padStart(2,'0')};
 export function midnightAtOrAfter(t){const day=paymentDay(t),mid=localMidnight(day);return mid===t?mid:localMidnight(day,1)}
 export function scheduledMidnight(label){
@@ -124,14 +98,14 @@ export function intervalEligibility(events,c,policy=DURABLE_POLICY){
  const limiters=[];
  if(!Number.isSafeInteger(c.amount)||c.amount<1||c.amount>100000||!Number.isFinite(c.lo)||!Number.isFinite(c.hi)||c.hi<c.lo)throw Error('Invalid payment interval');
  for(const w of policyLimits(policy)){
-  const end=expiry(c,w),spans=events.map(e=>({e,spans:velocitySpans(e,w)})),points=[c.lo,...spans.flatMap(x=>x.spans.filter(s=>s.lo>=c.lo&&s.lo<end).map(s=>s.lo))];
+  const end=expiry(c,w),points=[c.lo,...events.filter(e=>e.lo>=c.lo&&e.lo<end).map(e=>e.lo)];
   let release=0;const reasons=new Set();
   for(const t of points){
-   const active=spans.filter(x=>x.spans.some(s=>s.lo<=t&&s.hi>t)).map(x=>x.e);
+   const active=events.filter(e=>e.lo<=t&&expiry(e,w)>t);
    const amount=active.reduce((n,e)=>n+e.amount,0)+c.amount,count=active.length+1;
    if(amount>w.amount)reasons.add('principal');
    if(count>w.count)reasons.add('count');
-   if(amount>w.amount||count>w.count)release=Math.max(release,...active.flatMap(e=>velocitySpans(e,w).filter(s=>s.lo<=t&&s.hi>t).map(s=>s.hi)));
+   if(amount>w.amount||count>w.count)release=Math.max(release,...active.map(e=>expiry(e,w)));
   }
   if(reasons.size)limiters.push({hours:w.hours,reasons:[...reasons],release:release||end});
  }
@@ -213,7 +187,7 @@ function matching(plans,posts,forecasts,resolutions,cancels=[],policy=DURABLE_PO
  const cfg=policy.reconciliation,near=cfg.near_seconds*1000,days=cfg.max_correlation_days;
  const resolved=new Set(resolutions.map(x=>x.pending_fingerprint)),used=new Set(resolutions.filter(x=>x.status==='matched').map(x=>x.posted_fingerprint));
  const p=plans.filter(x=>!resolved.has(x.fingerprint)),q=posts.filter(x=>!used.has(x.fingerprint));
- const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>(r.type==='payment_plan'||r.card_id===x.card_id)&&compatibleExact(r,x)):[],'exact');
+ const exact=uniquePairs(p,q,(r,ps)=>r.scheduled_at&&r.scheduled_precision!=='date'?range(ps,Date.parse(r.scheduled_at)-60000,Date.parse(r.scheduled_at)+60000).filter(x=>compatibleExact(r,x)):[],'exact');
  for(const m of exact.matches){resolved.add(m.pending_fingerprint);used.add(m.posted_fingerprint)}
  const matches=[...exact.matches],closed=new Map(),groups=[],possible=new Map(),edges=new Map(),reverse=new Map(),byId=new Map();
  const exactContenders=new Set([...exact.byPlan.values()].flat().map(x=>x.fingerprint));
@@ -428,7 +402,7 @@ export function exposureGroups(state,evidence,account,now){
   const competing=new Set(g.competing),candidates=recent.filter(x=>competing.has(x.record.fingerprint));
   if(!candidates.length){recent.forEach(x=>seen.add(x.record.fingerprint));continue}
   const count=Math.min(g.residual,candidates.length),lo=Math.min(...candidates.map(x=>Math.min(observed(x.record)-120000,x.forecast?.lo??observed(x.record)))),hi=Math.max(now,...candidates.map(x=>x.forecast?.hi??now));
-  result.push({card_id:card,amount,count,lo,hi,members:recent.map(x=>x.record.fingerprint),alternatives:candidates.map(x=>executionAlternatives(x,now)[0]),conditional:true});
+  result.push({card_id:card,amount,count,lo,hi,members:recent.map(x=>x.record.fingerprint),conditional:true});
   recent.forEach(x=>seen.add(x.record.fingerprint));
  }
  return {groups:result,covered:seen};
@@ -555,7 +529,8 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
    uncertain.push(e);
   }
  }
- const bounds=exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
+ const recentBefore=uncertain.filter(e=>observed(e.record)>=now-30*D||e.forecast?.hi>=now-30*D);
+ const bounds=exposureGroups(state,{recentUncertain:recentBefore,reconciliation},account,now);
  const {inventory,inventoryFallback,inventorySettled}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
  for(const x of uncertain)warnings.push(x.status==='overdue'?'Overdue scheduled notice; posting not reconciled':x.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
@@ -571,9 +546,9 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
  return {events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
 }
 // Recorded-minute operational boundary for payments; date-only remains conservative. Reload intervals unchanged.
-function windowUsage(events,end,w){let active=events.filter(e=>velocityActive(e,w,end));return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}
+function windowUsage(events,end,w){let active=events.filter(e=>e.lo<=end&&expiry(e,w)>end);return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}
 function safeCandidate(events,t,amount){return intervalEligibility(events,{lo:t,hi:t,date:null,amount}).safe;}
-export function earliest(events,now,amount,latest=Infinity){if(!Number.isSafeInteger(amount)||amount<=0||amount>100000)return null;let candidates=new Set([now]);for(let e of events)for(let w of LIMITS){for(const s of velocitySpans(e,w)){let x=s.hi;if(x>=now&&x<=latest)candidates.add(x);}}return [...candidates].sort((a,b)=>a-b).find(t=>safeCandidate(events,t,amount))??null;}
+export function earliest(events,now,amount,latest=Infinity){if(!Number.isSafeInteger(amount)||amount<=0||amount>100000)return null;let candidates=new Set([now]);for(let e of events)for(let w of LIMITS){let x=expiry(e,w);if(x>=now&&x<=latest)candidates.add(x);}return [...candidates].sort((a,b)=>a-b).find(t=>safeCandidate(events,t,amount))??null;}
 export function plan(state,cardId,{now=Date.now(),amount=100000,count=2,horizonDays=null}={}){let card=state.cards.find(c=>c.card_id===cardId);if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)return {dates:[],warnings:['Card not confirmed active and reloadable'],balance:null};let {events,warnings,pending,commitments,inventory,inventoryFallback,residualGroups,residualCovered}=accountEvents(state,card.account_id,now);let balance=balances(state).find(x=>x.card.card_id===cardId);if(balance.balance===null)warnings.push('No unambiguous issuer balance');if(balance.as_of&&interval(balance.as_of,state.records.find(r=>r.card_id===cardId&&r.occurred_at===balance.as_of&&r.reported_balance_cents!==null)?.timestamp_precision??'second').lo>now)warnings.push('Future-dated issuer balance');if(!balance.as_of||now-Date.parse(balance.as_of)>D)warnings.push('Issuer balance may be stale');if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('Recent transaction coverage not certified complete');let accountIds=new Set(state.cards.filter(x=>x.account_id===card.account_id).map(x=>x.card_id));if(balances(state).filter(x=>accountIds.has(x.card.card_id)).some(x=>x.discrepancies.some(g=>Date.parse(g.at)>=now-30*D)))warnings.push('Recent unexplained balance changes may affect velocity');if(transfers(state).unpaired.some(x=>accountIds.has(x.card_id)))warnings.push('Unpaired internal transfer');
  let knownPending=pending.filter(r=>commitments.some(c=>c.fingerprint===r.fingerprint));let unknownPending=pending.filter(r=>!knownPending.includes(r));const bounded=new Set(residualCovered??[]);let unknown_exposure=unknownPending.filter(r=>!bounded.has(r.fingerprint)).reduce((n,r)=>n+r.amount_cents+FEE,0)+(residualGroups??[]).reduce((n,g)=>n+g.count*(g.amount+FEE),0)+(inventoryFallback??[]).reduce((n,r)=>n+r.amount+FEE,0);if(unknownPending.length)warnings.push('Funding is conditional: unresolved historical notices may or may not still be obligations');if(card.evidence_status!=='confirmed'&&card.evidence_status!=='user')warnings.push('Card lifecycle is inferred');const knownReserve=commitments.reduce((n,r)=>n+r.amount+r.fee,0),inventoryConflict=inventoryFallback?.length||warnings.some(w=>w.startsWith('Conflicting upcoming snapshot'));let available=balance.balance===null?null:balance.balance-knownReserve;let dates=[];let start=now;for(let i=0;i<count&&!inventoryConflict;i++){let t=earliest(events,start,amount,horizonDays===null?Infinity:now+horizonDays*D);if(t===null||(horizonDays!==null&&t>now+horizonDays*D))break;let need=available===null?null:Math.max(0,amount+FEE-available);dates.push({at:new Date(t).toISOString(),amount,fee:FEE,minimum_additional_funds:need,standard_reload_count:need===null?null:Math.ceil(need/50000)});if(available!==null)available+=Math.ceil(need/50000)*50000-amount-FEE;events.push({lo:t,hi:t,date:null,amount,kind:'candidate'});start=t;}
  return {dates,warnings:[...new Set(warnings)],balance:balance.balance,conditional:true,unresolved:pending.length+commitments.filter(c=>c.snapshot).length+(inventoryFallback??[]).length,unknown_exposure,known_pending:commitments.length,known_reserve:knownReserve};}

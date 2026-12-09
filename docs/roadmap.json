@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.5.0",
+  "candidate": "0.4.5",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -31,14 +31,14 @@
       "scope": "standard GitHub Pages publication",
       "authorized": false,
       "conditional": true,
-      "status": "v049_deployed_hold",
+      "status": "v045_deployed_hold",
       "protected_rc1": "ce502128c630752c578d9ad178d3a1f9a1a4c9c8",
       "expected_main": "91f3f94c8b69fffcea2552748d691f2897ec86a2",
       "procedural_enforcement": "owner_approved_paypower_specific",
       "origin_policy": "owner_trusted_shared_labs_origin",
-      "validated_candidate": "5d764d999a350e0ee61739837bee72f7755533da",
-      "acceptance_run": 48199572872,
-      "static_release": "e5777071690a44263a3929d44613df8116cc98d5"
+      "validated_candidate": "7cf59bef58ec87329323bf888ca8d8461e36cbf2",
+      "acceptance_run": 48111645060,
+      "static_release": "51ea15887cf1244a8d64ee5740c0d28f1a1666b9"
     },
     "R7": {
       "scope": "companion email exporter",
@@ -316,34 +316,5 @@
       "provision_seconds": 14.6,
       "os_install": false
     }
-  },
-  "v049": {
-    "version": "0.4.9",
-    "status": "deployed_native_unverified_hold",
-    "checkpoint": "docs/validation.md",
-    "candidate": "5d764d999a350e0ee61739837bee72f7755533da",
-    "static_release": "e5777071690a44263a3929d44613df8116cc98d5",
-    "acceptance_run": 48199572872,
-    "pages_run": 48201413788
-  },
-  "v050": {
-    "version": "0.5.0",
-    "status": "published_bounded_hosted_acceptance_hold",
-    "model": "docs/reconciliation-model-v050.json",
-    "scope": "M1-M6/U1/D1/G1-G8",
-    "checkpoint": "docs/validation.md",
-    "baseline": "d75f36b837871ff3e45a3cfda8c88e47ea6b9e1a",
-    "publication_authorized": false,
-    "candidate": "7030700cf8e94ada8e35ff608614f2262e39c592",
-    "acceptance_run": 48209555094,
-    "visual_artifact": 16238089654,
-    "static_release": "8bcf789b3ba2d92299dc251b743aa508117b87d7",
-    "source_rollback": "8e2cec95c54cc9e3c31fb131aa3d607a6e1a8b4a",
-    "pages_rollback": "61d040d59b7707197988890be9862f565d049f23",
-    "native_acceptance": "unverified",
-    "pages_run": 48212458273,
-    "publication_completed": true,
-    "source_rollback_expected_head": "metadata_successor_requires_guarded_revert"
-  },
-  "current_release": "0.5.0"
+  }
 }
