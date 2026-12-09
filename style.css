@@ -331,3 +331,7 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 
 /* v0.4.9: distinguish observed pending from conditional historical velocity. */
 :root{--overview-uncertain:#A39AB9}.meter-overview-uncertain{fill:var(--overview-uncertain)}.legend-uncertain{background:var(--overview-uncertain)}.utilization-legend{gap:3px 6px}.utilization-legend .legend-entry{white-space:nowrap}
+
+/* v0.7.1: ordinary planning is not an alert. Material blockers keep error treatment. */
+.next-action.prospective-state:not(.state-blocked){background:var(--surface-container-low,transparent);color:inherit}
+.preview-modeled{background:var(--surface-container-high,transparent);border:1px dashed currentColor}

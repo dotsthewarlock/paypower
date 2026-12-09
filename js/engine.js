@@ -1,6 +1,6 @@
 import {isMoney,isPosted,isPending} from './model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
-import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL} from './contracts.js';
+import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL,PROSPECTIVE_MODEL} from './contracts.js';
 import {adaptiveAlignment} from './adaptive-alignment.js';
 import {impossibleHistoricalExecution,withinHistoricalProofBudget} from './adaptive-fifo-proof.js';
 export const H=3600000,D=24*H,BUFFER=60000;
@@ -90,7 +90,7 @@ export function balances(state) {
     return {card,balance:latest?.balance??null,as_of:latest?.at??null,alternatives:latest?.values??[],discrepancies};
   });
 }
-export function transfers(state){let r=state.records.filter(x=>x.type==='reissue_transfer'&&isPosted(x)),out=[],used=new Set();for(let a of r.filter(x=>x.amount_cents<0)){const eligible=b=>b.card_id!==a.card_id&&b.amount_cents===-a.amount_cents&&((a.transfer_id&&a.transfer_id===b.transfer_id)||(!a.transfer_id&&!b.transfer_id&&a.occurred_at===b.occurred_at));let candidates=r.filter(eligible);if(candidates.length===1){let b=candidates[0],inverse=r.filter(x=>x.card_id!==b.card_id&&x.amount_cents===-b.amount_cents&&((b.transfer_id&&x.transfer_id===b.transfer_id)||(!b.transfer_id&&!x.transfer_id&&x.occurred_at===b.occurred_at)));if(inverse.length===1&&!used.has(b.fingerprint)){used.add(a.fingerprint);used.add(b.fingerprint);out.push({from:a,to:b,amount:-a.amount_cents,linked:state.cards.find(c=>c.card_id===a.card_id)?.account_id===state.cards.find(c=>c.card_id===b.card_id)?.account_id});}}}return {pairs:out,unpaired:r.filter(x=>!used.has(x.fingerprint))};}
+export function transfers(state,strictAccount=false){const accountByCard=new Map(state.cards.map(c=>[c.card_id,c.account_id]));const sameAccount=(a,b)=>!strictAccount||accountByCard.get(a.card_id)===accountByCard.get(b.card_id);let r=state.records.filter(x=>x.type==='reissue_transfer'&&isPosted(x)),out=[],used=new Set();for(let a of r.filter(x=>x.amount_cents<0)){const eligible=b=>b.card_id!==a.card_id&&sameAccount(a,b)&&b.amount_cents===-a.amount_cents&&((a.transfer_id&&a.transfer_id===b.transfer_id)||(!a.transfer_id&&!b.transfer_id&&a.occurred_at===b.occurred_at));let candidates=r.filter(eligible);if(candidates.length===1){let b=candidates[0],inverse=r.filter(x=>x.card_id!==b.card_id&&sameAccount(x,b)&&x.amount_cents===-b.amount_cents&&((b.transfer_id&&x.transfer_id===b.transfer_id)||(!b.transfer_id&&!x.transfer_id&&x.occurred_at===b.occurred_at)));if(inverse.length===1&&!used.has(b.fingerprint)){used.add(a.fingerprint);used.add(b.fingerprint);out.push({from:a,to:b,amount:-a.amount_cents,linked:state.cards.find(c=>c.card_id===a.card_id)?.account_id===state.cards.find(c=>c.card_id===b.card_id)?.account_id});}}}return {pairs:out,unpaired:r.filter(x=>!used.has(x.fingerprint))};}
 // Derived issuer reconciliation. Source records, resolutions and fingerprints are immutable.
 // The 30-day correlation window and overnight batch are heuristics, not issuer guarantees.
 export const MATCH_DAYS=DURABLE_POLICY.reconciliation.max_correlation_days;
@@ -808,7 +808,7 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
 
 // v0.7 forward planning. Historical correlation is not a cash or velocity prerequisite.
 // All derived slots are conditional, never persisted as issuer events.
-export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
+export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY,prospective=false){
  if(!Number.isSafeInteger(now))throw Error('Explicit evaluation time required');
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
  const sort=(a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint);
@@ -821,7 +821,8 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
   const i=paymentInterval(r.occurred_at,r.timestamp_precision);
   if(paymentExpiry(i,LIMITS.at(-1))>now){events.push({...i,amount:-r.amount_cents,kind:'uncertain'});warnings.push('Uncertain payment evidence')}
  }
- const scope=evidenceScope(state,rows,now);
+ const scope=evidenceScope(prospective?{...state,cards,coverage:[]}:state,rows,now);
+ if(prospective)scope.queryScopeKnown=false;
  const snapshots=(state.upcomingSnapshots??[]).filter(s=>ids.has(s.card_id)&&Date.parse(s.observed_at)<=now&&s.complete&&s.timezone===policy.timezone);
  const trusted=s=>Boolean(s.basisValid||s.basisAsOf);
  const cutoff=Math.max(scope.capture??-Infinity,...snapshots.filter(trusted).map(s=>Date.parse(s.observed_at)));
@@ -846,7 +847,7 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
  const disposition=(p,f)=>{
   if(!f)return 'unknown';
   if(capture!==null&&f.hi<=capture)return 'historical_modeled';
-  return f.hi<now?'awaiting_capture':'pending';
+  return f.hi<now?(prospective&&p.type==='bill_created'?'modeled_completed':'awaiting_capture'):'pending';
  };
  const slot=(p)=>{
   if(p.scheduled_at){
@@ -858,13 +859,13 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
   // Observed postings before creation establish the historical rolling position.
   // Earlier projected queue slots are a scheduling preference, not actual debits.
   const prior=posts.filter(q=>observed(q)<=anchor&&paymentInterval(q.occurred_at,q.timestamp_precision).hi>=anchor-31*D).map(q=>({...paymentInterval(q.occurred_at,q.timestamp_precision),amount:-q.amount_cents}));
-  const active=queue.filter(q=>q.hi>=anchor&&q.lo<=horizon);
+  const active=queue.filter(q=>(prospective?paymentExpiry(q,policyLimits(policy).at(-1))>anchor:q.hi>=anchor)&&q.lo<=horizon);
   spend(posts.length+queue.length+policy.projection.horizon_days*(1+prior.length+active.length));
   let n=nextOvernight([...prior,...active],anchor+1,p.amount_cents,horizon,policy);
   if(n.at===null)return null;
   if(capture!==null&&n.lo>capture){
    const current=posts.filter(q=>paymentInterval(q.occurred_at,q.timestamp_precision).hi>=capture-31*D).map(q=>({...paymentInterval(q.occurred_at,q.timestamp_precision),amount:-q.amount_cents}));
-   const remaining=active.filter(q=>q.hi>capture);
+   const remaining=active.filter(q=>prospective?paymentExpiry(q,policyLimits(policy).at(-1))>capture:q.hi>capture);
    spend(posts.length+queue.length+policy.projection.horizon_days*(1+current.length+remaining.length));
    n=nextOvernight([...current,...remaining],Math.max(anchor+1,n.at),p.amount_cents,horizon,policy);
    if(n.at===null)return null;
@@ -905,7 +906,7 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
    // not an individual confirmation or a new financial event.
    spend(posts.length);
    const candidates=f?posts.filter(q=>same(p,q)&&!used.has(q.fingerprint)&&q.timestamp_precision!=='date'&&chronological(p,q)&&observed(q)>=f.lo&&observed(q)<=f.hi):[];
-   if(candidates.length===1){
+   if(candidates.length===1||prospective&&candidates.length>0){
     used.add(candidates[0].fingerprint);entries.push(mk(p,f,'matched',{match:{posted_fingerprint:candidates[0].fingerprint},resolutionReason:'Observed posting occupies modeled slot'}));continue;
    }
    const status=disposition(p,f),e=mk(p,f,status);
@@ -929,12 +930,13 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
     spend(posts.length+entries.length);
     const posted=posts.find(q=>q.card_id===s.card_id&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=at&&observed(q)>=lo&&observed(q)<=hi&&!inventoryPosts.has(q.fingerprint));
     if(posted){inventoryPosts.add(posted.fingerprint);inventorySettled.push({card_id:s.card_id,day:r.day,amount:r.amount_cents,posted_fingerprint:posted.fingerprint});continue}
-    if(capture!==null&&hi<=capture&&at<=hi){
+    if((capture!==null&&hi<=capture||prospective&&hi<now)&&at<=hi){
      // An elapsed inventory row can be terminal without a monetary observation.
      // Link one compatible historical notice, if present, to avoid double cash sensitivity.
-     const h=entries.find(x=>!linked.has(x.record.fingerprint)&&x.record.card_id===s.card_id&&x.record.amount_cents===r.amount_cents&&observed(x.record)<=at&&x.forecast?.day===r.day&&x.status==='historical_modeled');
+     const h=entries.find(x=>!linked.has(x.record.fingerprint)&&x.record.card_id===s.card_id&&x.record.amount_cents===r.amount_cents&&observed(x.record)<=at&&x.forecast?.day===r.day&&['historical_modeled','modeled_completed'].includes(x.status));
      if(h){linked.add(h.record.fingerprint);h.inventoryCovered=true}
-     historicalCashCandidates.push({card_id:s.card_id,fingerprint:h?.record.fingerprint??('inventory-'+s.id+'-'+index),amount:r.amount_cents,lo:Math.max(lo,at),hi,source:'elapsed_inventory'});
+     const bound=prospective&&h?.forecast?h.forecast:f;
+     historicalCashCandidates.push({card_id:s.card_id,fingerprint:h?.record.fingerprint??('inventory-'+s.id+'-'+index),amount:r.amount_cents,lo:Math.max(bound.lo,at),hi:bound.hi,...(prospective?{date:bound.date??null}:{}),source:'elapsed_inventory'});
      continue;
     }
     const e=entries.find(x=>!linked.has(x.record.fingerprint)&&x.record.card_id===s.card_id&&x.record.amount_cents===r.amount_cents&&observed(x.record)<=at&&x.forecast?.day===r.day&&['pending','awaiting_capture','unknown'].includes(x.status));
@@ -945,16 +947,16 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
     else addCommit(p,f,{snapshot:true,snapshot_at:s.observed_at});
    }
    if(current)for(const e of entries)if(e.record.card_id===s.card_id&&observed(e.record)<=at&&!linked.has(e.record.fingerprint)&&['pending','awaiting_capture','unknown'].includes(e.status)){
-    e.status='historical_modeled';e.inventoryCovered=true;e.cashInterval={lo:observed(e.record),hi:Math.min(at,e.forecast?.hi??at)};e.resolutionReason='Not outstanding in complete current Upcoming inventory; individual historical outcome unknown';
+    e.status='historical_modeled';e.inventoryCovered=true;e.cashInterval=prospective&&e.forecast?(e.forecast.hi<=at?e.forecast:{lo:at+1,hi:at}):{lo:observed(e.record),hi:Math.min(at,e.forecast?.hi??at),...(prospective?{unknownTiming:true}:{})};e.resolutionReason='Not outstanding in complete current Upcoming inventory; individual historical outcome unknown';
    }
    inventory.push(inv);
   }
   for(const e of entries){
    const p=e.record,f=e.forecast;
    if(linked.has(p.fingerprint))continue;
-   if(e.status==='historical_modeled'&&p.type==='bill_created'){
+   if((e.status==='historical_modeled'||prospective&&e.status==='modeled_completed')&&p.type==='bill_created'){
     const cash=e.cashInterval??f;
-    if(cash&&cash.hi>=cash.lo)historicalCashCandidates.push({card_id:p.card_id,fingerprint:p.fingerprint,amount:p.amount_cents,lo:cash.lo,hi:cash.hi,source:'terminal_notice'});
+    if(cash&&cash.hi>=cash.lo&&(!prospective||cash.hi<now))historicalCashCandidates.push({card_id:p.card_id,fingerprint:p.fingerprint,amount:p.amount_cents,lo:cash.lo,hi:cash.hi,...(prospective?{date:cash.date??null,unknownTiming:cash.unknownTiming===true}:{}),source:'terminal_notice'});
    }
    if(e.status==='pending')addCommit(p,f);
    else if(e.status==='awaiting_capture'){addUncertain(e,f);warnings.push('Awaiting evidence refresh for elapsed forecast')}
@@ -971,11 +973,28 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
  }
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const captureInfo={through:capture===null?null:new Date(capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:scope.queryScopeKnown,completeness_established:false,knowledge_as_of_exact:false};
- if(attemptEvents.length)warnings.push('Failed-attempt velocity unknown; separate bounded sensitivity, no cash exposure');
- return {forwardModel:FORWARD_MODEL.model_revision,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates,inventory,inventoryFallback:[],inventorySettled,historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches:entries.filter(e=>e.match?.posted_fingerprint).map(e=>({pending_fingerprint:e.record.fingerprint,posted_fingerprint:e.match.posted_fingerprint})),groups:[],lineage:[...links].map(([from,x])=>({from,...x})),workCounters:work,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture:captureInfo}};
+ if(prospective){
+  const unique=new Map(historicalCashCandidates.map(c=>[c.fingerprint,c]));
+  historicalCashCandidates.splice(0,historicalCashCandidates.length,...unique.values());
+  for(const c of historicalCashCandidates)if(paymentExpiry(c,LIMITS.at(-1))>now)events.push({lo:c.lo,hi:c.hi,date:c.date??null,amount:c.amount,kind:c.unknownTiming?'uncertain':'modeled',card_id:c.card_id,noticeFingerprint:c.fingerprint});
+  attemptEvents.length=0;
+ }else if(attemptEvents.length)warnings.push('Failed-attempt velocity unknown; separate bounded sensitivity, no cash exposure');
+ return {prospective,accountScope:account,asOf:now,forwardModel:prospective?PROSPECTIVE_MODEL.model_revision:FORWARD_MODEL.model_revision,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates,inventory,inventoryFallback:[],inventorySettled,historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches:entries.filter(e=>e.match?.posted_fingerprint).map(e=>({pending_fingerprint:e.record.fingerprint,posted_fingerprint:e.match.posted_fingerprint})),groups:[],lineage:[...links].map(([from,x])=>({from,...x})),workCounters:work,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture:captureInfo}};
 }
 export function createForwardEvaluation(state,now,policy=DURABLE_POLICY){
  if(!Number.isSafeInteger(now)||!Number.isFinite(new Date(now).getTime()))throw Error('Explicit evaluation time required');
  const cache=new Map();let reports;
  return {asOf:now,get reconstructions(){return cache.size},evidence(account){if(!cache.has(account))cache.set(account,forwardAccountEvents(state,account,now,policy));return cache.get(account)},report(cardId){reports??=balances(state);return reports.find(b=>b.card.card_id===cardId)},reports(){reports??=balances(state);return reports.slice()}};
+}
+
+export function prospectiveAccountEvents(state,account,now,policy=DURABLE_POLICY){
+ if(!state.cards.some(c=>c.account_id===account))throw Error('Unknown account scope');
+ const e=forwardAccountEvents(state,account,now,policy,true);
+ Object.defineProperty(e,'sourceState',{value:state});
+ return e;
+}
+export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY){
+ if(!Number.isSafeInteger(now)||!Number.isFinite(new Date(now).getTime()))throw Error('Explicit evaluation time required');
+ const cache=new Map(),reports=new Map();
+ return {asOf:now,sourceState:state,get reconstructions(){return cache.size},evidence(account){if(!cache.has(account))cache.set(account,prospectiveAccountEvents(state,account,now,policy));return cache.get(account)},report(cardId){if(!reports.has(cardId)){const card=state.cards.find(c=>c.card_id===cardId);if(!card)throw Error('Unknown card scope');const report=balances({cards:[card],records:state.records.filter(r=>r.card_id===cardId)})[0];Object.defineProperty(report,'sourceState',{value:state});reports.set(cardId,report)}return reports.get(cardId)},reports(){return state.cards.map(c=>this.report(c.card_id))}};
 }

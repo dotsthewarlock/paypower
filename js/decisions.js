@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation} from './engine.js';
+import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation} from './engine.js';
 import {isMoney,isPosted} from './model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
@@ -100,7 +100,8 @@ export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='
 }
 export function reloadEvents(state,account){
   const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
-  return state.records.filter(r=>ids.has(r.card_id)&&r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents,confirmed:isPosted(r)}));
+  const rows=state.records.filter(r=>ids.has(r.card_id)&&r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents,confirmed:isPosted(r)}));
+  Object.defineProperties(rows,{accountScope:{value:account},sourceState:{value:state}});return rows;
 }
 function loadUsage(events,t){
   const month=monthBounds(t),key=dayKey(t),day=localMidnight(key),nextDay=localMidnight(key,1);
@@ -315,6 +316,7 @@ export function reconciliationScenarios(evidence,cardId,now,fee=FEE){
 }
 
 export function planningExposure(evidence,report,cardId,now,state=null){
+ if(evidence.prospective&&(evidence.asOf!==now||report?.card?.card_id!==cardId||report?.card?.account_id!==evidence.accountScope||state&&evidence.sourceState!==state))throw Error('Mismatched analytical account scope');
  if(evidence.forwardModel)return forwardExposure(evidence,report,cardId,now,state);
  const byId=new Map([...(evidence.uncertain??[]),...evidence.recentUncertain].map(e=>[e.record.fingerprint,e]));
  const allEntries=[...byId.values()],covered=new Set(evidence.residualCovered??[]),entries=allEntries.filter(e=>!covered.has(e.record.fingerprint)),events=[],corroborated=[];
@@ -363,9 +365,10 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)throw Error('Select active reloadable card');
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
   const evidence=sharedEvidence??accountEvents(state,account,now),end=now+horizonDays*D;
-  const report=sharedReport??balances(state).find(b=>b.card.card_id===cardId),balance=balanceOverride??report.balance;
+  const report=sharedReport??(evidence.prospective?createProspectiveEvaluation(state,now).report(cardId):balances(state).find(b=>b.card.card_id===cardId)),balance=balanceOverride??report.balance;
+  if(evidence.prospective)assertProspectiveScope(state,card,now,evidence,report,sharedLoads);
   const exposure=planningExposure(evidence,{...report,balance,as_of:balanceOverride!==null&&!report.as_of?new Date(now).toISOString():report.as_of,hypotheticalBalance:balanceOverride!==null},cardId,now,balanceOverride!==null?null:state);
-  const schedule=paymentSchedule(exposure.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:mode==='hybrid'?{at:schedule.dates[1]?Date.parse(schedule.dates[1].at):null}:nextMidnightPayment(exposure.events,now+1,amount,end);
+  const schedule=evidence.prospective?prospectiveSchedule(exposure.events,evidence.commitments,now,amount,end,mode):paymentSchedule(exposure.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:mode==='hybrid'?{at:schedule.dates[1]?Date.parse(schedule.dates[1].at):null}:nextMidnightPayment(exposure.events,now+1,amount,end);
   const warnings=[...evidence.warnings];
   if(mode!=='immediate')warnings.push('Overnight 00:30–05:40 ET processing envelope is an empirical assumption; not guaranteed');
   const commitments=evidence.commitments,unknown=evidence.uncertain.map(e=>e.record);
@@ -375,7 +378,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(exposure.conditional)warnings.push(evidence.forwardModel?'Modeled forward plan; refresh issuer evidence before paying':'Conditional on no unresolved notice executing after its modeled bound; refresh issuer evidence before paying');
   if(exposure.corroborated.length)warnings.push('Balance gaps corroborate possible payment exposure, not individual posting');
   if(exposure.reason)warnings.push(exposure.reason);
-  if(new Set(state.cards.map(c=>c.account_id)).size!==1||!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
+  if(evidence.prospective||new Set(state.cards.map(c=>c.account_id)).size!==1||!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
   if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D))warnings.push('Recent unexplained balance changes');
@@ -394,14 +397,25 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
   const fixedConflict=fixedCommitmentConflict(evidence,now,end);
   const usable=otherCard||exposure.reason||fixedConflict?null:exposure.lower;
-  const funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,mode==='hybrid',true,exposure.headroomOffset);
+  let funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,evidence.prospective||mode==='hybrid',true,exposure.headroomOffset);
+  if(evidence.prospective&&usable!==null&&schedule.dates.length&&!funded.rows.some(r=>r.kind==='projection'&&r.funded)){
+   let cursor=Date.parse(schedule.dates[0].at)+1;
+   for(let i=0;i<30&&cursor<=end;i++){
+    const trial=prospectiveSchedule(exposure.events,commitments,now,amount,end,mode,cursor);
+    if(!trial.dates.length)break;
+    const rr=[...trial.dates,...commitments.filter(r=>Date.parse(r.at)<=end)].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind===b.kind?0:a.kind==='commitment'?-1:1));
+    const ff=fundTimeline(loads,rr,now,usable,settings,method,outside+exposure.reserve,true,true,exposure.headroomOffset);
+    if(ff.rows.some(r=>r.kind==='projection'&&r.funded)){Object.assign(schedule,trial);funded=ff;break}
+    const next=Date.parse(trial.dates[0].at);if(next<cursor)break;cursor=localMidnight(dayKey(next),1);
+   }
+  }
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
   if(capacity.available===null&&(otherCard||exposure.reason||fixedConflict))capacity.reason=exposure.reason??(otherCard?'Commitment funding ownership needs review':'Existing reservations may exceed modeled limits');
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
-  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:report.balance-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
+  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
 }
 export function cobaltBudget(settings,now,plans=[]){
   const m=monthBounds(now),r=settings.cobalt;
@@ -421,7 +435,8 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
  const card=state.cards.find(c=>c.card_id===cardId);
  const fail=reason=>({at:null,reason,loads:[],commitments:[],windows:[]});
  if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id||!Number.isSafeInteger(amount)||amount<1||amount>100000)return fail('Choose an active card and valid principal');
- const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now,DURABLE_POLICY,{tier:evidenceTier}),report=sharedReport??balances(state).find(b=>b.card.card_id===cardId);
+ const end=now+30*D,evidence=sharedEvidence??accountEvents(state,card.account_id,now,DURABLE_POLICY,{tier:evidenceTier}),report=sharedReport??(evidence.prospective?createProspectiveEvaluation(state,now).report(cardId):balances(state).find(b=>b.card.card_id===cardId));
+ if(evidence.prospective){assertProspectiveScope(state,card,now,evidence,report,sharedLoads);if(at!==null)throw Error('Use scoped prospective scenario for exact time');return prospectiveRecommendation(decisions(state,cardId,settings,{now,amount,method,sharedEvidence:evidence,sharedReport:report,sharedLoads}),now)}
  const exposure=sharedExposure??planningExposure(evidence,report,cardId,now,state),commitments=evidence.commitments;
  let existingFunding=null;
  const stop=reason=>({...fail(reason),exposure,commitments,loads:existingFunding?.loads??[],rows:existingFunding?.rows??[],commitmentsFunded:existingFunding?.complete??false});
@@ -454,7 +469,7 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
 export function paymentProgress(events,at,suggestion=null){
  const all=suggestion?[...events,suggestion]:events;
  return LIMITS.map(w=>{
-  const active=all.filter(e=>velocityActive(e,w,at)),parts=['posted','pending','uncertain','suggestion'].map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
+  const active=all.filter(e=>velocityActive(e,w,at)),parts=(all.some(e=>e.kind==='modeled')?['posted','pending','modeled','uncertain','suggestion']:['posted','pending','uncertain','suggestion']).map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
   return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
  });
 }
@@ -480,7 +495,7 @@ function fixedCommitmentConflict(evidence,now,end){
  return LIMITS.some(w=>blockedSpans(fixed,w,0).some(s=>s.hi>now&&s.lo<=end&&(!evidence.forwardModel||fixed.some(e=>e.kind==='pending'&&velocitySpans(e,w).some(v=>v.hi>Math.max(now,s.lo)&&v.lo<Math.min(s.hi,end+1))))));
 }
 function forwardExposure(evidence,report,cardId,now,state){
- let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;
+ let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;const modeledOutcomes=[];
  const at=Date.parse(report.as_of),events=evidence.events.slice(),corroborated=[];
  if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at))for(const r of state.records){
   if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=at||Date.parse(r.occurred_at)>now)continue;
@@ -494,14 +509,15 @@ function forwardExposure(evidence,report,cardId,now,state){
  const cashBeforeTerminalSensitivity=lower;
  if(!report.hypotheticalBalance&&Number.isSafeInteger(lower)&&lower>=0&&Number.isFinite(checkpoint)){
   const possible=new Map();
-  for(const c of evidence.historicalCashCandidates??[]){
+  for(const c of [...(evidence.historicalCashCandidates??[])].sort((a,b)=>a.lo-b.lo||a.fingerprint.localeCompare(b.fingerprint))){
    if(c.card_id!==cardId||!Number.isFinite(c.hi)||c.hi<checkpoint||c.lo>now)continue;
    if(!Number.isSafeInteger(c.amount)||c.amount<1||c.amount>100000){reason='Unbounded balance-checkpoint uncertainty';continue}
    possible.set(c.fingerprint,c.amount+FEE);
   }
   // Possible successes can consume cash, not make the physical balance negative.
   possibleHistoricalDebitCents=sum([...possible.values()],x=>x);
-  lower=Math.max(0,lower-possibleHistoricalDebitCents);
+  if(evidence.prospective){for(const [fingerprint,debit] of possible){const funded=lower>=debit;if(funded)lower-=debit;modeledOutcomes.push({fingerprint,debit:funded?debit:0,status:funded?'modeled_completed':'modeled_nsf',balance:lower})}}
+  else lower=Math.max(0,lower-possibleHistoricalDebitCents);
  }
  for(const e of evidence.uncertain){
   const p=e.record;
@@ -520,7 +536,7 @@ function forwardExposure(evidence,report,cardId,now,state){
  if(!reason&&lower<knownReserve+reserve)reason=possibleHistoricalDebitCents&&cashBeforeTerminalSensitivity>=knownReserve+reserve?'Balance checkpoint needs refresh before funding post-cutoff exposure and commitments':'Reported balance does not cover bounded post-cutoff exposure and commitments';
  const velocityBounds=paymentProgress(events,now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const sensitivity=paymentProgress([...events,...evidence.attemptEvents],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
- const provenance={modelRevision:evidence.forwardModel,asOf:new Date(now).toISOString(),capture:evidence.reconciliation.capture,reportedBalance:report.balance,balanceCheckpoint:report.as_of,balanceLower:lower,balanceUpper:upper,possibleHistoricalDebitCents,knownReserve,possibleReserve:reserve,conditionalReserve:reserve,velocityBounds,failedAttemptVelocity:sensitivity,possibleAttempts:evidence.attemptEvents.length,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true,timingEvidence:{historicalRelease:null,unresolvedFuture:evidence.uncertain.length>0},historicalProofs:[],assumptions:['Terminal/no-retry/no-hold owner premise; issuer enforcement not independently verified','Observed posting velocity is primary; failed attempts sensitivity only','Cash allocations are planning, not issuer holds']};
+ const provenance={modelRevision:evidence.forwardModel,...(evidence.prospective?{accountScope:evidence.accountScope}:{}),asOf:new Date(now).toISOString(),capture:evidence.reconciliation.capture,reportedBalance:report.balance,balanceCheckpoint:report.as_of,balanceLower:lower,balanceUpper:upper,possibleHistoricalDebitCents,modeledOutcomes,knownReserve,possibleReserve:reserve,conditionalReserve:reserve,velocityBounds,failedAttemptVelocity:sensitivity,possibleAttempts:evidence.attemptEvents.length,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true,timingEvidence:{historicalRelease:null,unresolvedFuture:evidence.uncertain.length>0},historicalProofs:[],assumptions:['Terminal/no-retry/no-hold owner premise; issuer enforcement not independently verified',evidence.prospective?'Observed postings plus modeled scheduled attempts consume velocity at original intervals; NSF consumption is a conservative premise':'Observed posting velocity is primary; failed attempts sensitivity only','Cash allocations are planning, not issuer holds']};
  return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events,conditional:true,corroborated,noticeCount:evidence.uncertain.length,historicalCount:evidence.reconciliation.entries.filter(e=>e.status==='historical_modeled').length};
 }
 // One operational result, shared across views and the portable forward adapter.
@@ -538,4 +554,38 @@ export function forwardForecast(state,cardId,settings,{now=Date.now(),amount=100
   data.failedAttemptSensitivity={attempts:sharedEvidence.attemptEvents.length,at:nextPayment(possible,now,amount,now+30*D).at,windows:paymentProgress(possible,now),limitOnly:true};
  }
  return data;
+}
+
+function assertProspectiveScope(state,card,now,evidence,report,loads){
+ if(!evidence?.prospective||evidence.sourceState!==state||evidence.accountScope!==card.account_id||evidence.asOf!==now||report?.sourceState!==state||report?.card?.card_id!==card.card_id||report.card.account_id!==card.account_id||loads&&(loads.accountScope!==card.account_id||loads.sourceState!==state))throw Error('Mismatched analytical account scope');
+ const ids=new Set(state.cards.filter(c=>c.account_id===card.account_id).map(c=>c.card_id));
+ if(evidence.commitments.some(c=>!ids.has(c.card_id))||evidence.events.some(e=>e.card_id&&!ids.has(e.card_id))||evidence.uncertain.some(e=>!ids.has(e.record.card_id))||evidence.historicalCashCandidates.some(e=>!ids.has(e.card_id)))throw Error('Mismatched analytical account scope');
+}
+function prospectiveSchedule(events,commitments,now,amount,end,mode,notBefore=now){
+ const start=Math.max(now,notBefore,...commitments.map(c=>Date.parse(c.latest??c.at)+1));
+ const windows=paymentProgress(events,now).map(w=>({...w,remaining:positive(w.cap-w.used),remainingCount:positive(w.countCap-w.count)}));
+ if(start>end)return {dates:[],first:{at:null,release:start,limiters:[]},windows,fixedConflict:false};
+ const s=paymentSchedule(events,start,amount,end,mode);s.windows=windows;
+ for(const row of s.dates)if(row.earliest)row.preferredAt=new Date(localMidnight(dayKey(Date.parse(row.at)))+95*60000).toISOString();
+ s.overnight=nextOvernight(events,Math.max(now+1,start),amount,end);return s;
+}
+function prospectiveRecommendation(d,now){
+ const p=d.rows.find(r=>r.kind==='projection'&&r.funded);
+ const fixed=d.rows.filter(r=>r.kind==='commitment');
+ const r={at:null,reason:d.exposure.reason??(fixed.some(r=>!r.funded)?'Existing scheduled payments require funding review':'No fundable eligible payment within modeled horizon'),loads:[],commitments:d.commitments,rows:d.rows,windows:[],commitmentsFunded:fixed.every(r=>r.funded)&&!d.exposure.reason,conditional:true,exposure:d.exposure};
+ if(!p)return r;
+ const at=Date.parse(p.at),lo=Date.parse(p.earliest??p.at),hi=Date.parse(p.latest??p.at);
+ return {...r,at,reason:null,payment:p,loads:d.loads.filter(l=>l.deadline===p.at&&l.paymentKind!=='commitment'),windows:paymentProgress(d.exposure.events,lo,{lo,hi,amount:p.amount,kind:'suggestion'})};
+}
+export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){
+ const card=state.cards.find(c=>c.card_id===cardId);
+ if(!card||evaluation.sourceState!==state||evaluation.asOf!==now)throw Error('Mismatched analytical account scope');
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id);
+ assertProspectiveScope(state,card,now,sharedEvidence,sharedReport,sharedLoads);
+ const d=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
+ d.recommendation=prospectiveRecommendation(d,now);d.currentProgress=paymentProgress(d.exposure.events,now);d.events=d.exposure.events;
+ d.prospective=true;d.accountScope=card.account_id;d.forwardModel=sharedEvidence.forwardModel;d.capture=sharedEvidence.reconciliation.capture;
+ d.modeledExecutions=sharedEvidence.historicalCashCandidates.map(c=>({...c,account_id:card.account_id,outcome:d.exposure.provenance.modeledOutcomes.find(x=>x.fingerprint===c.fingerprint)?.status??'modeled_elapsed'}));
+ d.refreshRecommended=Boolean(sharedReport?.as_of&&now-Date.parse(sharedReport.as_of)>D);
+ return d;
 }
