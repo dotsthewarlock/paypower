@@ -1,5 +1,5 @@
-import {FINANCIAL_LIMITS,ADAPTIVE_MODEL} from './contracts-data.js';
-export {FINANCIAL_LIMITS,ADAPTIVE_MODEL};
+import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL} from './contracts-data.js';
+export {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL};
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 export const sameContract=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
 export function assertContracts(limits,model){
