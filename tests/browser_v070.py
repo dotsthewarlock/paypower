@@ -7,13 +7,14 @@ def stamp(t):return t.isoformat(timespec='milliseconds').replace('+00:00','Z')
 def card(id,suffix):return dict(card_id=id,card_last4=suffix,account_id=id,status='active',reloadable=True,status_effective_at=None,replacement_card_id=None,evidence_status='confirmed')
 def rec(c,t,a,at,balance=None,**extra):return dict(card_id=c['card_id'],card_last4=c['card_last4'],type=t,amount_cents=a,reported_balance_cents=balance,occurred_at=stamp(at),timestamp_precision='second' if t in ('bill_created','bill_cancelled') else 'minute',posted=t not in ('bill_created','bill_cancelled'),evidence_status='confirmed',**extra)
 def notice(c,t,when):return rec(c,'bill_created',100000,t,scheduled_at=stamp(when),scheduled_precision='second')
-a,b,c=[card(x,str(7301+i)) for i,x in enumerate(['Historical','Future','Stale'])]
+a,b,c,d=[card(x,str(7301+i)) for i,x in enumerate(['Historical','Future','Stale','CashCheckpoint'])]
 rows=[rec(a,'reload',300000,NOW-80*D,300000),*[notice(a,NOW-(75-i*2)*D,NOW-(74-i*2)*D) for i in range(5)],rec(a,'bill_payment',-100000,NOW-6*D,199805),rec(a,'bill_fee',-195,NOW-6*D,199805),rec(a,'reload',50000,NOW-D,249805),
  rec(b,'reload',50000,NOW-D,50000),notice(b,NOW-70*D,NOW+5*D),
- rec(c,'reload',300000,NOW-5*D,300000),notice(c,NOW-4*D,NOW-2*D)]
+ rec(c,'reload',300000,NOW-5*D,300000),notice(c,NOW-4*D,NOW-2*D),
+ rec(d,'reload',150000,NOW-4*D,150000),notice(d,NOW-4*D+H,NOW-2*D),rec(d,'bill_created',10000,NOW-D,scheduled_at=stamp(NOW+3*D),scheduled_precision='second')]
 with tempfile.TemporaryDirectory() as temp:
  tmp=pathlib.Path(temp);out=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);out.mkdir(parents=True,exist_ok=True)
- fixture=tmp/'synthetic.json';fixture.write_text(json.dumps(dict(schema_version='1.0.0',cards=[a,b,c],records=rows,coverage=[],resolutions=[])))
+ fixture=tmp/'synthetic.json';fixture.write_text(json.dumps(dict(schema_version='1.0.0',cards=[a,b,c,d],records=rows,coverage=[],resolutions=[])))
  base=tmp/'base';base.mkdir()
  subprocess.run(['tar','-xf','-','-C',str(base)],input=subprocess.check_output(['git','archive','cb22183ee18b74fec8a996366cfef0cb1dc17036'],cwd=ROOT),check=True)
  servers=[subprocess.Popen(['python3','-m','http.server',str(port),'--bind','127.0.0.1'],cwd=path,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) for port,path in [(8765,ROOT),(8766,base)]]
@@ -35,12 +36,15 @@ with tempfile.TemporaryDirectory() as temp:
    page,bp=make(8765,'0.7.0'),make(8766,'0.6.1')
    for pg in (page,bp):
     nav(pg,'Workspace');pg.locator('#file').set_input_files(fixture);expect(pg.locator('#notice')).to_contain_text('Imported');expect(pg.locator('#file')).to_be_enabled()
-    nav(pg,'Overview');expect(pg.locator('#overview .profile-card')).to_have_count(3)
+    nav(pg,'Overview');expect(pg.locator('#overview .profile-card')).to_have_count(4)
    expect(profile(bp,'Historical').locator('.next-action')).to_have_attribute('data-action','blocked')
    expect(profile(page,'Historical').locator('.next-action')).not_to_have_attribute('data-action','blocked')
    expect(profile(page,'Historical')).to_contain_text('Next modeled payment')
    expect(profile(page,'Future').locator('.next-action')).to_have_attribute('data-action','blocked')
    expect(profile(page,'Stale')).to_contain_text('Records need refresh')
+   expect(profile(page,'CashCheckpoint')).to_contain_text('Modeled cash $498.05')
+   expect(profile(page,'CashCheckpoint')).to_contain_text('no held funds inferred')
+   expect(profile(page,'CashCheckpoint').locator('.next-action')).not_to_have_attribute('data-action','blocked')
    before=bp.evaluate("JSON.parse(localStorage.getItem('paypower.workspace.v2')).source.records.length")
    after=page.evaluate("JSON.parse(localStorage.getItem('paypower.workspace.v2')).source.records.length")
    assert before==after==len(rows)
@@ -53,7 +57,7 @@ with tempfile.TemporaryDirectory() as temp:
        if name=='Activity':
         box=pg.locator('#pending-review')
         if not box.evaluate('(e)=>e.open'):box.locator(':scope > summary').click()
-       if label=='candidate':expect(pg.locator('#'+section)).to_have_attribute('data-account-reconstructions','3')
+       if label=='candidate':expect(pg.locator('#'+section)).to_have_attribute('data-account-reconstructions','4')
        pg.screenshot(path=str(out/f'v070-{label}-{width}-{theme}-{name}.png'),animations='disabled',full_page=name!='Activity')
    for width in (320,640):
     page.set_viewport_size({'width':width,'height':844})

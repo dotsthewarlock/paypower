@@ -2,7 +2,7 @@
 
 ## v0.7.0 isolated forward-planning candidate
 
-Baseline cb22183ee18b74fec8a996366cfef0cb1dc17036; production 4ed7725 unchanged. R1–R9/G1–G8: hosted and private operational comparison pending. No publication authorized. Prior acceptance below remains historical and is not retroactively superseded.
+Baseline cb22183ee18b74fec8a996366cfef0cb1dc17036; production 4ed7725 unchanged. Initial candidate 785609e6482a33e15b9fa9895417f1226c0d6ebc passed [run 48353439080](https://github.com/dotsthewarlock/paypower/actions/runs/48353439080), 198/198 tests, matched hosted browser captures, exact runtime packaging; independent review of primary views completed. G3 synthetic comparison passed ($5,009.75 unsupported reserve to $0); private operational acceptance explicitly deferred, not passed. Closeout candidate targets the balance-checkpoint/evidence-cutoff distinction; new exact-candidate hosted evidence pending. No publication authorized. Prior acceptance below remains historical and is not retroactively superseded.
 
 ## Current release — v0.6.1 — 2026-12-09 ET
 

@@ -83,3 +83,61 @@ test('G6/G8: portable result uses same forward forecast, exact contract identity
  const restored=await undo(x,x.changes.at(-1).id);assert.deepEqual((await effective(restored)).data,s);
  const part=reconciliationPresentation(q.e,[q.d.recommendation]);assert.equal(part.conditional.length,0);assert.equal(part.historical.length,5);
 });
+
+
+// Closeout: reproduce the original candidate defect on identical synthetic data,
+// then prove the corrected cash bound without reviving historical reserves.
+test('G4 closeout: newer non-monetary notice cannot advance the cash checkpoint',async()=>{
+ const t=N-4*D,when=N-2*D,newer=notice(N-D,N+3*D,10000);
+ const records=[rec('reload',150000,t,150000),notice(t+H,when),newer];
+ const s=await state(records),before=JSON.stringify(s),{e,d}=model(s);
+ const dir=mkdtempSync(join(tmpdir(),'pp-v070-cash-'));
+ try{
+  execFileSync('tar',['-xf','-','-C',dir],{input:execFileSync('git',['archive','785609e6482a33e15b9fa9895417f1226c0d6ebc','js','lib','package.json'])});
+  const oldDecisions=await import(pathToFileURL(join(dir,'js/decisions.js')).href);
+  const old=oldDecisions.forwardForecast(s,'demo',defaults(),{now:N});
+  assert.equal(old.exposure.lower,150000);assert.equal(old.exposure.reserve,0);assert.equal(old.knownReserve,10195);
+  assert.equal(d.report.balance,150000);assert.equal(d.report.as_of,iso(t));assert.equal(d.exposure.lower,49805);assert.equal(d.exposure.upper,150000);assert.equal(d.exposure.reserve,0);assert.equal(d.knownReserve,10195);assert.equal(d.exposure.available,39610);
+  assert.equal(d.exposure.provenance.possibleHistoricalDebitCents,100195);assert.equal(e.reconciliation.entries[0].status,'historical_modeled');assert.equal(e.events.filter(x=>x.kind==='posted').length,0);assert.equal(e.attemptEvents.length,1);assert.equal(d.refreshRecommended,true);
+  assert.notEqual(d.recommendation.at,null);assert.ok(d.recommendation.loads.reduce((a,l)=>a+l.amount,0)>=50000);safe(d);
+  console.log('V070_CASH_CHECKPOINT',JSON.stringify({originalLower:old.exposure.lower,correctedLower:d.exposure.lower,upper:d.exposure.upper,originalReserve:old.exposure.reserve,correctedReserve:d.exposure.reserve,knownCommitment:d.knownReserve,originalReload:old.recommendation.loads.reduce((a,l)=>a+l.amount,0),correctedReload:d.recommendation.loads.reduce((a,l)=>a+l.amount,0)}));
+ }finally{rmSync(dir,{recursive:true,force:true})}
+ assert.equal(JSON.stringify(s),before);
+ const hypothetical=forwardForecast(s,'demo',defaults(),{now:N,balanceOverride:150000});
+ assert.equal(hypothetical.exposure.lower,150000);assert.equal(hypothetical.exposure.provenance.possibleHistoricalDebitCents,0);
+});
+test('G4 closeout: later monetary checkpoint subsumes cash uncertainty; actual debit counted once',async()=>{
+ const t=N-4*D,when=N-2*D,initial=[rec('reload',150000,t,150000),notice(t+H,when)];
+ const failed=model(await state([...initial,rec('maintenance_fee',-100,N-D,149900)]));
+ assert.equal(failed.d.exposure.lower,149900);assert.equal(failed.d.exposure.provenance.possibleHistoricalDebitCents,0);assert.equal(failed.d.exposure.reserve,0);
+ const posted=model(await state([...initial,rec('bill_payment',-P,when),rec('bill_fee',-F,when),notice(N-D,N+3*D,10000)]));
+ assert.equal(posted.d.exposure.lower,49805);assert.equal(posted.d.exposure.provenance.possibleHistoricalDebitCents,0);assert.equal(posted.e.events.filter(x=>x.kind==='posted').length,1);assert.equal(posted.d.exposure.reserve,0);
+ const equal=model(await state([...initial,rec('reload',50000,when,200000),notice(N-D,N+3*D,10000)]));
+ assert.equal(equal.d.exposure.lower,99805);assert.equal(equal.d.exposure.provenance.possibleHistoricalDebitCents,100195);
+});
+test('G4 closeout: elapsed Upcoming inventory and current absence do not prove cash balance',async()=>{
+ const t=N-5*D,day='2026-10-17',when=localMidnight(day)+H;
+ const s=await state([rec('reload',150000,t,150000),notice(t+H,when)]);
+ const w=await recordUpcoming(fresh(s),'demo',[{day,amount_cents:P}],N-4*D);
+ // Add a confirmed later issuer notice through canonical source normalization, not a workspace mutation.
+ const newer=await state([...s.records,notice(N-D,N+3*D,10000)]);
+ const v=(await effective({...w,source:newer})).data,q=model(v);
+ assert.equal(q.d.exposure.provenance.possibleHistoricalDebitCents,100195);assert.equal(q.d.exposure.lower,49805);assert.equal(q.d.exposure.reserve,0);
+ const only=await state([rec('reload',150000,t,150000)]);
+ const iw=await recordUpcoming(fresh(only),'demo',[{day,amount_cents:P}],N-4*D);
+ const later=await state([...only.records,notice(N-D,N+3*D,10000)]);
+ const iq=model((await effective({...iw,source:later})).data);
+ assert.equal(iq.d.exposure.provenance.possibleHistoricalDebitCents,100195);assert.equal(iq.d.exposure.lower,49805);assert.equal(iq.d.exposure.reserve,0);
+ const empty=model((await effective(await recordUpcoming(fresh(s),'demo',[],N-H))).data);
+ assert.equal(empty.e.commitments.length,0);assert.equal(empty.d.exposure.reserve,0);assert.equal(empty.d.exposure.lower,49805);assert.equal(empty.d.exposure.provenance.possibleHistoricalDebitCents,100195);
+});
+test('G4 closeout: terminal uncertainty is bounded by physical cash, not a new obligation or rolling clock',async()=>{
+ const t=N-80*D,when=N-75*D;
+ const s=await state([rec('reload',150000,t,150000),notice(t+H,when),notice(t+2*H,when+D),notice(N-D,N+3*D,10000)]);
+ const {e,d}=model(s);
+ assert.equal(d.exposure.lower,0);assert.equal(d.exposure.upper,150000);assert.equal(d.exposure.provenance.possibleHistoricalDebitCents,200390);
+ assert.equal(d.exposure.reserve,0);assert.equal(d.knownReserve,10195);assert.equal(e.attemptEvents.length,0);assert.match(d.exposure.reason,/Balance checkpoint needs refresh/);
+ assert.equal(d.recommendation.at,null);assert.equal(e.events.filter(x=>x.kind==='pending').length,1);
+ const portable=await reconcile(s,FINANCIAL_LIMITS,FORWARD_MODEL,{asOf:N,accountId:'A',cardId:'demo'});
+ assert.equal(portable.exposure.possibleHistoricalDebitCents,200390);assert.equal(portable.exposure.balanceLower,0);assert.equal(portable.recommendation.actionable,false);
+});

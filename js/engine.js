@@ -826,7 +826,7 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
  const trusted=s=>Boolean(s.basisValid||s.basisAsOf);
  const cutoff=Math.max(scope.capture??-Infinity,...snapshots.filter(trusted).map(s=>Date.parse(s.observed_at)));
  const capture=Number.isFinite(cutoff)?cutoff:null;
- const entries=[],commitments=[],uncertain=[],attemptEvents=[],inventory=[],inventorySettled=[],used=new Set(),queue=[],work={transitions:0};
+ const entries=[],commitments=[],uncertain=[],attemptEvents=[],inventory=[],inventorySettled=[],historicalCashCandidates=[],used=new Set(),queue=[],work={transitions:0};
  const plans=observedRows.filter(isPending),byPost=new Map(posts.map(r=>[r.fingerprint,r]));
  const links=verifiedReplacementLinks(state,account,now);
  const manual=new Map(state.resolutions.filter(r=>Date.parse(r.resolved_at)<=now).map(r=>[r.pending_fingerprint,r]));
@@ -929,7 +929,14 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
     spend(posts.length+entries.length);
     const posted=posts.find(q=>q.card_id===s.card_id&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=at&&observed(q)>=lo&&observed(q)<=hi&&!inventoryPosts.has(q.fingerprint));
     if(posted){inventoryPosts.add(posted.fingerprint);inventorySettled.push({card_id:s.card_id,day:r.day,amount:r.amount_cents,posted_fingerprint:posted.fingerprint});continue}
-    if(capture!==null&&hi<=capture&&at<=hi)continue;
+    if(capture!==null&&hi<=capture&&at<=hi){
+     // An elapsed inventory row can be terminal without a monetary observation.
+     // Link one compatible historical notice, if present, to avoid double cash sensitivity.
+     const h=entries.find(x=>!linked.has(x.record.fingerprint)&&x.record.card_id===s.card_id&&x.record.amount_cents===r.amount_cents&&observed(x.record)<=at&&x.forecast?.day===r.day&&x.status==='historical_modeled');
+     if(h){linked.add(h.record.fingerprint);h.inventoryCovered=true}
+     historicalCashCandidates.push({card_id:s.card_id,fingerprint:h?.record.fingerprint??('inventory-'+s.id+'-'+index),amount:r.amount_cents,lo:Math.max(lo,at),hi,source:'elapsed_inventory'});
+     continue;
+    }
     const e=entries.find(x=>!linked.has(x.record.fingerprint)&&x.record.card_id===s.card_id&&x.record.amount_cents===r.amount_cents&&observed(x.record)<=at&&x.forecast?.day===r.day&&['pending','awaiting_capture','unknown'].includes(x.status));
     const p={card_id:s.card_id,amount_cents:r.amount_cents,fingerprint:e?.record.fingerprint??('inventory-'+s.id+'-'+index),scheduled_at:null,scheduled_precision:'date',type:'bill_created'};
     if(e){linked.add(e.record.fingerprint);inv.ids.push(e.record.fingerprint);e.inventoryCovered=true}
@@ -938,13 +945,17 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
     else addCommit(p,f,{snapshot:true,snapshot_at:s.observed_at});
    }
    if(current)for(const e of entries)if(e.record.card_id===s.card_id&&observed(e.record)<=at&&!linked.has(e.record.fingerprint)&&['pending','awaiting_capture','unknown'].includes(e.status)){
-    e.status='historical_modeled';e.inventoryCovered=true;e.resolutionReason='Not outstanding in complete current Upcoming inventory; individual historical outcome unknown';
+    e.status='historical_modeled';e.inventoryCovered=true;e.cashInterval={lo:observed(e.record),hi:Math.min(at,e.forecast?.hi??at)};e.resolutionReason='Not outstanding in complete current Upcoming inventory; individual historical outcome unknown';
    }
    inventory.push(inv);
   }
   for(const e of entries){
    const p=e.record,f=e.forecast;
    if(linked.has(p.fingerprint))continue;
+   if(e.status==='historical_modeled'&&p.type==='bill_created'){
+    const cash=e.cashInterval??f;
+    if(cash&&cash.hi>=cash.lo)historicalCashCandidates.push({card_id:p.card_id,fingerprint:p.fingerprint,amount:p.amount_cents,lo:cash.lo,hi:cash.hi,source:'terminal_notice'});
+   }
    if(e.status==='pending')addCommit(p,f);
    else if(e.status==='awaiting_capture'){addUncertain(e,f);warnings.push('Awaiting evidence refresh for elapsed forecast')}
    else if(e.status==='unknown'){
@@ -961,7 +972,7 @@ export function forwardAccountEvents(state,account,now,policy=DURABLE_POLICY){
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const captureInfo={through:capture===null?null:new Date(capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:scope.queryScopeKnown,completeness_established:false,knowledge_as_of_exact:false};
  if(attemptEvents.length)warnings.push('Failed-attempt velocity unknown; separate bounded sensitivity, no cash exposure');
- return {forwardModel:FORWARD_MODEL.model_revision,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,inventory,inventoryFallback:[],inventorySettled,historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches:entries.filter(e=>e.match?.posted_fingerprint).map(e=>({pending_fingerprint:e.record.fingerprint,posted_fingerprint:e.match.posted_fingerprint})),groups:[],lineage:[...links].map(([from,x])=>({from,...x})),workCounters:work,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture:captureInfo}};
+ return {forwardModel:FORWARD_MODEL.model_revision,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates,inventory,inventoryFallback:[],inventorySettled,historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches:entries.filter(e=>e.match?.posted_fingerprint).map(e=>({pending_fingerprint:e.record.fingerprint,posted_fingerprint:e.match.posted_fingerprint})),groups:[],lineage:[...links].map(([from,x])=>({from,...x})),workCounters:work,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture:captureInfo}};
 }
 export function createForwardEvaluation(state,now,policy=DURABLE_POLICY){
  if(!Number.isSafeInteger(now)||!Number.isFinite(new Date(now).getTime()))throw Error('Explicit evaluation time required');

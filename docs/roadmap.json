@@ -423,22 +423,30 @@
   },
   "v070": {
     "version": "0.7.0",
-    "status": "isolated_candidate_pending_hosted_and_operational_acceptance",
+    "status": "isolated_closeout_candidate_pending_exact_hosted_evidence",
     "baseline": "cb22183ee18b74fec8a996366cfef0cb1dc17036",
     "production": "4ed7725c1a4bca449aa826b861e25208eb8f7331",
     "model": "docs/forward-model.json",
     "publication_authorized": false,
     "development_scope": "forward_planning_only",
     "gates": {
-      "G1": "baseline_verified",
-      "G2": "pending_hosted",
-      "G3": "pending_identical_private_evidence_and_hosted_synthetic",
-      "G4": "pending_hosted",
-      "G5": "pending_hosted",
-      "G6": "pending_hosted",
-      "G7": "pending_matched_hosted",
-      "G8": "pending_exact_candidate"
+      "G1": "verified",
+      "G2": "prior_pass_revalidate_affected",
+      "G3": "synthetic_pass_private_deferred",
+      "G4": "targeted_balance_checkpoint_control_pending",
+      "G5": "prior_pass_revalidate_affected",
+      "G6": "prior_pass_revalidate_affected",
+      "G7": "prior_pass_revalidate_cash_caution",
+      "G8": "exact_closeout_candidate_pending"
     },
-    "holds": "production/R7/R8/container remain"
+    "holds": "production/R7/R8/container remain",
+    "private_operational_acceptance": "explicitly_deferred_by_owner_not_passed",
+    "prior_hosted_acceptance": {
+      "candidate": "785609e6482a33e15b9fa9895417f1226c0d6ebc",
+      "run": 48353439080,
+      "tests": "198/198",
+      "visual_artifact": 16307324554,
+      "runtime_artifact": 16307374445
+    }
   }
 }

@@ -487,7 +487,7 @@ export function overnightPreview(box,d,now){
 export function nextAction(d,now){
  const r=d.recommendation,first=r.loads[0],count=r.loads.reduce((n,l)=>n+l.count,0),amount=r.loads.reduce((n,l)=>n+l.amount,0);
  if(r.at===null){
-  if(d.forwardModel&&/bounded post-cutoff exposure|Forward timing unavailable/.test(r.reason??''))return {kind:'projected',title:'Verify recent activity',reason:'Conditional timing or balance needs newer issuer evidence.',notice:true};
+  if(d.forwardModel&&/bounded post-cutoff exposure|Forward timing unavailable|Balance checkpoint needs refresh/.test(r.reason??''))return {kind:'projected',title:'Verify recent activity',reason:'Conditional timing or balance needs newer issuer evidence.',notice:true};
   if(r.commitmentsFunded===true&&d.commitments.length&&/^No fundable eligible payment/.test(r.reason??''))return {kind:'scheduled',title:'Await posting',reason:'Existing reservations covered; no additional fundable opportunity established.'};
   if(d.inventory?.length&&/^Existing reservations may exceed/.test(r.reason??'')&&!d.exposure.reason)return {kind:'blocked',title:'Review payment limits',reason:'Scheduled funds covered; timing may exceed modeled limits.',notice:true};
   if(/^No fundable eligible payment/.test(r.reason??''))return {kind:'projected',title:'No fundable date yet',reason:'No modeled funding and timing window within 30 days.',notice:Boolean(d.exposure.provenance?.timingEvidence?.unresolvedFuture)};
@@ -532,6 +532,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
 
  }
  if(d.refreshRecommended)summary.append(node('p','Records need refresh · verify issuer activity before paying.','caution-text'));
+ if(d.exposure.provenance?.possibleHistoricalDebitCents>0)summary.append(node('p','Modeled cash '+money(d.exposure.lower)+' – '+money(d.exposure.upper)+' · balance may have changed; no held funds inferred.','caution-text'));
  if(d.failedAttemptSensitivity){const a=d.failedAttemptSensitivity.at;const note=node('p','Failed-attempt velocity uncertain'+(a!==null?' · sensitivity '+date(a)+' ET':' · later eligibility unknown'),'caution-text');note.title='Limit-only sensitivity if modeled historical failed attempts consume velocity; no held funds.';summary.append(note)}
  if(d.conditionalOutlook){const c=d.conditionalOutlook;if(c.at!==r.at||c.exposure?.reserve!==r.exposure?.reserve)summary.append(node('p','Conditional only: '+(c.at===null?'date unknown':date(c.at)+' ET')+' · '+money(c.exposure?.reserve??null)+' possible reserve. Historical diagnostic scenario; refresh evidence before acting.','caution-text'));}
  box.append(summary);
