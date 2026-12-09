@@ -4,7 +4,7 @@ import {normalize,sha256,isMoney} from './model.js';
 import {FORMAT,validate,effective,upcomingBasis} from './workspace.js';
 import {assertContracts,FINANCIAL_LIMITS,ADAPTIVE_MODEL} from './contracts.js';
 import {DURABLE_POLICY} from './policy.js';
-import {accountEvents,balances,interval} from './engine.js';
+import {createAccountEvaluation,balances,interval} from './engine.js';
 import {planningExposure,recommendPayment,conditionalHistoricalRecommendation,paymentProgress,reloadEvents,reloadRoom} from './decisions.js';
 import {validateSettings,defaults} from './settings.js';
 import {observeAccount} from './proposal4-observations.js';
@@ -34,12 +34,12 @@ export async function reconcile(normalizedEvidence,limits,model,{asOf,accountId,
  }));
  Object.defineProperty(scoped,'upcomingSnapshots',{value:snapshots,enumerable:false});
  const temporalBlock=records.some(r=>isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).hi>asOf)||cards.some(c=>c.status_effective_at&&Date.parse(c.status_effective_at)>asOf);
- const e=accountEvents(scoped,accountId,asOf,DURABLE_POLICY,{tier:'conservative'}),a=e.reconciliation.adaptive??{},report=balances(scoped).find(b=>b.card.card_id===cardId);
+ const evaluation=createAccountEvaluation(scoped,asOf),e=evaluation.evidence(accountId,'conservative'),a=e.reconciliation.adaptive??{},report=evaluation.report(cardId);
  const p=planningExposure(e,report,cardId,asOf,scoped),r=recommendPayment(scoped,cardId,settings,{now:asOf,amount,method,sharedEvidence:e,sharedReport:report,sharedExposure:p});
  const reasonCodes=[...(p.reason?['funding_shortfall']:[]),...(a.fallback?[a.fallback]:[]),...(temporalBlock?['incomplete_evidence']:[]),...(r.at===null?['velocity_limit']:[])];
- const conditionalEvidence=accountEvents(scoped,accountId,asOf);
+ const conditionalEvidence=evaluation.evidence(accountId,'conditional');
  const conditional=temporalBlock?null:recommendPayment(scoped,cardId,settings,{now:asOf,amount,method,sharedEvidence:conditionalEvidence});
- const preview=temporalBlock?null:conditionalHistoricalRecommendation(scoped,cardId,settings,{now:asOf,amount,method,evidence:e});
+ const preview=null; // Isolated historical proof remains in prior evidence, not active forecasts.
  const roots=new Map((a.anchors??[]).flatMap(z=>z.notice_outcome_pairs.map(y=>[y[0],z]))),candidates=new Map((a.candidates??[]).map(z=>[z.notice_fingerprint,z]));
  const dispositions=e.reconciliation.entries.map(x=>{
   const root=roots.get(x.record.fingerprint),candidate=candidates.get(x.record.fingerprint);
@@ -53,5 +53,5 @@ export async function reconcile(normalizedEvidence,limits,model,{asOf,accountId,
  velocity_windows:paymentProgress(p.events,asOf).map(w=>({hours:w.hours,principal_upper_cents:w.used,count_upper:w.count,principal_limit_cents:w.cap,count_limit:w.countCap,evidence_tier:'conditional',release_at_if_justified:null})),
  reload:reloadRoom(reloadEvents(scoped,accountId),asOf,temporalBlock||p.reason?null:p.upper,settings),
  recommendation:{at:temporalBlock||r.at===null?null:iso(r.at),amount_cents:amount,fee_cents:FINANCIAL_LIMITS.bill_pay.fee_cents,funded:!temporalBlock&&r.payment?.funded===true,loads:temporalBlock?[]:r.loads,window_bounds:temporalBlock?[]:r.windows,evidence_tier:'conditional',prerequisites:['Refresh issuer evidence; proposal not accepted for operational adoption'],reason_codes:reasonCodes,actionable:false},
- observations:observeAccount(scoped,accountId,asOf),capture:e.reconciliation.capture,conditional_forecast:conditional?{at:conditional.at===null?null:iso(conditional.at),funded:conditional.payment?.funded===true,actionable:false,premise:'Terminal NSF and preferred queue attribution; not independently verified issuer policy'}:null,conditional_preview:preview,assumptions:['Proposal.5 partial proof; no new issuer assurance','Query coverage does not certify transaction completeness','Source availability times may be unavailable','Rejected-attempt velocity retained in conservative bounds'],binding_reasons:reasonCodes,next_evidence_action:temporalBlock?'Resolve time or lifecycle evidence':preview?.prerequisite??'Verify current issuer evidence',fallback:{active:true,reason_codes:['incomplete_adaptive_acceptance',...reasonCodes],affected_scope:accountId,retained_baseline_policy:true},work_counters:a.workCounters??{transitions:0}};
+ observations:observeAccount(scoped,accountId,asOf),capture:e.reconciliation.capture,conditional_forecast:conditional?{at:conditional.at===null?null:iso(conditional.at),funded:conditional.payment?.funded===true,actionable:false,premise:'Terminal NSF and preferred queue attribution; not independently verified issuer policy'}:null,conditional_preview:preview,assumptions:['Proposal.5 partial proof; no new issuer assurance','Query coverage does not certify transaction completeness','Source availability times may be unavailable','Rejected-attempt velocity retained in conservative bounds'],binding_reasons:reasonCodes,next_evidence_action:temporalBlock?'Resolve time or lifecycle evidence':preview?.prerequisite??'Verify current issuer evidence',fallback:{active:true,reason_codes:['incomplete_adaptive_acceptance',...reasonCodes],affected_scope:accountId,retained_baseline_policy:true},work_counters:{...(e.reconciliation.workCounters??a.workCounters??{transitions:0}),reconstructions:evaluation.reconstructions}};
 }

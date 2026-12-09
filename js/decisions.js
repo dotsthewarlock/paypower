@@ -345,7 +345,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  if(evidence.inventoryFallback?.length&&!reason)reason='Upcoming inventory stale or expired; refresh issuer evidence before adding a payment';
  const knownReserve=sum(evidence.commitments,r=>r.amount+r.fee);
  if(evidence.commitments.some(r=>r.card_id!==cardId))reason='Review funding ownership of existing reservations';
- if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
+ if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
  if(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(asOf)||asOf>now)reason='Balance unavailable or future-dated';
  if(!reason&&(lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
  if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
@@ -374,7 +374,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(exposure.conditional)warnings.push('Conditional on no unresolved notice executing after its modeled bound; refresh issuer evidence before paying');
   if(exposure.corroborated.length)warnings.push('Balance gaps corroborate possible payment exposure, not individual posting');
   if(exposure.reason)warnings.push(exposure.reason);
-  if(!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
+  if(new Set(state.cards.map(c=>c.account_id)).size!==1||!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
   if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D))warnings.push('Recent unexplained balance changes');

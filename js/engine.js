@@ -186,14 +186,14 @@ export function overnightSchedule(events,now,amount=100000,policy=DURABLE_POLICY
 // Successive shortest augmenting paths optimize evidence preference *after*
 // maximum distinct outcome capacity. BigInt avoids scalar priority overflow.
 // The assignment is an analytical witness only; group identity remains uncertain.
-function preferredAssignment(members,edges,score){
+function preferredAssignment(members,edges,score,work){
  const owner=new Map(),assigned=new Map(),B=BigInt(members.length+1);
  const cost=(u,x)=>-(B**BigInt(score(u,x)));
  for(;;){
   const queue=[],dist=new Map(),parent=new Map(),inQueue=new Set();
   for(const u of members)if(!assigned.has(u)){const k='p'+u;dist.set(k,0n);queue.push(k);inQueue.add(k)}
   let terminal=null;
-  const relax=(k,d,from,x)=>{if(!dist.has(k)||d<dist.get(k)){dist.set(k,d);parent.set(k,{from,x});if(!inQueue.has(k)){queue.push(k);inQueue.add(k)}}};
+  const relax=(k,d,from,x)=>{charge(work);if(!dist.has(k)||d<dist.get(k)){dist.set(k,d);parent.set(k,{from,x});if(!inQueue.has(k)){queue.push(k);inQueue.add(k)}}};
   for(let i=0;i<queue.length;i++){
    const k=queue[i],id=k.slice(1),d=dist.get(k);inQueue.delete(k);
    if(k[0]==='p'){
@@ -235,7 +235,8 @@ function uniquePairs(plans,posts,edge,confidence){
 }
 // Match connected evidence groups without persisting arbitrary individual identities.
 // Exact/manual links retain priority. A debit or cancellation has capacity one.
-function matching(plans,posts,forecasts,resolutions,cancels=[],policy=DURABLE_POLICY){
+function matching(plans,posts,forecasts,resolutions,cancels=[],policy=DURABLE_POLICY,work=null){
+ charge(work,plans.length+posts.length+cancels.length+plans.length*(posts.length+cancels.length));
  const cfg=policy.reconciliation,near=cfg.near_seconds*1000,days=cfg.max_correlation_days;
  const resolved=new Set(resolutions.map(x=>x.pending_fingerprint)),used=new Set(resolutions.filter(x=>x.status==='matched').map(x=>x.posted_fingerprint));
  const p=plans.filter(x=>!resolved.has(x.fingerprint)),q=posts.filter(x=>!used.has(x.fingerprint));
@@ -278,7 +279,8 @@ function matching(plans,posts,forecasts,resolutions,cancels=[],policy=DURABLE_PO
    const diff=f&&f.basis!=='immediate'?dayDistance(f.day,paymentDay(observed(x))):Infinity;
    return diff===0?2:diff<=cfg.preferred_tolerance_days?1:0;
   };
-  const assigned=preferredAssignment(members,edges,score);
+  if(members.length>ADAPTIVE_MODEL.inference.budget.ambiguous_members_per_component)throw RECONCILIATION_BUDGET;
+  const assigned=preferredAssignment(members,edges,score,work);
   const full=assigned.size===members.length;
   const postedCount=[...assigned.values()].filter(x=>x.type==='bill_payment').length;
   const bands={immediate:0,exactDate:0,preferred:0,broader:0,cancelled:0};
@@ -307,10 +309,14 @@ function forecastAt(p,priorEvents,policy){
 // Require two bracketing confirmed checkpoints, complete preferred calendar
 // window elapsed, exact observed continuity and insufficient funds even before
 // possible same-time debits. This is corroboration, never proof of unseen events.
-function probableNSF(state,rows,p,f,now,possible,policy,scope){
- if(!f||f.basis!=='inferred'||p.type!=='bill_created'||possible.length||warmup(scope,observed(p),policy))return null;
- // A compatible later success outside the preference horizon also prevents NSF.
- if(rows.some(r=>r.type==='bill_payment'&&isPosted(r)&&-r.amount_cents===p.amount_cents&&observed(r)>=observed(p)-120000&&observed(r)<=now))return null;
+function probableNSF(state,rows,p,f,now,possible,policy,scope,resolutions=[]){
+ if(!f||f.basis!=='inferred'||p.type!=='bill_created'||warmup(scope,observed(p),policy))return null;
+ // Only an independently allocated later distinct creation rules out a
+ // same-principal posting as this notice's outcome. Preserve all other alternatives.
+ const byId=new Map(rows.map(r=>[r.fingerprint,r]));
+ const independentlyAllocated=new Set(resolutions.filter(m=>m.status==='matched'&&m.pending_fingerprint!==p.fingerprint&&Date.parse(m.resolved_at)<=now&&byId.get(m.pending_fingerprint)?.type==='bill_created'&&observed(byId.get(m.pending_fingerprint))>observed(p)&&byId.get(m.posted_fingerprint)&&observed(byId.get(m.posted_fingerprint))<=now).map(m=>m.posted_fingerprint));
+ if(possible.some(x=>!independentlyAllocated.has(typeof x==='string'?x:x.fingerprint)))return null;
+ if(rows.some(r=>r.type==='bill_payment'&&isPosted(r)&&-r.amount_cents===p.amount_cents&&observed(r)>=observed(p)-120000&&observed(r)<=now&&!independentlyAllocated.has(r.fingerprint)))return null;
  const tol=policy.reconciliation.preferred_tolerance_days,from=Math.max(observed(p)+1,localMidnight(f.day,-tol)),through=localMidnight(f.day,tol+1)-1,required=p.amount_cents+FEE;
  if(now<=through||scope.capture===null||scope.capture<through||from>through)return null;
  const groups=new Map();
@@ -333,7 +339,7 @@ function probableNSF(state,rows,p,f,now,possible,policy,scope){
   prev=x;
  }
  // Require subsequent funded distinct success, not merely absence or age.
- const bypass=rows.filter(r=>r.card_id===p.card_id&&r.type==='bill_payment'&&isPosted(r)&&-r.amount_cents!==p.amount_cents&&observed(r)>through&&interval(r.occurred_at,r.timestamp_precision).hi<=now).sort((a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint)).find(r=>{
+ const bypass=rows.filter(r=>r.card_id===p.card_id&&r.type==='bill_payment'&&isPosted(r)&&(-r.amount_cents!==p.amount_cents||independentlyAllocated.has(r.fingerprint))&&observed(r)>through&&interval(r.occurred_at,r.timestamp_precision).hi<=now).sort((a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint)).find(r=>{
   const end=g.findIndex(x=>x.lo===observed(r)&&x.rows.some(y=>y.fingerprint===r.fingerprint));
   if(end<=after||g[end-1].balance<required)return false;
   for(let j=after+1;j<=end;j++){const x=g[j],prev=g[j-1];if(!x.valid||x.lo<=prev.hi||prev.balance+x.delta!==x.balance)return false}
@@ -342,7 +348,33 @@ function probableNSF(state,rows,p,f,now,possible,policy,scope){
  if(!bypass)return null;
  return {required,maxBalance:max,shortfall:required-max,before:new Date(g[before].lo).toISOString(),after:new Date(g[after].lo).toISOString(),from,through,bypass_fingerprint:bypass.fingerprint,terminal_conditioned:true,retained:policy.reconciliation.nsf_retention==='inferred_trigger'};
 }
-export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_POLICY){
+function verifiedReplacementLinks(state,account,now){
+ const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
+ const byId=new Map(cards.map(c=>[c.card_id,c]));
+ const rows=state.records.filter(r=>ids.has(r.card_id)&&r.type==='reissue_transfer'&&interval(r.occurred_at,r.timestamp_precision).hi<=now);
+ const pairs=transfers({cards,records:rows}).pairs,links=new Map();
+ const trusted=c=>c&&['confirmed','user'].includes(c.evidence_status)&&(!c.status_effective_at||Date.parse(c.status_effective_at)<=now);
+ for(const p of pairs){
+  const old=byId.get(p.from.card_id),next=byId.get(p.to.card_id);
+  if(p.linked&&trusted(old)&&trusted(next)&&old.status==='retired'&&old.reloadable===false&&old.replacement_card_id===next.card_id&&p.from.reported_balance_cents===0&&p.to.reported_balance_cents!==null){
+   links.set(old.card_id,{to:next.card_id,lo:Math.min(observed(p.from),observed(p.to)),hi:Math.max(interval(p.from.occurred_at,p.from.timestamp_precision).hi,interval(p.to.occurred_at,p.to.timestamp_precision).hi),refs:[p.from.fingerprint,p.to.fingerprint]});
+  }
+ }
+ return links;
+}
+function lineageSupports(links,notice,post){
+ if(notice.card_id===post.card_id)return true;
+ let id=notice.card_id,t=observed(notice);const seen=new Set();
+ while(links.has(id)&&!seen.has(id)){
+  seen.add(id);const l=links.get(id);
+  if(l.lo<t||l.hi>observed(post))return false;
+  id=l.to;t=l.hi;if(id===post.card_id)return true;
+ }
+ return false;
+}
+const RECONCILIATION_BUDGET=Symbol('reconciliation budget');
+function charge(work,n=1){if(work&&(work.transitions+=n)>ADAPTIVE_MODEL.inference.budget.transition_evaluations_per_account)throw RECONCILIATION_BUDGET}
+function reconstructAccount(state,account,now,policy,work){
  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
  const rows=state.records.filter(r=>ids.has(r.card_id));
  const sort=(a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint);
@@ -350,15 +382,24 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
  const posts=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)&&observed(r)<=now).sort(sort);
  const paymentRows=rows.filter(r=>r.type==='bill_payment'&&observed(r)<=now).sort(sort);
  const cancels=rows.filter(r=>r.type==='bill_cancelled'&&r.evidence_status==='confirmed'&&observed(r)<=now).sort(sort);
- const planIds=new Set(plans.map(r=>r.fingerprint)),postIds=new Map(posts.map(r=>[r.fingerprint,r]));
- const resolvedAt=t=>state.resolutions.filter(r=>planIds.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=t&&(r.status!=='matched'||(postIds.has(r.posted_fingerprint)&&observed(postIds.get(r.posted_fingerprint))<=t)));
+ const planIds=new Map(plans.map(r=>[r.fingerprint,r])),postIds=new Map(posts.map(r=>[r.fingerprint,r]));
+ const lineage=verifiedReplacementLinks(state,account,now),invalidOwnership=new Set();
+ const resolvedAt=t=>state.resolutions.filter(r=>{
+  if(!planIds.has(r.pending_fingerprint)||Date.parse(r.resolved_at)>t)return false;
+  if(r.status!=='matched')return true;
+  const p=postIds.get(r.posted_fingerprint);if(!p||observed(p)>t)return false;
+  if(!lineageSupports(lineage,planIds.get(r.pending_fingerprint),p)){invalidOwnership.add(r.pending_fingerprint);return false}
+  return true;
+ });
+ if(plans.length>ADAPTIVE_MODEL.inference.budget.ambiguous_members_per_component)throw RECONCILIATION_BUDGET;
+ charge(work,rows.length+plans.length*rows.length);
  const resolutions=resolvedAt(now);
  const scope=evidenceScope(state,rows,now);
  const forecasts=new Map(),prior=[],priorReserves=new Map(),cfg=policy.reconciliation;
  for(const p of plans){
   const anchor=observed(p);
   const history=range(paymentRows,anchor-31*D,anchor).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'}));
-  const known=matching(prior.filter(q=>observed(q)>=anchor-(cfg.max_correlation_days+31)*D),range(posts,anchor-(cfg.max_correlation_days+31)*D,anchor),forecasts,resolvedAt(anchor),range(cancels,anchor-(cfg.max_correlation_days+31)*D,anchor),policy);
+  const known=matching(prior.filter(q=>observed(q)>=anchor-(cfg.max_correlation_days+31)*D),range(posts,anchor-(cfg.max_correlation_days+31)*D,anchor),forecasts,resolvedAt(anchor),range(cancels,anchor-(cfg.max_correlation_days+31)*D,anchor),policy,work);
   const done=new Set([...known.matches,...resolvedAt(anchor)].map(x=>x.pending_fingerprint).concat([...known.closed.keys()]));
   let earlierReserve=0,historicalScope=null;
   for(const q of prior){
@@ -366,7 +407,7 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
    if(!f||done.has(q.fingerprint)||f.basis==='immediate'||(q.type==='payment_plan'&&p.type==='bill_created'&&q.amount_cents===p.amount_cents&&anchor-observed(q)<=cfg.max_correlation_days*D))continue;
    if(f.hi>=anchor){history.push({...f,amount:q.amount_cents,kind:'pending'});if(q.card_id===p.card_id)earlierReserve+=q.amount_cents+FEE;}
    else if(f.hi+720*H>anchor&&cfg.nsf_retention==='inferred_trigger'){
-    const nsf=probableNSF(state,rows,q,f,anchor,known.possible.get(q.fingerprint)??[],policy,historicalScope??=evidenceScope(state,rows,anchor));
+    const nsf=probableNSF(state,rows,q,f,anchor,known.possible.get(q.fingerprint)??[],policy,historicalScope??=evidenceScope(state,rows,anchor),resolvedAt(anchor));
     if(nsf)history.push({lo:nsf.from,hi:nsf.through,date:null,amount:q.amount_cents,kind:'uncertain',velocityOnly:true,noticeFingerprint:q.fingerprint});
    }
   }
@@ -382,7 +423,7 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   }else f=forecastAt(p,history,policy);
   forecasts.set(p.fingerprint,f);priorReserves.set(p.fingerprint,earlierReserve);prior.push(p);
  }
- const result=matching(plans,posts,forecasts,resolutions,cancels,policy);
+ const result=matching(plans,posts,forecasts,resolutions,cancels,policy,work);
  const partial=new Map(result.groups.filter(g=>!g.full).flatMap(g=>g.members.map(id=>[id,g])));
  const byMatch=new Map(result.matches.map(x=>[x.pending_fingerprint,x])),manual=new Map(resolutions.map(x=>[x.pending_fingerprint,x]));
  const entries=plans.map(p=>{
@@ -390,8 +431,9 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   const possible=[...new Set([...(result.possible.get(p.fingerprint)??[]),...(result.exactPossible.get(p.fingerprint)??[])].map(x=>x.fingerprint))];
   const legacyConflict=p.type==='payment_plan'&&plans.some(q=>q.type==='bill_created'&&q.amount_cents===p.amount_cents&&Math.abs(observed(q)-observed(p))<=MATCH_DAYS*D);
   const group=result.closed.get(p.fingerprint);
-  const nsf=!m&&!pair&&!group&&!legacyConflict?probableNSF(state,rows,p,f,now,possible,policy,scope):null;
-  const status=m?m.status:pair?'matched':group?group.status:legacyConflict||possible.length?'ambiguous':nsf?'probable_nsf':temporalDisposition(f,scope,now);
+  const ownershipConflict=invalidOwnership.has(p.fingerprint);
+  const nsf=!m&&!pair&&!group&&!legacyConflict&&!ownershipConflict?probableNSF(state,rows,p,f,now,possible,policy,scope,resolutions):null;
+  const status=ownershipConflict?'contradictory':m?m.status:pair?'matched':group?group.status:nsf?'probable_nsf':legacyConflict||possible.length?'ambiguous':temporalDisposition(f,scope,now);
   // Funding evidence is descriptive, never a cancellation or manufactured debit.
   let creationFunding=null;
   if(p.type==='bill_created'&&!m&&!pair&&!group&&!possible.length&&p.evidence_status==='confirmed'){
@@ -410,9 +452,9 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
     const required=p.amount_cents+FEE;if(snapshot.balance<required)triggerFunding={required,balance:snapshot.balance,shortfall:required-snapshot.balance,asOf:snapshot.as_of};
    }
   }
-  return {record:p,forecast:f,status,creationFunding,triggerFunding,nsf,warmup:warmup(scope,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
+  return {record:p,forecast:f,status,ownershipConflict,creationFunding,triggerFunding,nsf,warmup:warmup(scope,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
  });
- const reconciliation={entries,matches:result.matches,groups:result.groups,capture:{through:scope.capture===null?null:new Date(scope.capture).toISOString(),query_scope_known:scope.queryScopeKnown,knowledge_as_of_exact:false}};
+ const reconciliation={entries,matches:result.matches.filter(m=>!invalidOwnership.has(m.pending_fingerprint)),groups:result.groups,budgetFallback:false,workCounters:work,lineage:[...lineage].map(([from,x])=>({from,...x})),capture:{through:scope.capture===null?null:new Date(scope.capture).toISOString(),query_scope_known:scope.queryScopeKnown,knowledge_as_of_exact:false}};
  if(policy===DURABLE_POLICY)reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{intervalFor:interval,balanceReports:balances({cards:state.cards.filter(c=>ids.has(c.card_id)),records:rows.filter(r=>interval(r.occurred_at,r.timestamp_precision).hi<=now)}),nextForecast:(n,posts,anchor)=>{
   if(n.scheduled_at)return forecastAt(n,[],policy);
   const observedHistory=posts.map(p=>({...paymentInterval(p.occurred_at,p.timestamp_precision),amount:-p.amount_cents,kind:'posted'}));
@@ -420,6 +462,24 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   return f.at===null?null:{...f,day:paymentDay(f.lo),basis:'anchored'};
  }});
  return reconciliation;
+}
+// One bounded reconstruction. No best-witness closure on budget exhaustion.
+// Preserve source records and explicit same-card resolutions; block new funding.
+export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_POLICY){
+ const work={transitions:0};
+ try{return reconstructAccount(state,account,now,policy,work)}catch(error){
+  if(error!==RECONCILIATION_BUDGET)throw error;
+  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
+  const rows=state.records.filter(r=>ids.has(r.card_id)&&observed(r)<=now);
+  const byId=new Map(rows.map(r=>[r.fingerprint,r]));
+  const resolved=new Map(state.resolutions.filter(r=>Date.parse(r.resolved_at)<=now).map(r=>[r.pending_fingerprint,r]));
+  const entries=rows.filter(isPending).sort((a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint)).map(record=>{
+   const m=resolved.get(record.fingerprint),post=m?.posted_fingerprint?byId.get(m.posted_fingerprint):null;
+   const explicit=m&&(m.status!=='matched'||(post&&post.card_id===record.card_id&&isPosted(post)));
+   return {record,status:explicit?m.status:'unknown',match:explicit?m:null,confidence:explicit?'explicit':'unknown',forecast:null,possible:[],warmup:true,nsf:null,group:null};
+  });
+  return {entries,matches:[],groups:[],budgetFallback:true,workCounters:work,lineage:[],capture:{through:null,query_scope_known:false,knowledge_as_of_exact:false},adaptive:{anchors:[],stabilization:[],candidates:[],fallback:'budget_exhausted',financialClosureAuthorized:false}};
+ }
 }
 export function effectiveMatches(state,now=Date.now()){
  return [...new Set(state.cards.map(c=>c.account_id))].flatMap(a=>reconcilePayments(state,a,now).matches);
@@ -480,7 +540,7 @@ export function exposureGroups(state,evidence,account,now){
  }
  return {groups:result,covered:seen};
 }
-function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy){
+function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy,includeHistoricalProofs=true){
  const applied=[],fallback=[],settled=[],historicalProofs=[],globallyClaimed=new Set();
  const cards=state.cards.filter(c=>c.account_id===account);
  const outcomeGroups=new Map(reconciliation.groups.flatMap(g=>g.outcomes.map(id=>[id,g])));
@@ -544,7 +604,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    // uncertainty. Never convert a possible historical execution into cash.
    // Bounded proof path: exact policy, one confirmed active card, valid empty
    // inventory and no later evidence. No change to cash or other snapshots.
-   const proofScope=current&&policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
+   const proofScope=includeHistoricalProofs&&current&&policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
    const priorPayments=proofScope?state.records.filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&paymentInterval(r.occurred_at,r.timestamp_precision).lo<=at):[];
    const proofPostings=proofScope&&withinHistoricalProofBudget(before.length,priorPayments.length)&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
    for(const x of before){
@@ -593,7 +653,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
  if(historicalProofs.length)warnings.push('Eligible historical execution excluded under modeled limits only; rejected-attempt velocity remains in conservative bounds');
  return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled,historicalProofs};
 }
-export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY,{tier='conditional'}={}){
+function projectAccountEvents(state,account,now,policy,reconciliation,tier,includeHistoricalProofs){
  if(!['conditional','conservative'].includes(tier))throw Error('Unknown evidence tier');
  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id)),events=[],warnings=[];
  for(const r of state.records.filter(x=>ids.has(x.card_id)&&x.type==='bill_payment')){
@@ -601,7 +661,8 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   if(t.lo>now){warnings.push('Future-dated posted payment');continue}
   if(t.hi>=now-31*D){events.push({...t,amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'});if(!isPosted(r))warnings.push('Uncertain payment evidence')}
  }
- const reconciliation=reconcilePayments(state,account,now,policy);
+ if(reconciliation.budgetFallback)warnings.push('Unbounded reconciliation work; funding unavailable');
+ if(reconciliation.entries.some(e=>e.ownershipConflict))warnings.push('Conflicting replacement ownership; funding unavailable');
  const closed=new Set(['matched','cancelled','not_pending','group_reconciled']);
  // Same preferred allocation; conservative exposure does not treat a
  // heuristic maximum matching or probable failure as established closure.
@@ -624,8 +685,8 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
    uncertain.push(e);
   }
  }
- const bounds=tier==='conservative'?{groups:[],covered:new Set()}:exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
- const {inventory,inventoryFallback,inventorySettled,historicalProofs}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
+ const bounds=tier==='conservative'||reconciliation.budgetFallback?{groups:[],covered:new Set()}:exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
+ const {inventory,inventoryFallback,inventorySettled,historicalProofs}=reconciliation.budgetFallback?{inventory:[],inventoryFallback:[],inventorySettled:[],historicalProofs:[]}:applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy,includeHistoricalProofs),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
  for(const x of uncertain)warnings.push(x.status==='awaiting_capture'?'Awaiting evidence refresh for elapsed forecast':x.status==='overdue'?'Overdue scheduled notice; posting not reconciled':x.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  if(reconciliation.entries.some(e=>e.triggerFunding&&!inventoryIds.has(e.record.fingerprint)))warnings.push('NSF risk at modeled trigger; balance is insufficient; execution not confirmed');
@@ -638,6 +699,22 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
  const seen=new Set();
  for(const c of commitments){if(c.snapshot)continue;const k=c.card_id+'|'+c.amount+'|'+c.forecastDay;if(seen.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seen.add(k)}
  return {tier,events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,historicalProofs,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
+}
+// Render/evaluation-local context. One reconstruction per account, no global
+// cache or persistence; new snapshot/as-of creates a new context. Consumers
+// share the immutable-by-contract result, not a second historical inference.
+export function createAccountEvaluation(state,now,policy=DURABLE_POLICY,{includeHistoricalProofs=false}={}){
+ if(!Number.isSafeInteger(now)||!Number.isFinite(new Date(now).getTime()))throw Error('Explicit evaluation time required');
+ const reconstructed=new Map(),projections=new Map();let reports=null;
+ return {asOf:now,get reconstructions(){return reconstructed.size},evidence(account,tier='conservative'){
+  if(!reconstructed.has(account))reconstructed.set(account,reconcilePayments(state,account,now,policy));
+  const key=JSON.stringify([account,tier]);
+  if(!projections.has(key))projections.set(key,projectAccountEvents(state,account,now,policy,reconstructed.get(account),tier,includeHistoricalProofs));
+  return projections.get(key);
+ },report(cardId){reports??=balances(state);return reports.find(b=>b.card.card_id===cardId)},reports(){reports??=balances(state);return reports.slice()}};
+}
+export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY,{tier='conditional'}={}){
+ return createAccountEvaluation(state,now,policy,{includeHistoricalProofs:true}).evidence(account,tier);
 }
 // Recorded-minute operational boundary for payments; date-only remains conservative. Reload intervals unchanged.
 function windowUsage(events,end,w){let active=events.filter(e=>velocityActive(e,w,end));return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}

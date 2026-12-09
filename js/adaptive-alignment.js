@@ -43,13 +43,17 @@ export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecas
    // exact issuer schedule + actual unique precise debit is an existing
    // corroborated local root. Never infer an observed root from a forecast.
    const root=Boolean(p&&p.type==='bill_payment'&&isPosted(p)&&p.card_id===n.card_id&&-p.amount_cents===n.amount_cents&&p.timestamp_precision!=='date'&&n.timestamp_precision!=='date'&&claimed.get(p.fingerprint)===1&&corroborated.has(p.fingerprint)&&n.evidence_status==='confirmed'&&time(p)>=time(n)-120000&&
-    (e.confidence==='explicit'&&n.scheduled_at!==null||e.confidence==='exact'&&n.scheduled_at&&n.scheduled_precision!=='date'&&Math.abs(Date.parse(n.scheduled_at)-time(p))<=60000));
+    (e.confidence==='explicit'||e.confidence==='exact'&&n.scheduled_at&&n.scheduled_precision!=='date'&&Math.abs(Date.parse(n.scheduled_at)-time(p))<=60000));
    if(root){
     const lo=time(n),hi=time(p),seg=segments.find(s=>s.lo<=lo&&s.hi>=hi)??null;
     if(last&&(hi<=last.observed_interval.hi||seg!==segment))reset(hi<=last.observed_interval.hi?'anchor_conflict':'coverage_gap');
     if(!seg&&streak.length)reset('coverage_gap');
     const a={anchor_id:'observed-'+p.fingerprint,queue_scope:card.card_id,root_evidence_refs:[n.fingerprint,p.fingerprint],dependency_anchor_ids:[],notice_outcome_pairs:[[n.fingerprint,p.fingerprint]],observed_interval:{lo:hi,hi},predicted_interval:e.forecast?{lo:e.forecast.lo,hi:e.forecast.hi}:null,confidence:e.confidence==='explicit'?'observed_explicit':'high_confidence_inferred',limits_identity:FINANCIAL_LIMITS.revision,coverage_scope:seg,evaluation_as_of:asOf};
-    anchors.push(a);queueAnchors.push({index:i,anchor:a});streak.push(a);last=a;segment=seg;knownScheduledPosition=postIndex.get(p.fingerprint);
+    anchors.push(a);
+    // A verified association without a schedule is a local observation root,
+    // not proof of membership in the scheduled cohort.
+    if(!n.scheduled_at){reset('scheduled_cohort_unknown');continue}
+    queueAnchors.push({index:i,anchor:a});streak.push(a);last=a;segment=seg;knownScheduledPosition=postIndex.get(p.fingerprint);
     continue;
    }
    if(['group_reconciled','cancelled'].includes(e.status)) {reset('aggregate_or_unconfirmed_terminal');continue}
