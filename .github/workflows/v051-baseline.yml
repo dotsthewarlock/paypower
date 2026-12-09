@@ -1,0 +1,24 @@
+name: v0.5.1 baseline reproduction only (no deployment)
+on:
+  push:
+    branches: ['probe/v051-baseline']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Exact protected runtime and representative reproduction
+        run: |
+          git diff --exit-code d391e5ae539468d262dba8c96404019d66f8fbef HEAD -- js lib index.html style.css package.json docs
+          node --check tests/v051-baseline-probe.mjs
+          node tests/v051-baseline-probe.mjs
