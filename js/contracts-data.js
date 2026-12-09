@@ -97,11 +97,11 @@ export const ADAPTIVE_MODEL=freeze({
   "schema_version": "1.0.0",
   "artifact_type": "reconciliation_model_contract",
   "model_id": "paypower.reconciliation.adaptive_fifo",
-  "model_revision": "0.6.0-p5-adoption.1",
-  "status": "consolidated_candidate_pending_acceptance",
+  "model_revision": "0.6.1-confidence.1",
+  "status": "confidence_candidate_pending_acceptance",
   "owner": "PayPower",
   "consumer": "PayPower RWA (same application)",
-  "supersedes_model_for_new_development": "paypower.reconciliation.adaptive_fifo@0.6.0-proposal.5",
+  "supersedes_model_for_new_development": "paypower.reconciliation.adaptive_fifo@0.6.0-p5-adoption.1",
   "baseline": {
     "source": "2b00c96a4a1f09007bded7b7ccb8dc116d72c3c8",
     "main": "79050b781ed9c8e30cce3f86c33c52c372d05f94",
@@ -303,7 +303,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M3.1",
           "kind": "hard",
-          "rule": "High-confidence inferred terminal requires exclusive observed outcome, consistent cash/chronology, tolerance or independently evidenced exception, and downstream independent corroboration or a closed evidence boundary. Mark derived resolved; never persist as issuer-confirmed."
+          "rule": "High confidence is deterministic model-conditioned financial closure, not issuer confirmation or calibrated probability. Same-card confirmed unique posting within 24 hours or compatible exact reported schedule, no material competing notice/outcome; no warm-up veto for independent evidence. Preserve chronological and capacity constraints."
         },
         {
           "id": "M3.2",
@@ -313,17 +313,17 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M3.3",
           "kind": "hard",
-          "rule": "Terminal NSF/no automatic retry, one inferred attempted principal/count and standard expiry. Require captured elapsed supported interval, fee-inclusive insufficient upper cash, bracketing continuity, independently supported funded distinct later outcome, no material competing success. A later same-principal posting is distinct only with independent allocation. Conditional terminal cash released; classification uncertainty retains one unresolved alternative, never a duplicate repeat attempt. No invented debit; issuer enforcement unverified."
+          "rule": "Terminal NSF/no automatic retry. High-confidence model closure requires elapsed captured inferred window, fee-inclusive insufficient cash across independently bracketed observed transitions and distinct later locally funded successful posting, without credible competing outcome or contradictory upcoming evidence. Opening warm-up and unrelated later gaps are not vetoes for independent local evidence. No debit invented. Retain one inferred principal/count attempt through normal expiry only; uncertain classification retains one live alternative. Issuer premises unverified."
         },
         {
           "id": "M3.4",
           "kind": "hard",
-          "rule": "Aggregate terminal closure when all retained admissible histories agree on terminal disposition and financial envelope; identities may differ. Count each actual posting once. If residual live exposure differs, reserve maximum distinct outstanding principal+fee. Unknown opening attribution, missing records or gaps remain material unless independently bounded."
+          "rule": "Full isolated equal-cardinality observed same-card exact-principal outcome groups are high-confidence financial closure when all complete supported assignments consume the same distinct outcomes. No fabricated individual identities. Partial, competing, unbounded and unsupported associations retain financial uncertainty; count observed postings once."
         },
         {
           "id": "M3.5",
           "kind": "hard",
-          "rule": "Robust bounds use all evidence-admissible histories, not only top-ranked FIFO witness. Model-conditioned results use named assumptions; where material alternatives differ, keep robust restriction and label conditional outlook with prerequisite. No issuer guarantee."
+          "rule": "Operational bounds include confirmed and high-confidence derived closure under the stated model. Probable/uncertain alternatives retain material distinct exposure. Conditional preferred attribution remains separately labeled and not confirmed. Stale observation alone is informational with bounded cash and velocity retained; actual contradictions, insufficient funding, unknown required facts and exceeded limits block affected action. No issuer guarantee."
         },
         {
           "id": "M3.6",
@@ -344,7 +344,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M4.1",
           "kind": "hard",
-          "rule": "Use one deterministic indexed account reconstruction and shared projections. Preserve existing exact/manual association and conditional preferred matching; no partial closure on exhausted budget or heuristic-only maximum assignment. Derive exposure tiers from the same result and preserve independent observation provenance."
+          "rule": "One deterministic indexed account reconstruction and shared projections. Derived confidence and rationale recomputed on every new evidence snapshot. Probable unique suggested matches may be explicitly approved through the existing reversible user-resolution log. Never persist automatic inference as issuer confirmation; no partial closure on exhausted budget."
         },
         {
           "id": "M4.2",
@@ -385,7 +385,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M5.2",
           "kind": "acceptance",
-          "rule": "Revised G3a-c: exact independent known-truth classifications, cash/exposure/usage and safe supported funding; at least one prespecified material user-visible correction versus exact v0.5.1 without financial or known-truth non-regression; integrated browser import-to-forecast agreement and shared reconstruction. No earlier-date requirement. Conditional accuracy separate from robust safety."
+          "rule": "R1-R8/T1-T8: demonstrate fewer false reserves and unnecessary blockers against exact v0.6.0, independent supported group/unique/NSF closure and true-negative controls, proportional freshness, approval/undo, replacement and account isolation, protected commitments and all financial limits; integrated matched hosted RWA acceptance."
         },
         {
           "id": "M5.3",
@@ -590,6 +590,19 @@ export const ADAPTIVE_MODEL=freeze({
     "FIFO, stabilization and timing tolerance are model guidance, not issuer guarantees.",
     "User-directed no-repeat and attempted-velocity premises are not independently verified issuer policy.",
     "Historical G3 timing proof remains conditional only, not a current acceptance claim.",
-    "No private operational acceptance claim; synthetic acceptance and production publication are separate."
-  ]
+    "No private operational acceptance claim; synthetic acceptance and production publication are separate.",
+    "High confidence is a model classification, not calibrated probability, exhaustive query evidence, or issuer confirmation."
+  ],
+  "confidence_policy": {
+    "revision": "0.6.1-confidence.1",
+    "automatic": [
+      "independent_unique_observed_posting",
+      "isolated_equal_cardinality_outcomes",
+      "independently_supported_terminal_nsf"
+    ],
+    "approval": "probable suggested match; explicit user resolution with existing undo history",
+    "unknown": "retain distinct live exposure and bounded velocity; no age-only closure",
+    "freshness": "informational unless actual financial bounds or contradictions prevent recommendation",
+    "provenance": "derived current evidence references and rationale; manual changes stored in existing workspace format"
+  }
 });

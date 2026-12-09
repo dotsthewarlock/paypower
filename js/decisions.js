@@ -342,7 +342,6 @@ export function planningExposure(evidence,report,cardId,now,state=null){
   if(matches.length)corroborated.push({at:gap.at,amount:-gap.delta,noticeFingerprints:matches.map(e=>e.record.fingerprint),confidence:'balance corroboration only'});
  }
  for(const row of evidence.inventoryFallback??[]){reserve+=row.amount+FEE;if(row.card_id!==cardId)reason='Review funding ownership of unresolved reservations';}
- if(evidence.inventoryFallback?.length&&!reason)reason='Upcoming inventory stale or expired; refresh issuer evidence before adding a payment';
  const knownReserve=sum(evidence.commitments,r=>r.amount+r.fee);
  if(evidence.commitments.some(r=>r.card_id!==cardId))reason='Review funding ownership of existing reservations';
  if(evidence.warnings.some(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|Conflicting upcoming snapshot|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
