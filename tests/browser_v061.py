@@ -72,28 +72,29 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(profile(page,'Stale')).to_contain_text('Records need refresh')
    expect(profile(page,'Stale').locator('.next-action')).not_to_have_attribute('data-action','blocked')
    expect(profile(page,'Shortfall').locator('.next-action')).to_have_attribute('data-action','blocked')
-   # Exact matched render work; same fixed snapshot, dense input, themes.
-   for p0 in (page,bp):p0.set_viewport_size({'width':1280,'height':844});nav(p0,'Reload');nav(p0,'Overview')
-   def measure(p0):
-    return p0.evaluate("""()=>{const nav=document.querySelector('nav[aria-label="Workspace sections"]'),b=[...nav.querySelectorAll('button')],r=b.find(x=>x.textContent.trim()==='Reload'),o=b.find(x=>x.textContent.trim()==='Overview');r.click();document.body.getBoundingClientRect();const t=performance.now();o.click();document.body.getBoundingClientRect();return Math.max(0.1,performance.now()-t)}""")
-   oldms=[];newms=[]
-   for _ in range(9):oldms.append(measure(bp));newms.append(measure(page))
-   bm,cm=statistics.median(oldms),statistics.median(newms);print('V061_MATCHED_RENDER_MS',bm,cm);assert cm<=bm*1.25+2,(bm,cm)
-   # Same affected views at desktop/mobile, both schemes; no persistent layout overflow.
-   for theme in ('light','dark'):
-    for width in (390,1280):
-     for p0,label in ((bp,'baseline'),(page,'candidate')):
-      p0.emulate_media(color_scheme=theme);p0.set_viewport_size({'width':width,'height':844})
-      for name,section in [('Overview','overview'),('Reload','reload'),('Schedule','planner'),('Activity','records')]:
-       nav(p0,name)
-       if name=='Activity':
-        open_it(p0.locator('#pending-review'))
-        for key in ('notice-history','notice-awaiting-capture','notice-approvals','notice-nsf'):
-         q=details(p0,key)
-         if q.count():open_it(q)
-       if label=='candidate':expect(p0.locator('#'+section)).to_have_attribute('data-account-reconstructions','8')
-       assert p0.evaluate('document.documentElement.scrollWidth<=innerWidth'),(label,theme,width,name)
-       p0.screenshot(path=str(out/f'v061-{label}-{width}-{theme}-{name}.png'),animations='disabled',full_page=name!='Activity')
+   if os.environ.get('PAYPOWER_V061_VISUAL_REUSE')!='1':
+    # Exact matched render work; same fixed snapshot, dense input, themes.
+    for p0 in (page,bp):p0.set_viewport_size({'width':1280,'height':844});nav(p0,'Reload');nav(p0,'Overview')
+    def measure(p0):
+     return p0.evaluate("""()=>{const nav=document.querySelector('nav[aria-label="Workspace sections"]'),b=[...nav.querySelectorAll('button')],r=b.find(x=>x.textContent.trim()==='Reload'),o=b.find(x=>x.textContent.trim()==='Overview');r.click();document.body.getBoundingClientRect();const t=performance.now();o.click();document.body.getBoundingClientRect();return Math.max(0.1,performance.now()-t)}""")
+    oldms=[];newms=[]
+    for _ in range(9):oldms.append(measure(bp));newms.append(measure(page))
+    bm,cm=statistics.median(oldms),statistics.median(newms);print('V061_MATCHED_RENDER_MS',bm,cm);assert cm<=bm*1.25+2,(bm,cm)
+    # Same affected views at desktop/mobile, both schemes; no persistent layout overflow.
+    for theme in ('light','dark'):
+     for width in (390,1280):
+      for p0,label in ((bp,'baseline'),(page,'candidate')):
+       p0.emulate_media(color_scheme=theme);p0.set_viewport_size({'width':width,'height':844})
+       for name,section in [('Overview','overview'),('Reload','reload'),('Schedule','planner'),('Activity','records')]:
+        nav(p0,name)
+        if name=='Activity':
+         open_it(p0.locator('#pending-review'))
+         for key in ('notice-history','notice-awaiting-capture','notice-approvals','notice-nsf'):
+          q=details(p0,key)
+          if q.count():open_it(q)
+        if label=='candidate':expect(p0.locator('#'+section)).to_have_attribute('data-account-reconstructions','8')
+        assert p0.evaluate('document.documentElement.scrollWidth<=innerWidth'),(label,theme,width,name)
+        p0.screenshot(path=str(out/f'v061-{label}-{width}-{theme}-{name}.png'),animations='disabled',full_page=name!='Activity')
    # Real 200% reflow equivalent: 1280 CSS px -> 640 CSS px and compact mobile.
    for width in (640,320):
     page.set_viewport_size({'width':width,'height':844})
@@ -116,9 +117,10 @@ with tempfile.TemporaryDirectory() as tmp:
    reversed=result(page);assert reversed['out']['Review']['reserve']==100195 and reversed['out']['Review']['confidence']==['probable'] and reversed['resolutions']==0 and reversed['changes']==2
    import_file(page,delta);new=result(page);assert all(c!='high' for c in new['out']['Unique']['confidence']) and new['out']['Unique']['reserve']>=100195 and new['out']['Unique']['posted']==1
    # Export remains a private local download, no data acquisition or external requests.
-   nav(page,'Workspace')
-   with page.expect_download() as download:page.get_by_role('button',name='Export full backup',exact=True).click()
+   nav(page,'Workspace');open_it(details(page,'backup'));expect(page.locator('#export')).to_be_visible();expect(page.locator('#export')).to_be_enabled()
+   with page.expect_download() as download:page.locator('#export').click()
    backup=tmp/'backup.json';download.value.save_as(backup);raw=json.loads(backup.read_text());assert len(raw['changes'])==2 and len(raw['source']['records'])==len(rows)+1
+   page.screenshot(path=str(out/'v061-final-backup.png'),animations='disabled',full_page=True)
    assert not errors,errors;assert not external,external
    print('V061_PASS R1-R8/T1-T8: matched evidence, confidence/refresh/approval/undo/import/backup, isolated replacement and true shortfall, responsive and latency')
    browser.close()

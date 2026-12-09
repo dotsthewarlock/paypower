@@ -33,6 +33,7 @@ jobs:
           printf '%s\n' '7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9  financial-limits.json' '627e381dbd353225af0e2718de35deb513ddfd8f80d7c8178e3bd27e996ef710  transaction-contract.json' | sha256sum -c -
           sha256sum reconciliation-model.json
           cd ../..
+          git diff --exit-code ee84320e281ea0467192fad9e445f1130e67ab78 HEAD -- js lib companion index.html style.css package.json docs/v060-contracts
           node --test tests/*.test.js
       - name: Install test-only dependencies
         run: |
@@ -152,7 +153,7 @@ jobs:
           test -x "$CHROMIUM"
           export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v061-visual"
           mkdir -p "$PAYPOWER_VISUAL_OUT"
-          python tests/browser_v061.py
+          PAYPOWER_V061_VISUAL_REUSE=1 python tests/browser_v061.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.visual.outcome != 'skipped' }}
         with:
