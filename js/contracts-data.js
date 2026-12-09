@@ -606,3 +606,38 @@ export const ADAPTIVE_MODEL=freeze({
     "provenance": "derived current evidence references and rationale; manual changes stored in existing workspace format"
   }
 });
+
+export const FORWARD_MODEL=freeze({
+  "schema_version": "1.0.0",
+  "model_id": "paypower.forward_planning",
+  "model_revision": "0.7.0-forward.1",
+  "status": "isolated_candidate_pending_acceptance",
+  "authority": "owner_confirmed_operating_premises_not_independent_issuer_verification",
+  "premises": {
+    "terminal_nsf": true,
+    "automatic_retry": false,
+    "issuer_hold_after_terminal": false,
+    "failed_attempt_velocity": "unknown_separate_bounded_sensitivity"
+  },
+  "timing": {
+    "preferred_overnight_local": "01:35",
+    "marker_minute": 35,
+    "processing_envelope": "protected_policy",
+    "projection_horizon": "protected_policy",
+    "historical_terminal": "modeled_interval_ended_at_or_before_account_evidence_cutoff_unless_contrary_observation",
+    "unknown_timing": "bounded_planning_review_no_invented_terminal_event"
+  },
+  "precedence": [
+    "confirmed_postings_and_balances",
+    "explicit_resolutions",
+    "verified_upcoming_inventory",
+    "immediate_and_same_overnight_observed_anchors",
+    "forward_queue_projection"
+  ],
+  "cash": "observed_balance_less_only_live_or_post_cutoff_possible_debits_and_actual_future_planning_allocations",
+  "velocity": "confirmed_principal_and_count_plus_live_commitments; possible_terminal_attempts_separate",
+  "budget": {
+    "transition_evaluations_per_account": 100000
+  },
+  "legacy": "v0.6.1 reconciliation retained only as explicit historical diagnostic/compatibility API"
+});

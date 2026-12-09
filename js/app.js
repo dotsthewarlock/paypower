@@ -5,7 +5,7 @@ import {readImportText} from './zip-import.js';
 import {prepareCompanionSource} from './companion-import.js';
 import {createAcquisitionUI} from './acquisition-ui.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
-import {accountEvents,createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
+import {forwardAccountEvents as accountEvents,createForwardEvaluation as createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';

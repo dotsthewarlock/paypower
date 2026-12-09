@@ -1,8 +1,8 @@
 # PayPower RWA — personal Labs workspace
 
-Current release: **v0.6.1**. [Open PayPower](https://dotsthewarlock.github.io/paypower/). Hosted synthetic acceptance and Pages deployment succeeded; private operational acceptance and independent live served-byte verification remain unverified. Development HOLD; no new implementation or publication authority.
+Current production release: **v0.6.1**. This isolated source candidate is **v0.7.0**, confirmed-payment-first forward planning; acceptance pending. [Open PayPower](https://dotsthewarlock.github.io/paypower/). Hosted synthetic acceptance and Pages deployment succeeded; private operational acceptance and independent live served-byte verification remain unverified. Development HOLD; no new implementation or publication authority.
 
-Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, account-scoped reconciliation, activity and reversible corrections, local profiles/cards, canonical JSON acquisition and private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
+Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, optional historical diagnostics, activity and reversible corrections, local profiles/cards, canonical JSON acquisition and private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
 
 Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve RC2 storage. Verify issuer evidence and primary load card before acting.
 
@@ -11,7 +11,7 @@ Use only a trusted browser/profile and trusted owner-controlled sibling applicat
 | Responsibility | Authority |
 | --- | --- |
 | Release state, milestones and holds | [docs/roadmap.json](docs/roadmap.json) |
-| Reconciliation, confidence and AI audit semantics | [docs/RECONCILIATION.md](docs/RECONCILIATION.md) |
+| Forward planning and optional AI audit semantics | [docs/RECONCILIATION.md](docs/RECONCILIATION.md) |
 | Acceptance, exact revisions and historical evidence | [docs/validation.md](docs/validation.md) |
 | Canonical transaction format | [docs/data-contract.md](docs/data-contract.md), [schema](docs/transaction-schema.json), [fingerprints](docs/fingerprint-spec.md) |
 | Acquisition, storage and privacy | [docs/import-export-policy.md](docs/import-export-policy.md) |

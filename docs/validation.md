@@ -1,5 +1,9 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.7.0 isolated forward-planning candidate
+
+Baseline cb22183ee18b74fec8a996366cfef0cb1dc17036; production 4ed7725 unchanged. R1–R9/G1–G8: hosted and private operational comparison pending. No publication authorized. Prior acceptance below remains historical and is not retroactively superseded.
+
 ## Current release — v0.6.1 — 2026-12-09 ET
 
 - Exact accepted source `3c71a1c0cd5c773947ecdbb50a7d16f00535fa80` and Pages `4ed7725c1a4bca449aa826b861e25208eb8f7331`. [Acceptance run 48345221762](https://github.com/dotsthewarlock/paypower/actions/runs/48345221762) completed successfully at the source: analytical preflight, schema/synthetic fixture, advisory check, bounded headless Chromium identity/smoke, artifact upload and exact allowlisted packaging all succeeded. [Pages run 48345629256](https://github.com/dotsthewarlock/paypower/actions/runs/48345629256) completed successfully at the static revision. All 24 static runtime blob identities match the source (plus .nojekyll). No independent live served-byte fetch or private operational acceptance claimed.
