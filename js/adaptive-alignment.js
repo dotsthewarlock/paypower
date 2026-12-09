@@ -8,12 +8,11 @@ const dateFmt=new Intl.DateTimeFormat('en-CA',{timeZone:FINANCIAL_LIMITS.timezon
 const day=t=>dateFmt.format(t),dayNum=t=>Date.parse(day(t)+'T00:00:00Z')/D;
 const time=r=>Date.parse(r.occurred_at);
 const order=(a,b)=>time(a)-time(b)||a.fingerprint.localeCompare(b.fingerprint);
-const scheduledOrder=(a,b)=>Math.max(time(a.record),a.record.scheduled_at?Date.parse(a.record.scheduled_at):time(a.record))-Math.max(time(b.record),b.record.scheduled_at?Date.parse(b.record.scheduled_at):time(b.record))||order(a.record,b.record);
 function continuousSegments(coverage,asOf){
  const sorted=coverage.filter(c=>c.complete===true&&Date.parse(c.through)<=asOf).map(c=>({lo:Date.parse(c.from),hi:Date.parse(c.through)})).filter(c=>Number.isFinite(c.lo)&&c.hi>=c.lo).sort((a,b)=>a.lo-b.lo);
  const out=[];for(const c of sorted){const z=out.at(-1);if(z&&c.lo<=z.hi+1)z.hi=Math.max(z.hi,c.hi);else out.push({...c})}return out;
 }
-export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecast=null,balanceReports=[],intervalFor=null}={}){
+export function adaptiveAlignment(state,account,reconciliation,asOf,{balanceReports=[],intervalFor=null,remainingBudget=cfg.budget.transition_evaluations_per_account}={}){
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
  const byId=new Map(state.records.filter(r=>ids.has(r.card_id)&&time(r)<=asOf).map(r=>[r.fingerprint,r]));
  const segments=continuousSegments(new Set(state.cards.map(c=>c.account_id)).size===1?state.coverage??[]:[],asOf);
@@ -24,7 +23,7 @@ export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecas
  for(const card of cards){
   const entries=reconciliation.entries.filter(e=>e.record.card_id===card.card_id&&e.record.type==='bill_created'&&time(e.record)<=asOf).sort((a,b)=>{const release=e=>Math.max(time(e.record),e.record.scheduled_at&&intervalFor?intervalFor(e.record.scheduled_at,e.record.scheduled_precision).lo:time(e.record));return release(a)-release(b)||order(a.record,b.record)});
   const posts=[...byId.values()].filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&isPosted(r)&&r.timestamp_precision!=='date').sort(order);
-  if(entries.length*posts.length>cfg.budget.transition_evaluations_per_account-work.transitions)return result('budget_exhausted');
+  if(entries.length*posts.length>remainingBudget-work.transitions)return result('budget_exhausted');
   const postIndex=new Map(posts.map((r,i)=>[r.fingerprint,i]));
   const claimed=new Map();for(const e of reconciliation.entries)if(e.match?.posted_fingerprint){const id=e.match.posted_fingerprint;claimed.set(id,(claimed.get(id)??0)+1)}
   const checkpointRows=[...byId.values()].filter(r=>r.card_id===card.card_id&&isMoney(r)&&r.evidence_status==='confirmed'&&r.reported_balance_cents!==null&&r.timestamp_precision!=='date').sort(order);
@@ -59,11 +58,11 @@ export function adaptiveAlignment(state,account,reconciliation,asOf,{nextForecas
    if(['group_reconciled','cancelled'].includes(e.status)) {reset('aggregate_or_unconfirmed_terminal');continue}
    // Ranking uses fixed root position and independently observed history;
    // unknown scheduled cohort is not counted as a confirmed ordinal.
-   const anchored=last??queueAnchors.at(-1)?.anchor??null,expected=nextForecast&&anchored?nextForecast(n,posts.filter(p=>time(p)<=Math.max(time(n),anchored.observed_interval.hi)),anchored):null;
-   const prediction=expected??e.forecast;
+   const anchored=last??queueAnchors.at(-1)?.anchor??null,prediction=e.forecast;
    const options=[];
-   for(const q of posts){
-    if(++work.transitions>cfg.budget.transition_evaluations_per_account)return result('budget_exhausted');
+   for(const id of e.admissible??e.possible??[]){
+    const q=byId.get(id);if(!q||q.type!=='bill_payment'||!isPosted(q)||q.card_id!==n.card_id)continue;
+    if(++work.transitions>remainingBudget)return result('budget_exhausted');
     if(claimed.has(q.fingerprint)||-q.amount_cents!==n.amount_cents||time(q)<time(n)-120000||n.scheduled_at&&intervalFor&&time(q)<intervalFor(n.scheduled_at,n.scheduled_precision).lo)continue;
     const offset=prediction?.day?dayNum(time(q))-Date.parse(prediction.day+'T00:00:00Z')/D:null;
     // Only infer ordinal offset where every intervening posting is

@@ -97,11 +97,11 @@ export const ADAPTIVE_MODEL=freeze({
   "schema_version": "1.0.0",
   "artifact_type": "reconciliation_model_contract",
   "model_id": "paypower.reconciliation.adaptive_fifo",
-  "model_revision": "0.6.0-proposal.5",
-  "status": "partial_integrated_proof_not_accepted",
+  "model_revision": "0.6.0-p5-adoption.1",
+  "status": "consolidated_candidate_pending_acceptance",
   "owner": "PayPower",
-  "consumer": "RWA (proposed adoption; separate authority)",
-  "supersedes_model_for_new_development": "paypower.reconciliation.adaptive_fifo@0.6.0-proposal.2",
+  "consumer": "PayPower RWA (same application)",
+  "supersedes_model_for_new_development": "paypower.reconciliation.adaptive_fifo@0.6.0-proposal.5",
   "baseline": {
     "source": "2b00c96a4a1f09007bded7b7ccb8dc116d72c3c8",
     "main": "79050b781ed9c8e30cce3f86c33c52c372d05f94",
@@ -140,13 +140,14 @@ export const ADAPTIVE_MODEL=freeze({
       "sha256": "7b35f8aabc3ed49c562f04a27532918d1cf1fff8823931cf819293302042ebd9"
     },
     "transaction_reference": "transaction-contract.json",
-    "engine_interface": "reconcile(normalizedEvidence, limits, model, {asOf, accountId, cardId, settings}) -> derivedState",
+    "engine_interface": "createAccountEvaluation(state,asOf).evidence(account,tier), shared by PayPower views; compatibility reconcile() is a diagnostic projection",
     "engine_constraints": [
       "pure",
       "no DOM/storage/network",
       "explicit as-of",
       "no evidence mutation",
-      "reuse pure balance/velocity/funding primitives"
+      "reuse pure balance/velocity/funding primitives",
+      "One reconstruction per account and explicit evaluation snapshot; no separate consumer"
     ]
   },
   "policy_preserved": {
@@ -275,7 +276,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M2.3",
           "kind": "hard",
-          "rule": "Anchor only to independently observed posting or explicit terminal evidence with exclusive association, or independently corroborated aggregate boundary. Inferred NSF is a provisional attempt anchor only when M3 holds. Record root evidence, dependencies, scope, offsets and confidence."
+          "rule": "Actual confirmed posting and cash observations independently anchor financial history, irrespective of schedules. Verified explicit association without a schedule is an independent local root; unknown scheduled status cannot increase scheduled streak. No prediction as evidence."
         },
         {
           "id": "M2.4",
@@ -312,7 +313,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M3.3",
           "kind": "hard",
-          "rule": "User-directed terminal NSF and attempted-velocity premise: no automatic repeat attempt. Probable NSF needs elapsed captured eligible interval, insufficient fee-inclusive cash throughout the modeled tolerance window, bracketing continuity, no competing compatible success, and subsequent funded distinct outcome. Conditional terminal classification releases cash, retains one inferred attempt within ordinary windows; conservative classification uncertainty retains one unresolved obligation instead, never a second attempt alias. No invented debit. Premise is not independently verified issuer policy."
+          "rule": "Terminal NSF/no automatic retry, one inferred attempted principal/count and standard expiry. Require captured elapsed supported interval, fee-inclusive insufficient upper cash, bracketing continuity, independently supported funded distinct later outcome, no material competing success. A later same-principal posting is distinct only with independent allocation. Conditional terminal cash released; classification uncertainty retains one unresolved alternative, never a duplicate repeat attempt. No invented debit; issuer enforcement unverified."
         },
         {
           "id": "M3.4",
@@ -327,7 +328,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M3.6",
           "kind": "hard",
-          "rule": "Preserve isolated historical proof as model-conditioned evidence. If ineligible/rejected attempt velocity remains material, retain robust conservative bound; conditional narrower result needs explicit prerequisite. No new issuer premise."
+          "rule": "Retain historical rejected-attempt timing proof in immutable history and isolated diagnostic tests only; no active earlier-date preview or robust narrowing based on it."
         }
       ]
     },
@@ -343,7 +344,7 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M4.1",
           "kind": "hard",
-          "rule": "Sweep indexed evidence; use fast unique path; branch only at material ambiguity. Merge equivalent future-relevant queue, outcome ownership, cash, rolling usage and evidence state; retain provenance. Never prune on score alone."
+          "rule": "Use one deterministic indexed account reconstruction and shared projections. Preserve existing exact/manual association and conditional preferred matching; no partial closure on exhausted budget or heuristic-only maximum assignment. Derive exposure tiers from the same result and preserve independent observation provenance."
         },
         {
           "id": "M4.2",
@@ -369,11 +370,11 @@ export const ADAPTIVE_MODEL=freeze({
     },
     {
       "id": "M5",
-      "name": "conformance_and_recommendation",
+      "name": "conformance_and_application_acceptance",
       "responsibilities": [
         "independent oracle",
-        "same-evidence baseline comparison",
-        "portable model and result contract"
+        "same-evidence comparative truth and utility",
+        "integrated RWA acceptance"
       ],
       "rules": [
         {
@@ -384,17 +385,17 @@ export const ADAPTIVE_MODEL=freeze({
         {
           "id": "M5.2",
           "kind": "acceptance",
-          "rule": "Identical normalized evidence compared with exact v0.5.1; advance actual funded 100000-cent recommendation >=24h or convert demonstrated false block into safe funded recommendation. No false positive in negative fixtures; no relaxed policy or unsupported closure."
+          "rule": "Revised G3a-c: exact independent known-truth classifications, cash/exposure/usage and safe supported funding; at least one prespecified material user-visible correction versus exact v0.5.1 without financial or known-truth non-regression; integrated browser import-to-forecast agreement and shared reconstruction. No earlier-date requirement. Conditional accuracy separate from robust safety."
         },
         {
           "id": "M5.3",
           "kind": "acceptance",
-          "rule": "Validate portable JSON contract and semantic conformance with versioned fixtures; unknown major schema/model revision or policy mismatch fails closed. No executable rules implied by JSON metadata alone."
+          "rule": "Validate internal derived state and direct RWA presentation, canonical import/export and immutable facts; unknown required semantics fail closed. No separate consumer adoption gate."
         },
         {
           "id": "M5.4",
           "kind": "acceptance",
-          "rule": "Exact transaction contract, limits and model identities and digests; pure engine/fixture conformance, no duplicated numerical authority; limits parity across reload and payment boundaries. RWA adoption separately authorized."
+          "rule": "Exact transaction and limits identity, versioned model and parity; no duplicated numerical authority. PayPower is the RWA. No separate consumer or adoption milestone."
         }
       ]
     }
@@ -580,18 +581,15 @@ export const ADAPTIVE_MODEL=freeze({
     }
   ],
   "distribution": {
-    "proposed_repository_path": "docs/reconciliation-model-v060-adaptive.json (new accepted revision, preserve proposal.2 by commit)",
-    "immutable_revision": "Use exact accepted Git commit + SHA-256 digest; proposed local file is not a published model.",
-    "consumer_adoption": "RWA may retrieve pinned reviewed JSON, implement or reuse compatible pure reconciliation logic and run shared normalized conformance cases. No runtime fetch of mutable main, no implicit authority to modify RWA, no production or private data in model JSON.",
-    "compatibility": "Reject unsupported schema major, unknown semantics and policy mismatch; preserve prior accepted revision and rollback.",
-    "ownership": "PayPower owns this model; RWA owns its data, mappings, integration, verification and deployment. Model is optional portable resource, not upstream governance.",
-    "manifest": "Pin exact accepted commit and SHA-256 for schema, limits, model, engine closure and fixtures; no mutable runtime fetch."
+    "application": "PayPower RWA",
+    "runtime": "release-pinned static mirror",
+    "publication": "separate explicit authority and G1-G6 required",
+    "historical_artifacts": "immutable prior checkpoints retained; no new consumer package"
   },
   "limitations": [
-    "FIFO, stabilization threshold and timing tolerance are model guidance, not issuer guarantees.",
-    "JSON is a proposed contract, not a validated executable algorithm.",
-    "Isolated proof run 48223905138 demonstrated 156-hour advance with unchanged cash reserves and 157 passing tests; full M1-M5/G1-G6 and RWA compatibility remain unverified.",
-    "Ineligible attempt velocity remains uncertain; do not claim robust safety solely from eligible execution exclusion.",
-    "Private operational acceptance unknown; no provider or RWA changes authorized."
+    "FIFO, stabilization and timing tolerance are model guidance, not issuer guarantees.",
+    "User-directed no-repeat and attempted-velocity premises are not independently verified issuer policy.",
+    "Historical G3 timing proof remains conditional only, not a current acceptance claim.",
+    "No private operational acceptance claim; synthetic acceptance and production publication are separate."
   ]
 });

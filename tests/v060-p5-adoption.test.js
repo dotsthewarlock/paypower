@@ -11,6 +11,7 @@ import {normalize} from '../js/model.js';
 import {accountEvents,reconcilePayments,balances,createAccountEvaluation} from '../js/engine.js';
 import {planningExposure,recommendPayment} from '../js/decisions.js';
 import {defaults} from '../js/settings.js';
+import {fresh,effective,recordUpcoming} from '../js/workspace.js';
 const H=3600000,D=24*H,N=Date.parse('2025-12-08T16:00:00Z'),F=195,P=100000,A=99500;
 const iso=t=>new Date(t).toISOString();
 const card={card_id:'a',card_last4:'4321',account_id:'A',status:'active',reloadable:true,evidence_status:'confirmed'};
@@ -83,4 +84,17 @@ test('V6/V8 shared reconstruction once per account/snapshot; conservative aggreg
  const fallback=createAccountEvaluation(dense,N).evidence('A','conservative');
  assert.equal(fallback.reconciliation.budgetFallback,true);assert.equal(fallback.reconciliation.entries.length,129);
  assert.equal(recommendPayment(dense,'a',defaults(),{now:N,sharedEvidence:fallback}).at,null);
+});
+
+test('V5 current successor inventory independently establishes outstanding predecessor scheduled funding; absent evidence blocks',async()=>{
+ const old={...card,card_id:'old',card_last4:'1111',status:'retired',reloadable:false,replacement_card_id:'a'};
+ const o={card_id:'old',card_last4:'1111'},t=N-5*D,day='2025-12-10';
+ const rows=[row('reload',300000,N-60*D,300000,o),row('bill_created',P,N-10*D,null,{...o,scheduled_at:iso(Date.parse(day+'T05:00:00Z')),scheduled_precision:'second'}),row('reissue_transfer',-300000,t,0,{...o,transfer_id:'replacement'}),row('reissue_transfer',300000,t,300000,{transfer_id:'replacement'})];
+ const s=await state(rows,[old,card]);
+ const no=accountEvents(s,'A',N,undefined,{tier:'conservative'});assert.equal(recommendPayment(s,'a',defaults(),{now:N,sharedEvidence:no}).at,null);
+ const observed=(await effective(await recordUpcoming(fresh(s),'a',[{day,amount_cents:P}],N))).data,e=createAccountEvaluation(observed,N).evidence('A','conservative');
+ assert.equal(e.fundingAliases.length,1);assert.equal(e.commitments.length,1);assert.equal(e.commitments[0].card_id,'a');assert.equal(e.commitments[0].origin_card_id,'old');
+ const p=planningExposure(e,balances(observed).find(x=>x.card.card_id==='a'),'a',N,observed);
+ assert.equal(p.knownReserve,P+F);assert.equal(p.reserve,0);assert.equal(p.available,300000-P-F);
+ assert.equal(observed.records.find(x=>x.type==='bill_created').card_id,'old');
 });

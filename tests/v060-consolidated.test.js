@@ -175,7 +175,7 @@ test('T10 actual integrated conservative path vs exact baseline; positive search
 test('T11 portable result, identity, determinism and explicit unknown; no mutation',async()=>{
  const {s}=await nsfFixture(),opts={asOf:N,accountId:'A',cardId:'a'},before=JSON.stringify(s);
  const a=await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts),b=await reconcile({...s,records:[...s.records].reverse()},FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts);
- assert.deepEqual(a,b);assert.equal(a.model_revision,'0.6.0-proposal.5');assert.equal(a.recommendation.actionable,false);
+ assert.deepEqual(a,b);assert.equal(a.model_revision,'0.6.0-p5-adoption.1');assert.equal(a.recommendation.actionable,false);
  assert.equal(a.robust_available_cents,null);assert.equal(a.conditional_forecast.actionable,false);
  assert.notEqual((await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,{...opts,amount:99000})).evidence_digest,a.evidence_digest);
  assert.equal(JSON.stringify(s),before);

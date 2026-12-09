@@ -87,14 +87,14 @@ export function reconciliationPresentation(evidence,recommendations=[]){
  out.groups=[...grouped.values()];
  // Match the existing decision layer's evidence blockers, not an independent risk threshold.
  out.warnings=[...new Set([
-  ...evidence.warnings.filter(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|NSF risk at modeled trigger|Conflicting upcoming snapshot|Upcoming inventory stale or expired/.test(w)),
+  ...evidence.warnings.filter(w=>/Future-dated posted|Possible duplicate|Uncertain payment evidence|NSF risk at modeled trigger|Conflicting upcoming snapshot|Upcoming inventory stale or expired|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)),
   ...recommendations.filter(r=>r.at===null&&/funding ownership|reported balance does not cover|existing reservations (may exceed|require funding review)|conflicting or uncertain issuer|unbounded payment exposure|upcoming inventory stale/i.test(r.reason??'')).map(r=>r.reason)
  ])];
  return out;
 }
 function noticeEvidence(e,account,state,records,onResolve){
  const r=e.record,detail=node('div',undefined,'notice-item');
- const status=e.inventoryCovered?'Historical notice · current inventory recorded':e.status==='group_reconciled'?'Group reconciled · inferred':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='awaiting_capture'?'Awaiting evidence refresh':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
+ const status=e.inventoryCovered?'Historical notice · current inventory recorded':e.status==='group_reconciled'?'Preferred group attribution · conditional':e.status==='cancelled'?'Issuer cancellation · inferred':e.status==='matched'?(e.confidence==='exact'?'Exact match':'Inferred match'):e.status==='pending'?(r.type==='payment_plan'?'Historical local plan · unconfirmed':'Scheduled at issuer · awaiting posting'):e.status==='probable_nsf'?'Probable NSF · execution unconfirmed':e.status==='awaiting_capture'?'Awaiting evidence refresh':e.status==='overdue'?'Overdue · posting unconfirmed':e.status==='ambiguous'?'Ambiguous · review':'Execution unknown · review';
  detail.append(node('strong',status),node('p',account+' •'+r.card_last4+' — '+money(r.amount_cents)+' · created '+eventDate(r)));
  if(e.warmup)detail.append(node('p','Initial 35-day warm-up · prior rolling history may be missing','muted'));
  if(e.nsf)detail.append(node('p','Observed balance below '+money(e.nsf.required)+' through modeled window; maximum '+money(e.nsf.maxBalance)+'. '+(e.nsf.retained?'Conditional terminal NSF; inferred attempt velocity only, no observed debit.':'No retained velocity assumption.'),'muted'));
@@ -124,9 +124,10 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
  const exceptions=node('div',undefined,'notice-exceptions');
  for(const account of accountIds){
   const evidence=evaluation.evidence(account,'conservative');
-  const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence})):[];
+  const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence,sharedReport:evaluation.report(p.selected.card_id)})):[];
   const p=reconciliationPresentation(evidence,recommendations);
   const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
+  for(const alias of evidence.fundingAliases??[])history.append(node('p',label+' · verified replacement funding: '+cardName(state.cards.find(c=>c.card_id===alias.origin_card_id))+' → '+cardName(state.cards.find(c=>c.card_id===alias.card_id))+' · current inventory confirms scheduled obligation','muted'));
   for(const s of evidence.reconciliation.adaptive?.stabilization??[])if(s.consecutive_count>0)history.append(node('p',label+' · '+s.consecutive_count+'/'+s.threshold+' consecutive independently corroborated scheduled matches · '+s.status.replaceAll('_',' ')+'; not completeness or cash clearance.','muted'));
   if(evidence.historicalProofs?.length)history.append(node('p','Model-conditioned historical timing: rejected-attempt velocity remains possible. Conservative recommendation retained.','muted'));
   if(p.exceptions.length||p.warnings.length){
