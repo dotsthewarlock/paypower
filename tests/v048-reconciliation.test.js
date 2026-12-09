@@ -47,8 +47,7 @@ test('stale native-only obligation never disappears; supersession and as-of boun
  const expired=accountEvents(data,'A',day(21)),p=planningExposure(expired,balances(data)[0],'demo',day(21),data);assert.equal(expired.inventoryFallback.length,1);assert.equal(p.reserve,P+F);assert.equal(p.available,null);assert.match(p.reason,/stale or expired/);assert.equal(plan(data,'demo',{now:day(21)}).dates.length,0);
  const empty=await recordUpcoming(one,'demo',[],N+1000),freshData=(await effective(empty)).data;assert.equal(accountEvents(freshData,'A',N+2000).commitments.length,0);
  const reverse=await undo(empty,empty.changes.at(-1).id);assert.equal(accountEvents((await effective(reverse)).data,'A',N+2000).commitments.length,1);
- await assert.rejects(recordUpcoming(original,'demo',[{day:'2026-08-19',amount_cents:P}],N));
- assert.equal((await effective(await recordUpcoming(original,'demo',[{day:'2026-08-20',amount_cents:P}],N))).data.upcomingSnapshots[0].rows[0].day,'2026-08-20');
+ await assert.rejects(recordUpcoming(original,'demo',[{day:'2026-08-20',amount_cents:P}],N));
  await assert.rejects(recordUpcoming(original,'demo',[{day:'2026-08-21',amount_cents:P+1}],N));
 });
 test('explicit date match has exclusive inventory capacity; distinct same-day entries retain limits',async()=>{

@@ -13,7 +13,7 @@ import {RECOVERY_KEY,recoveryState,settleRecovery,withRecoveryLocks,transition,c
 const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
-let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview',upcomingCard=null;
+let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview';
 let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'hybrid',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
@@ -114,8 +114,7 @@ function syncControls(){
   }).catch(()=>{if(token===recoveryProbe)byId('recovery-status').textContent='Recovery checkpoint unreadable; export data before clearing workspace.'});
 }
 function resetPreview(){file.value='';syncControls()}
-function go(next,anchor=null,card=null){
-  if(card)upcomingCard=card;
+function go(next,anchor=null){
   if(settingsStale){settings=loadPlanningSettings();settingsStale=false}
   section=next;
   for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
@@ -129,7 +128,7 @@ function render(){
     else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
     else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
-      upcomingCard,onUpcomingCard:card=>{upcomingCard=card},onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()},onEvidenceError:m=>notify(m,'warning'),onUpcoming:(card,rows)=>{if(!window.confirm('Save complete issuer-observed upcoming inventory? No payment is created or cancelled.'))return;return mutate(async()=>{await persist(await recordUpcoming(bundle,card,rows));go('overview');notify('Issuer snapshot saved.')},'Snapshot not saved: ')}
+      onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()},onEvidenceError:m=>notify(m,'warning'),onUpcoming:(card,rows)=>{if(!window.confirm('Save complete issuer-observed upcoming inventory? No payment is created or cancelled.'))return;return mutate(async()=>{await persist(await recordUpcoming(bundle,card,rows));notify('Issuer snapshot saved.')},'Snapshot not saved: ')}
     },settings.value,now);
     else {renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
