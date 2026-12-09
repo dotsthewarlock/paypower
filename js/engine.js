@@ -1,5 +1,6 @@
 import {isMoney,isPosted,isPending} from './model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
+import {impossibleHistoricalExecution} from './adaptive-fifo-proof.js';
 export const H=3600000,D=24*H,BUFFER=60000;
 export const LIMITS=Object.freeze(policyLimits(DURABLE_POLICY).map(Object.freeze));
 export const FEE=DURABLE_POLICY.bill_payment_fee_cents;
@@ -433,8 +434,8 @@ export function exposureGroups(state,evidence,account,now){
  }
  return {groups:result,covered:seen};
 }
-function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation){
- const applied=[],fallback=[],settled=[],globallyClaimed=new Set();
+function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy){
+ const applied=[],fallback=[],settled=[],historicalProofs=[],globallyClaimed=new Set();
  const cards=state.cards.filter(c=>c.account_id===account);
  const outcomeGroups=new Map(reconciliation.groups.flatMap(g=>g.outcomes.map(id=>[id,g])));
  const matches=new Map(reconciliation.matches.map(m=>[m.posted_fingerprint,m.pending_fingerprint]));
@@ -495,6 +496,11 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    for(let i=uncertain.length-1;i>=0;i--)if(ids.has(uncertain[i].record.fingerprint))uncertain.splice(i,1);
    // Incomplete historical coverage still retains independent velocity-only
    // uncertainty. Never convert a possible historical execution into cash.
+   // Bounded proof path: exact policy, one confirmed active card, valid empty
+   // inventory and no later evidence. No change to cash or other snapshots.
+   const proofScope=policy===DURABLE_POLICY&&cards.length===1&&card.evidence_status==='confirmed'&&s.complete===true&&s.timezone==='America/Toronto'&&rows.length===0&&later.length===0;
+   const priorPayments=proofScope?state.records.filter(r=>r.card_id===card.card_id&&r.type==='bill_payment'&&paymentInterval(r.occurred_at,r.timestamp_precision).lo<=at):[];
+   const proofPostings=proofScope&&priorPayments.every(r=>isPosted(r)&&r.timestamp_precision!=='date')?priorPayments.map(r=>({id:r.fingerprint,at:paymentInterval(r.occurred_at,r.timestamp_precision).lo,amount:-r.amount_cents})):null;
    for(const x of before){
     if(linked.has(x.record.fingerprint)||bounds.covered.has(x.record.fingerprint))continue;
     // An old creation can still have executed recently. Complete upcoming
@@ -502,7 +508,11 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
     // execution date. Retain the possible execution through the fixed observation
     // boundary, independently of notice age; expire only by rolling policy.
     const lo=Math.min(observed(x.record)-120000,x.forecast?.lo??observed(x.record));
-    if(lo<=at&&at+30*D>now)events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
+    if(lo<=at&&at+30*D>now){
+     const proof=proofPostings&&x.record.type==='bill_created'&&x.record.evidence_status==='confirmed'&&x.record.timestamp_precision!=='date'&&!x.legacyConflict?impossibleHistoricalExecution({lo,hi:at,amount:x.record.amount_cents,postings:proofPostings,windows:policy.windows}):null;
+     if(proof){historicalProofs.push({...proof,noticeFingerprint:x.record.fingerprint,card_id:card.card_id,observed_at:s.observed_at});continue}
+     events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
+    }
    }
    for(const g of bounds.groups.filter(g=>g.card_id===card.card_id))for(let i=0;i<g.count;i++)events.push({lo:g.lo,hi:at,date:null,amount:g.amount,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,groupResidual:true});
    applied.push({card_id:card.card_id,observed_at:s.observed_at,expires:inventoryExpiry(s),ids:[...ids],count:current?remaining.length:0,current,settled:discharged.size});
@@ -534,7 +544,8 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
  }
  if(fallback.length)warnings.push('Upcoming inventory stale or expired; refresh issuer evidence before adding a payment');
  if(events.some(e=>e.snapshotHistorical))warnings.push('Historical execution uncertainty retained in velocity bounds; not an outstanding cash reservation');
- return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled};
+ if(historicalProofs.length)warnings.push('Historical-only execution excluded under modeled rolling limits and verified empty inventory; not issuer confirmation');
+ return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled,historicalProofs};
 }
 export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY){
  const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id)),events=[],warnings=[];
@@ -559,7 +570,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   }
  }
  const bounds=exposureGroups(state,{recentUncertain:uncertain,reconciliation},account,now);
- const {inventory,inventoryFallback,inventorySettled}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
+ const {inventory,inventoryFallback,inventorySettled,historicalProofs}=applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation,policy),inventoryIds=new Set(inventory.flatMap(x=>x.ids));
  for(const x of uncertain)warnings.push(x.status==='overdue'?'Overdue scheduled notice; posting not reconciled':x.status==='ambiguous'?'Ambiguous payment notice; review matches':'Unresolved creation without execution time');
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  if(reconciliation.entries.some(e=>e.triggerFunding&&!inventoryIds.has(e.record.fingerprint)))warnings.push('NSF risk at modeled trigger; balance is insufficient; execution not confirmed');
@@ -571,7 +582,7 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
  for(const x of open){const p=x.record;if(!p.scheduled_at||inventoryIds.has(p.fingerprint))continue;const k=p.amount_cents+'|'+p.scheduled_at+'|'+p.scheduled_precision;if(seenExplicit.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seenExplicit.add(k)}
  const seen=new Set();
  for(const c of commitments){if(c.snapshot)continue;const k=c.card_id+'|'+c.amount+'|'+c.forecastDay;if(seen.has(k))warnings.push('Possible duplicate scheduled reservations; reconcile explicitly before relying on funding');seen.add(k)}
- return {events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
+ return {events,warnings:[...new Set(warnings)],pending:pending.filter(p=>!inventoryIds.has(p.fingerprint)),commitments,uncertain,recentUncertain,reconciliation,inventory,inventoryFallback,inventorySettled,historicalProofs,residualGroups:bounds.groups.filter(g=>!inventory.some(s=>s.card_id===g.card_id)),residualCovered:[...bounds.covered]};
 }
 // Recorded-minute operational boundary for payments; date-only remains conservative. Reload intervals unchanged.
 function windowUsage(events,end,w){let active=events.filter(e=>velocityActive(e,w,end));return {amount:active.reduce((n,e)=>n+e.amount,0),count:active.length};}
@@ -594,3 +605,4 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
   const next=earliest(events,now,amount,now+30*D);
   return {windows,next,eligibleNow:next===now,warnings};
 }
+

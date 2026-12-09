@@ -352,7 +352,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  const velocityBounds=paymentProgress([...evidence.events,...events],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const historicalEvents=evidence.events.filter(e=>e.snapshotHistorical),historicalRelease=historicalEvents.length?Math.max(...historicalEvents.map(e=>paymentExpiry(e,LIMITS.at(-1)))):null;
  const timingEvidence={historicalRelease,unresolvedFuture:entries.length>0||(evidence.residualGroups??[]).length>0||(evidence.inventoryFallback??[]).length>0};
- const provenance={...scenario,velocityBounds,timingEvidence,reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
+ const provenance={...scenario,velocityBounds,timingEvidence,historicalProofs:evidence.historicalProofs??[],reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
  return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:Math.max(0,evidence.uncertain.length-evidence.recentUncertain.length)};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
@@ -455,3 +455,4 @@ export function paymentProgress(events,at,suggestion=null){
   return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
  });
 }
+

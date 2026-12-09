@@ -1,0 +1,25 @@
+name: v0.6.0 historical velocity feasibility proof (no deployment)
+on:
+  push:
+    branches: ['proof/v060-velocity']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Exact source and unchanged canonical contracts
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code 79050b781ed9c8e30cce3f86c33c52c372d05f94 HEAD -- js/model.js js/policy.js js/policy-data.js js/workspace.js index.html package.json lib companion docs/bill-pay-velocity-rules.json docs/transaction-schema.json
+          echo '2c41e8c5888ddb95d621ae928344f00c01feb6601ab2edc2d2aa56efb38f7e9c  docs/reconciliation-model-v060-adaptive.json' | sha256sum -c -
+          node --test tests/*.test.js
