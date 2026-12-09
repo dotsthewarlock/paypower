@@ -328,11 +328,18 @@
   },
   "v050": {
     "version": "0.5.0",
-    "status": "isolated_candidate_partial_implementation_pending_acceptance",
+    "status": "accepted_bounded_hosted_scope_hold_unpublished",
     "model": "docs/reconciliation-model-v050.json",
     "scope": "M1-M6/U1/D1/G1-G8",
-    "checkpoint": "docs/v050-spec.md",
+    "checkpoint": "docs/validation.md",
     "baseline": "d75f36b837871ff3e45a3cfda8c88e47ea6b9e1a",
-    "publication_authorized": false
+    "publication_authorized": false,
+    "candidate": "7030700cf8e94ada8e35ff608614f2262e39c592",
+    "acceptance_run": 48209555094,
+    "visual_artifact": 16238089654,
+    "static_release": "8bcf789b3ba2d92299dc251b743aa508117b87d7",
+    "source_rollback": "8e2cec95c54cc9e3c31fb131aa3d607a6e1a8b4a",
+    "pages_rollback": "61d040d59b7707197988890be9862f565d049f23",
+    "native_acceptance": "unverified"
   }
 }
