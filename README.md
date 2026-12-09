@@ -1,6 +1,6 @@
 # PayPower RWA — personal Labs workspace
 
-Current production release: **v0.6.1**. This isolated source candidate is **v0.7.0**, confirmed-payment-first forward planning; acceptance pending. [Open PayPower](https://dotsthewarlock.github.io/paypower/). Hosted synthetic acceptance and Pages deployment succeeded; private operational acceptance and independent live served-byte verification remain unverified. Development HOLD; no new implementation or publication authority.
+Current production release: **v0.7.1** (source a7f4dd5067120a52670cfcb2508367ef7c69fe3c, Pages e435e4bc). Isolated **v0.8.0** offline PWA candidate; hosted acceptance pending; publication HOLD. [Open PayPower](https://dotsthewarlock.github.io/paypower/). [Offline lifecycle](docs/PWA.md). Private operational and native-device acceptance remain deferred.
 
 Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, optional historical diagnostics, activity and reversible corrections, local profiles/cards, canonical JSON acquisition and private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
 

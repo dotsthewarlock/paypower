@@ -457,5 +457,17 @@
     "private_operational_acceptance": "deferred",
     "publication_authorized": false,
     "gates": "R1–R9 G1–G8 I1–I10 pending"
+  },
+  "v080": {
+    "version": "0.8.0",
+    "baseline": "a7f4dd5067120a52670cfcb2508367ef7c69fe3c",
+    "baseline_pages": "e435e4bc8f7a70664ec800499f9f7985c14abbe9",
+    "status": "isolated_candidate_pending_hosted_acceptance",
+    "scope": "P1–P8 G1–G8 delivery-only",
+    "contract": "docs/PWA.md",
+    "prior_acceptance": 48367225054,
+    "publication_authorized": false,
+    "native_device_acceptance": "deferred",
+    "private_operational_acceptance": "deferred"
   }
 }

@@ -335,3 +335,9 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 /* v0.7.1: ordinary planning is not an alert. Material blockers keep error treatment. */
 .next-action.prospective-state:not(.state-blocked){background:var(--surface-container-low,transparent);color:inherit}
 .preview-modeled{background:var(--surface-container-high,transparent);border:1px dashed currentColor}
+
+/* Delivery status is informational, not a financial warning. */
+.release-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0;max-width:54%;text-align:right}
+.pwa-status{font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
+.pwa-check{font-size:.75rem;min-height:44px;padding:6px 10px;border-radius:20px;color:var(--on-primary-container);background:transparent;border-color:currentColor}
+.pwa-status[hidden],.pwa-check[hidden]{display:none}
