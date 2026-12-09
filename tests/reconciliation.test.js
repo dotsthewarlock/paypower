@@ -44,7 +44,7 @@ test('equal amounts ambiguous, no double-count or silent auto-match; manual canc
 });
 test('overdue date is anchored, not rolled forward; bounded recent exposure yields conditional planning',async()=>{
  const s=await state(),later=localMidnight('2026-12-07')+1000,e=accountEvents(s,'A',later);
- assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'awaiting_capture');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');const bounded=recommendPayment(s,'a',settings,{now:later});assert.notEqual(bounded.at,null);assert.equal(bounded.exposure.reserve,100195);assert.equal(bounded.exposure.available,49805);assert.equal(bounded.exposure.conditional,true);
+ assert.equal(e.commitments.length,0);assert.equal(e.uncertain[0].status,'overdue');assert.equal(e.uncertain[0].forecast.day,'2026-12-06');const bounded=recommendPayment(s,'a',settings,{now:later});assert.notEqual(bounded.at,null);assert.equal(bounded.exposure.reserve,100195);assert.equal(bounded.exposure.available,49805);assert.equal(bounded.exposure.conditional,true);
  const old=accountEvents(s,'A',later+31*D);assert.equal(old.recentUncertain.length,0);assert.equal(old.uncertain.length,1);
 });
 test('balance shortfall is reconciliation warning, never a reload for scheduled payment',async()=>{
@@ -106,5 +106,5 @@ test('ambiguous explicit dates cannot be silently taken by a group inference',as
 test('creation funding shortfall uses prior observed reserve and does not assert cancellation',async()=>{
  const s=await state([rec('reload',150000,N-H,150000),rec('bill_created',P,N),rec('bill_created',P,N+1000)]);
  const a=reconcilePayments(s,'A',N+2000);assert.equal(a.entries[1].creationFunding.shortfall,50390);assert.equal(a.entries[1].status,'pending');
- const old=reconcilePayments(s,'A',N+40*D);assert.equal(old.entries[1].status,'awaiting_capture');assert.equal(old.entries[1].creationFunding.shortfall,50390);
+ const old=reconcilePayments(s,'A',N+40*D);assert.equal(old.entries[1].status,'overdue');assert.equal(old.entries[1].creationFunding.shortfall,50390);
 });
