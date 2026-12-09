@@ -1,5 +1,9 @@
 # PayPower MVP validation and release checkpoint
 
+## v0.7.1 isolated candidate
+
+Protected source ed715eae41cb68dfb82ef8c3b798f2a2e4b189e1; Pages f1ee8196238f629aec8e1a1c9f20fa8287f26bbd. Reuse v0.7.0 run 48358392844 (202/202). Prospective timeline and bidirectional profile isolation controls pending exact hosted acceptance. Private operational acceptance deferred; publication HOLD.
+
 ## v0.7.0 isolated forward-planning candidate
 
 Baseline cb22183ee18b74fec8a996366cfef0cb1dc17036; production 4ed7725 unchanged. Initial candidate 785609e6482a33e15b9fa9895417f1226c0d6ebc passed [run 48353439080](https://github.com/dotsthewarlock/paypower/actions/runs/48353439080), 198/198 tests, matched hosted browser captures, exact runtime packaging; independent review of primary views completed. G3 synthetic comparison passed ($5,009.75 unsupported reserve to $0); private operational acceptance explicitly deferred, not passed. Closeout candidate targets the balance-checkpoint/evidence-cutoff distinction; new exact-candidate hosted evidence pending. No publication authorized. Prior acceptance below remains historical and is not retroactively superseded.

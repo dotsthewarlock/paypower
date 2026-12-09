@@ -2,17 +2,17 @@
 // Until full acceptance all projections retain conservative model conditions.
 import {normalize,sha256,isMoney} from './model.js';
 import {FORMAT,validate,effective,upcomingBasis} from './workspace.js';
-import {assertContracts,sameContract,FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL} from './contracts.js';
+import {assertContracts,sameContract,FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL,PROSPECTIVE_MODEL} from './contracts.js';
 import {DURABLE_POLICY} from './policy.js';
-import {createAccountEvaluation,createForwardEvaluation,balances,interval} from './engine.js';
-import {planningExposure,recommendPayment,paymentProgress,reloadEvents,reloadRoom,forwardForecast} from './decisions.js';
+import {createAccountEvaluation,createForwardEvaluation,createProspectiveEvaluation,balances,interval} from './engine.js';
+import {planningExposure,recommendPayment,paymentProgress,reloadEvents,reloadRoom,forwardForecast,prospectiveForecast} from './decisions.js';
 import {validateSettings,defaults} from './settings.js';
 import {observeAccount} from './proposal4-observations.js';
 const iso=t=>new Date(t).toISOString(),stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 const ordered=(xs,key)=>[...xs].sort((a,b)=>key(a).localeCompare(key(b)));
 const canonical=x=>JSON.stringify(stable(x));
 export async function reconcile(normalizedEvidence,limits,model,{asOf,accountId,cardId,settings=defaults(),amount=100000,method='in_store'}={}){
- const forward=sameContract(model,FORWARD_MODEL);
+ const prospective=sameContract(model,PROSPECTIVE_MODEL),forward=prospective||sameContract(model,FORWARD_MODEL);
  if(forward){if(!sameContract(limits,FINANCIAL_LIMITS))throw Error('Unsupported financial limits contract')}else assertContracts(limits,model);
  if(!Number.isSafeInteger(asOf)||!Number.isFinite(new Date(asOf).getTime()))throw Error('Explicit valid evaluation time required');
  if(!Number.isSafeInteger(amount)||amount<1||amount>FINANCIAL_LIMITS.bill_pay.windows[0].principal_limit_cents||!Object.hasOwn(FINANCIAL_LIMITS.reload.methods_fee_cents,method))throw Error('Invalid planning input');
@@ -27,7 +27,7 @@ export async function reconcile(normalizedEvidence,limits,model,{asOf,accountId,
  const ids=new Set(cards.map(c=>c.card_id));
  const records=ordered(state.records.filter(r=>ids.has(r.card_id)&&interval(r.occurred_at,r.timestamp_precision).lo<=asOf),r=>r.fingerprint),fps=new Set(records.map(r=>r.fingerprint));
  const resolutions=ordered(state.resolutions.filter(r=>fps.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=asOf&&(r.status!=='matched'||fps.has(r.posted_fingerprint))),r=>r.pending_fingerprint);
- const coverage=ordered(new Set(state.cards.map(c=>c.account_id)).size===1?state.coverage.filter(c=>Date.parse(c.through)<=asOf):[],c=>canonical(c));
+ const coverage=ordered(!prospective&&new Set(state.cards.map(c=>c.account_id)).size===1?state.coverage.filter(c=>Date.parse(c.through)<=asOf):[],c=>canonical(c));
  const scoped={schema_version:'1.0.0',cards:ordered(cards,c=>c.card_id),records,resolutions,coverage};
  const snapshots=await Promise.all(upcoming.filter(s=>ids.has(s.card_id)&&Date.parse(s.observed_at)<=asOf).map(async s=>{
   const exact=s.basis===await upcomingBasis(scoped,s.card_id),asof=exact||s.basis===await upcomingBasis(scoped,s.card_id,Date.parse(s.observed_at));
@@ -35,7 +35,7 @@ export async function reconcile(normalizedEvidence,limits,model,{asOf,accountId,
  }));
  Object.defineProperty(scoped,'upcomingSnapshots',{value:snapshots,enumerable:false});
  const temporalBlock=records.some(r=>isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).hi>asOf)||cards.some(c=>c.status_effective_at&&Date.parse(c.status_effective_at)>asOf);
- if(forward){const d=forwardForecast(scoped,cardId,settings,{now:asOf,amount,method,evaluation:createForwardEvaluation(scoped,asOf)});return {schema_version:'1.0.0',model_id:FORWARD_MODEL.model_id,model_revision:FORWARD_MODEL.model_revision,account_scope:accountId,card_scope:cardId,as_of:iso(asOf),evidence_digest:await sha256(canonical({evidence:scoped,snapshots,asOf,settings,amount,method,model_revision:FORWARD_MODEL.model_revision})),capture:d.capture,balance:d.report.balance,exposure:d.exposure.provenance,commitments:d.commitments,velocity_windows:d.currentProgress,failed_attempt_sensitivity:d.failedAttemptSensitivity??null,recommendation:{...d.recommendation,at:temporalBlock||d.recommendation.at===null?null:iso(d.recommendation.at),payment:temporalBlock?null:d.recommendation.payment,loads:temporalBlock?[]:d.recommendation.loads,actionable:false},forecast:temporalBlock?[]:d.rows,loads:temporalBlock?[]:d.loads,warnings:[...d.warnings,...(temporalBlock?['Resolve overlapping observation precision or lifecycle evidence']:[])],prerequisites:['Verify issuer evidence before acting'],historical_notice_count:d.exposure.historicalCount};}
+ if(forward){const active=prospective?PROSPECTIVE_MODEL:FORWARD_MODEL,d=(prospective?prospectiveForecast:forwardForecast)(scoped,cardId,settings,{now:asOf,amount,method,evaluation:(prospective?createProspectiveEvaluation:createForwardEvaluation)(scoped,asOf)});return {schema_version:'1.0.0',model_id:active.model_id,model_revision:active.model_revision,account_scope:accountId,card_scope:cardId,as_of:iso(asOf),evidence_digest:await sha256(canonical({evidence:scoped,snapshots,asOf,settings,amount,method,model_revision:active.model_revision})),capture:d.capture,balance:d.report.balance,exposure:d.exposure.provenance,commitments:d.commitments,velocity_windows:d.currentProgress,failed_attempt_sensitivity:d.failedAttemptSensitivity??null,modeled_executions:d.modeledExecutions??[],recommendation:{...d.recommendation,at:temporalBlock||d.recommendation.at===null?null:iso(d.recommendation.at),payment:temporalBlock?null:d.recommendation.payment,loads:temporalBlock?[]:d.recommendation.loads,actionable:false},forecast:temporalBlock?[]:d.rows,loads:temporalBlock?[]:d.loads,warnings:[...d.warnings,...(temporalBlock?['Resolve overlapping observation precision or lifecycle evidence']:[])],prerequisites:['Verify issuer evidence before acting'],historical_notice_count:d.exposure.historicalCount};}
  const evaluation=createAccountEvaluation(scoped,asOf),e=evaluation.evidence(accountId,'conservative'),a=e.reconciliation.adaptive??{},report=evaluation.report(cardId);
  const p=planningExposure(e,report,cardId,asOf,scoped),r=recommendPayment(scoped,cardId,settings,{now:asOf,amount,method,sharedEvidence:e,sharedReport:report,sharedExposure:p});
  const reasonCodes=[...(p.reason?['funding_shortfall']:[]),...(a.fallback?[a.fallback]:[]),...(temporalBlock?['incomplete_evidence']:[]),...(r.at===null?['velocity_limit']:[])];

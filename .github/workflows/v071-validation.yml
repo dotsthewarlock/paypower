@@ -1,0 +1,187 @@
+name: v0.7.1 forward planning acceptance (no deployment)
+on:
+  push:
+    branches:
+      - 'candidate/v071-prospective'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Candidate analytical preflight
+        run: |
+          git diff --exit-code ed715eae41cb68dfb82ef8c3b798f2a2e4b189e1 HEAD -- js/model.js js/policy.js js/policy-data.js js/workspace.js js/settings.js js/planning.js js/acquisition-protocol.js js/acquisition-ui.js js/companion-import.js js/import-recovery.js js/zip-import.js js/adaptive-alignment.js js/adaptive-fifo-proof.js lib companion docs/bill-pay-velocity-rules.json docs/transaction-schema.json docs/v060-contracts
+          for f in js/*.js; do node --check "$f"; done
+          python -m py_compile tests/browser_v071.py
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import {PROSPECTIVE_MODEL,FORWARD_MODEL,ADAPTIVE_MODEL,FINANCIAL_LIMITS,sameContract} from './js/contracts.js'; if(!sameContract(PROSPECTIVE_MODEL,JSON.parse(readFileSync('docs/prospective-model.json')))||!sameContract(FORWARD_MODEL,JSON.parse(readFileSync('docs/forward-model.json')))||!sameContract(ADAPTIVE_MODEL,JSON.parse(readFileSync('docs/v060-contracts/reconciliation-model.json')))||!sameContract(FINANCIAL_LIMITS,JSON.parse(readFileSync('docs/v060-contracts/financial-limits.json'))))process.exit(1)"
+          node --test tests/*.test.js
+      - name: Install test-only dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/paypower-validate"
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: pip==26.3
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip install --only-binary=:all: playwright==1.65.3 greenlet==3.5.6 jsonschema==4.23.0
+          "$RUNNER_TEMP/paypower-validate/bin/python" -m pip check
+          echo "$RUNNER_TEMP/paypower-validate/bin" >> "$GITHUB_PATH"
+      - name: Schema and synthetic fixture validation
+        run: |
+          python - <<'PY'
+          import json, jsonschema
+          schema=json.load(open('docs/transaction-schema.json'))
+          jsonschema.Draft202012Validator.check_schema(schema)
+          jsonschema.Draft202012Validator(schema).validate(json.load(open('docs/examples/synthetic-records.json')))
+          print('PASS: schema and synthetic fixture')
+          PY
+      - name: Check test environment advisories
+        run: |
+          python - <<'PY'
+          import json, subprocess, urllib.request
+          packages=json.loads(subprocess.check_output(["python","-m","pip","list","--format=json"]))
+          req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=json.dumps({"queries":[{"package":{"ecosystem":"PyPI","name":p["name"]},"version":p["version"]} for p in packages]}).encode(),headers={"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=60) as response: results=json.load(response)["results"]
+          assert len(results)==len(packages)
+          findings=[]
+          for p,r in zip(packages,results):
+              ids=[v["id"] for v in r.get("vulns",[])]
+              print(p["name"],p["version"],ids)
+              if ids: findings.append((p,ids))
+          assert not findings,("Advisories require applicability review",findings)
+          PY
+      # CI-PROV-01: Labs Library tools/CI-EXAMPLE.yml blob 24a42ba8b538df82da85a431acd4b0e1d361feea; local executable contract retained.
+      - name: Bounded headless-only Chromium compatibility
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/paypower-browser-probe.py" <<'PY'
+          import json, os, pathlib, sys
+          import playwright
+          from playwright.sync_api import sync_playwright
+
+          mode = sys.argv[1]
+          registry = pathlib.Path(playwright.__file__).parent / "driver/package/browsers.json"
+          entries = {b["name"]: b for b in json.loads(registry.read_text())["browsers"]}
+          entry = entries["chromium-headless-shell" if mode == "shell" else "chromium"]
+          expected = entry["browserVersion"]
+          assert expected == "159.0.8154.6", expected
+          with sync_playwright() as p:
+              if mode == "shell":
+                  root = pathlib.Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+                  candidates = [f for d in root.glob("chromium_headless_shell-*")
+                                for f in d.rglob("*")
+                                if f.name in ("headless_shell", "chrome-headless-shell")
+                                and f.is_file() and os.access(f, os.X_OK)]
+                  assert len(candidates) == 1, candidates
+                  executable = str(candidates[0])
+              else:
+                  executable = p.chromium.executable_path
+              assert pathlib.Path(executable).is_file(), executable
+              browser = p.chromium.launch(executable_path=executable, headless=True)
+              try:
+                  print("BROWSER_PROBE", mode, browser.version, "expected", expected)
+                  assert browser.version == expected, (browser.version, expected)
+                  page = browser.new_page()
+                  page.set_content("<title>compatibility probe</title>")
+                  assert page.title() == "compatibility probe"
+              finally:
+                  browser.close()
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              out.write("CHROMIUM=" + executable + "\n")
+          PY
+          result=pass
+          echo 'PROVISION_HEADLESS_START budget=90s mode=runner-libraries'
+          if timeout --kill-after=5s 90s python -m playwright install --only-shell chromium; then
+            if timeout --kill-after=5s 15s python "$RUNNER_TEMP/paypower-browser-probe.py" shell; then
+              echo 'HEADLESS_ONLY_COMPATIBILITY=pass'
+            else
+              rc=$?
+              echo "PROVISION_HEADLESS_PROBE_FAILED rc=$rc"
+              result=fallback
+            fi
+          else
+            rc=$?
+            echo "PROVISION_HEADLESS_INSTALL_FAILED rc=$rc"
+            result=fallback
+          fi
+          if [[ "$result" == fallback ]]; then
+            echo 'HEADLESS_ONLY_COMPATIBILITY=fallback'
+            echo 'PROVISION_FALLBACK_START budget=120s'
+            timeout --kill-after=5s 120s python -m playwright install --with-deps chromium
+            timeout --kill-after=5s 15s python "$RUNNER_TEMP/paypower-browser-probe.py" full
+            echo 'PROVISION_FALLBACK=pass'
+          fi
+      - name: Verify browser identity
+        timeout-minutes: 1
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          timeout --kill-after=5s 15s python - <<'PY'
+          import os
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b=p.chromium.launch(executable_path=os.environ["CHROMIUM"],headless=True)
+              print("Chromium",b.version)
+              assert b.version=="159.0.8154.6",b.version
+              b.close()
+          PY
+      - name: Chromium desktop and mobile smoke
+        id: visual
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
+        run: |
+          test -x "$CHROMIUM"
+          export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-v071-visual"
+          mkdir -p "$PAYPOWER_VISUAL_OUT"
+          python tests/browser_v071.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.visual.outcome != 'skipped' }}
+        with:
+          name: paypower-v071-visual
+          path: ${{ runner.temp }}/paypower-v071-visual
+          if-no-files-found: error
+      - name: Package exact allowlisted runtime
+        run: |
+          python - <<'PY'
+          import os, pathlib, subprocess, hashlib, json, zipfile
+          paths=subprocess.check_output(['git','ls-tree','-r','--name-only','f1ee8196238f629aec8e1a1c9f20fa8287f26bbd'],text=True).splitlines()
+          assert len(paths)==25 and len(set(paths))==25
+          paths=sorted(paths)
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'paypower-v071-runtime'
+          out.mkdir()
+          # Verify the unchanged exact runtime allowlist and all relative imports.
+          import re
+          for p in paths:
+              if p.endswith('.js'):
+                  for target in re.findall(r"(?:from\s+|import\s*\()\s*['\"]([^'\"]+)['\"]",pathlib.Path(p).read_text()):
+                      assert target.startswith('.'),(p,target)
+                      rel=str((pathlib.Path(p).parent/target).resolve().relative_to(pathlib.Path.cwd()))
+                      assert rel in paths,(p,rel)
+          assets={}
+          with zipfile.ZipFile(out/'paypower-v0.7.1.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in paths:
+                  data=b'' if p=='.nojekyll' else pathlib.Path(p).read_bytes()
+                  z.writestr(p,data)
+                  assets[p]={'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}
+          (out/'manifest.json').write_text(json.dumps({'source':os.environ['GITHUB_SHA'],'assets':assets},indent=2))
+          print('STATIC_ALLOWLIST',len(assets),sum(a['bytes'] for a in assets.values()))
+          print('RUNTIME_ZIP_SHA256',hashlib.sha256((out/'paypower-v0.7.1.zip').read_bytes()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: paypower-v071-runtime
+          path: ${{ runner.temp }}/paypower-v071-runtime
+          if-no-files-found: error

@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "model_id": "paypower.prospective_execution",
+  "model_revision": "0.7.1-prospective.1",
+  "authority": "owner_confirmed_operating_premises_not_issuer_verification",
+  "premises": {
+    "terminal_nsf": true,
+    "automatic_retry": false,
+    "issuer_hold_after_terminal": false,
+    "modeled_attempt_consumes_velocity": true,
+    "elapsed_cash": "successful_full_debit_if_funded_else_modeled_terminal_failure"
+  },
+  "scope": {
+    "identity": "logical_account_id",
+    "cash": "selected_physical_card",
+    "unscoped_coverage": "diagnostic_only",
+    "cross_account_context": "reject",
+    "shared_cobalt": "downstream_only"
+  },
+  "timing": {
+    "preferred_overnight_local": "01:35",
+    "processing_envelope": "protected_policy",
+    "expiry": "original_modeled_interval_never_evaluation_time",
+    "deadline": "prior_to_scheduled_trigger",
+    "overlap": "retain_conservative_bounds"
+  },
+  "precedence": [
+    "confirmed_postings_and_balances",
+    "explicit_resolutions",
+    "verified_upcoming_inventory",
+    "bounded_modeled_schedule"
+  ],
+  "output": "one_account_scoped_funded_prefix_with_limit_only_tail_separately_labeled",
+  "budget": {
+    "transition_evaluations_per_account": 100000
+  },
+  "compatibility": "v0.7.0-forward.2 and earlier adapters explicit legacy diagnostics only"
+}

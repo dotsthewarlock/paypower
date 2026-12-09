@@ -448,5 +448,14 @@
       "visual_artifact": 16307324554,
       "runtime_artifact": 16307374445
     }
+  },
+  "v071": {
+    "version": "0.7.1",
+    "baseline": "ed715eae41cb68dfb82ef8c3b798f2a2e4b189e1",
+    "status": "isolated_candidate_pending_hosted_acceptance",
+    "model": "docs/prospective-model.json",
+    "private_operational_acceptance": "deferred",
+    "publication_authorized": false,
+    "gates": "R1–R9 G1–G8 I1–I10 pending"
   }
 }
