@@ -452,10 +452,21 @@
   "v071": {
     "version": "0.7.1",
     "baseline": "ed715eae41cb68dfb82ef8c3b798f2a2e4b189e1",
-    "status": "isolated_candidate_pending_hosted_acceptance",
+    "status": "isolated_hosted_validated_private_deferred_publication_hold",
     "model": "docs/prospective-model.json",
     "private_operational_acceptance": "deferred",
     "publication_authorized": false,
-    "gates": "R1–R9 G1–G8 I1–I10 pending"
+    "gates": "G1–G8 hosted/synthetic PASS; private operational acceptance explicitly deferred",
+    "candidate": "a7f4dd5067120a52670cfcb2508367ef7c69fe3c",
+    "tree": "be6aa73774e9e847b546e56b3e3efe9cfcd812d1",
+    "acceptance_run": 48367225054,
+    "tests": "213/213",
+    "isolation": "I1–I10 pass",
+    "runtime_artifact": 16315835235,
+    "visual_artifact": 16316015107,
+    "prepared_static": "e435e4bc8f7a70664ec800499f9f7985c14abbe9",
+    "source_rollback": "9b80eb6c0c47ca9451d3b30fdfef25cb40e3bcfa",
+    "pages_rollback": "7ed7f24bc48964d6378b95c67070c11ba09732ac",
+    "checkpoint": "docs/validation.md"
   }
 }
