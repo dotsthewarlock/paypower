@@ -497,10 +497,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
    // uncertainty. Never convert a possible historical execution into cash.
    for(const x of before){
     if(linked.has(x.record.fingerprint)||bounds.covered.has(x.record.fingerprint))continue;
-    // An old creation can still have executed recently. Complete upcoming
-    // inventory establishes no live obligation at observation, not a historical
-    // execution date. Retain the possible execution through the fixed observation
-    // boundary, independently of notice age; expire only by rolling policy.
+    if(observed(x.record)<now-30*D&&!(x.forecast?.hi>=now-30*D))continue;
     const lo=Math.min(observed(x.record)-120000,x.forecast?.lo??observed(x.record));
     if(lo<=at&&at+30*D>now)events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
    }
