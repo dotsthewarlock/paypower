@@ -380,7 +380,7 @@ export function upcomingStatus(state,snapshot,now){
  if(corrections.length||later.some(r=>!isPosted(r)||!['reload','purchase','maintenance_fee','bill_payment','bill_fee'].includes(r.type)))return 'stale';
  // A posted principal is relevant. Only applyUpcoming can prove it is
  // represented by one inventory row; status alone does not authorize release.
- return 'current';
+ return later.some(r=>r.type==='bill_payment')?'reassess':'current';
 }
 // Complete, continuous source evidence supports a conditional correlation bound;
 // otherwise preserve the full per-notice conservative reserve.
@@ -407,9 +407,9 @@ export function exposureGroups(state,evidence,account,now){
  return {groups:result,covered:seen};
 }
 function applyUpcoming(state,account,now,open,events,warnings,commitments,uncertain,bounds,reconciliation){
- const applied=[],fallback=[],settled=[];
+ const applied=[],fallback=[],settled=[],globallyClaimed=new Set();
  const cards=state.cards.filter(c=>c.account_id===account);
- const usedOutcomes=new Set(reconciliation.groups.flatMap(g=>g.outcomes));
+ const outcomeGroups=new Map(reconciliation.groups.flatMap(g=>g.outcomes.map(id=>[id,g])));
  const matches=new Map(reconciliation.matches.map(m=>[m.posted_fingerprint,m.pending_fingerprint]));
  for(const x of state.resolutions)if(x.status==='matched'&&Date.parse(x.resolved_at)<=now)matches.set(x.posted_fingerprint,x.pending_fingerprint);
  const entries=new Map(reconciliation.entries.map(x=>[x.record.fingerprint,x]));
@@ -443,9 +443,14 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
     const p=possible[0],owner=matches.get(p.fingerprint);
     const ownerEntry=entries.get(owner);
     const sameExplicit=ownerEntry&&observed(ownerEntry.record)<=at&&ownerEntry.record.card_id===card.card_id&&ownerEntry.record.scheduled_at&&ownerEntry.forecast?.day===row.day&&ownerEntry.record.amount_cents===row.amount_cents;
-    if(claimed.has(p.fingerprint)||usedOutcomes.has(p.fingerprint)||owner&&!sameExplicit)continue;
+    const group=outcomeGroups.get(p.fingerprint);
+    // A historical notice group and its issuer-observed inventory are two
+    // evidence views of the same obligations, not separate payment counts.
+    const historicalAlias=group&&group.members.every(id=>{const x=entries.get(id);return x&&x.record.card_id===card.card_id&&x.record.type==='bill_created'&&observed(x.record)<=at&&!x.legacyConflict&&!x.record.scheduled_at});
+    const inferredAlias=ownerEntry&&ownerEntry.record.card_id===card.card_id&&ownerEntry.record.type==='bill_created'&&observed(ownerEntry.record)<=at&&!ownerEntry.record.scheduled_at&&!ownerEntry.legacyConflict;
+    if(globallyClaimed.has(p.fingerprint)||claimed.has(p.fingerprint)||group&&!historicalAlias||owner&&!sameExplicit&&!inferredAlias)continue;
     if(reconciliation.entries.some(x=>x.record.card_id===card.card_id&&observed(x.record)>at&&x.record.amount_cents===row.amount_cents&&observed(x.record)<=observed(p)+120000))continue;
-    claimed.add(p.fingerprint);discharged.add(row.i);settled.push({card_id:card.card_id,day:row.day,amount:row.amount_cents,posted_fingerprint:p.fingerprint});
+    claimed.add(p.fingerprint);globallyClaimed.add(p.fingerprint);discharged.add(row.i);settled.push({card_id:card.card_id,day:row.day,amount:row.amount_cents,posted_fingerprint:p.fingerprint});
    }
   }
   const remaining=rows.filter(r=>!discharged.has(r.i));
@@ -453,8 +458,8 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
   // Scope is the inventory observed at the time, never future creations.
   // Preserve past classification after expiry only when its original basis
   // still verifies; a stale unmatched row remains a separate obligation.
-  const scopeValid=validBasis&&!conflict&&!corrections.length;
-  const current=status==='current'&&scopeValid&&!unexplainedPost&&!after.length;
+  const scopeValid=validBasis&&!conflict&&!corrections.length&&!later.some(r=>['card_status_notice','card_order_notice','reissue_transfer','reissue_fee'].includes(r.type));
+  const current=(status==='current'||status==='reassess')&&scopeValid&&!unexplainedPost&&!after.length;
   if(conflict)warnings.push('Conflicting upcoming snapshot; review explicit reservations');
   if(scopeValid){
    const ids=new Set(before.filter(x=>current||!linked.has(x.record.fingerprint)).map(x=>x.record.fingerprint)),replaced=new Set(commitments.filter(c=>ids.has(c.fingerprint)).map(c=>c.fingerprint));
@@ -489,7 +494,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
     const match=relevant.find(x=>!used.has(x.record.fingerprint)&&x.record.scheduled_at&&x.forecast?.day===row.day&&x.record.amount_cents===row.amount_cents&&x.status==='pending');
     if(match){used.add(match.record.fingerprint);continue}
     const f=interval(row.day+'T00:00:00.000Z','date'),fingerprint='snapshot-'+s.id+'-'+row.i;
-    fallback.push({card_id:card.card_id,amount:row.amount_cents,day:row.day,observed_at:s.observed_at,status:status==='current'?'stale':status,fingerprint});
+    fallback.push({card_id:card.card_id,amount:row.amount_cents,day:row.day,observed_at:s.observed_at,status:status==='current'||status==='reassess'?'stale':status,fingerprint});
     events.push({...f,hi:Math.max(f.hi,now),amount:row.amount_cents,kind:'uncertain',snapshotFallback:true,noticeFingerprint:fingerprint});
    }
    // An unrepresented newly observed creation must retain its normal reserve.
