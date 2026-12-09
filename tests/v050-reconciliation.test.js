@@ -1,8 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {normalize,serialize} from '../js/model.js';
 import {fresh,effective,recordUpcoming,validate,undo,mergeSource} from '../js/workspace.js';
-import {accountEvents,localMidnight,D,H,balances,upcomingStatus,intervalEligibility} from '../js/engine.js';
-import {planningExposure,decisions,paymentProgress,recommendPayment,reconciliationScenarios} from '../js/decisions.js';
+import {accountEvents,localMidnight,D,H,balances,upcomingStatus,intervalEligibility,velocitySpans,velocityActive} from '../js/engine.js';
+import {planningExposure,decisions,paymentProgress,recommendPayment,reconciliationScenarios,blockedSpans,nextPayment} from '../js/decisions.js';
 import {defaults} from '../js/settings.js';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';import {execFileSync} from 'node:child_process';
 const N=Date.parse('2026-08-20T16:00:00Z'),P=100000,F=195,iso=t=>new Date(t).toISOString(),card={card_id:'synth',card_last4:'4321',account_id:'Synthetic',status:'active',reloadable:true,evidence_status:'confirmed'};
@@ -35,4 +35,21 @@ test('bounded count enumeration fails closed without claiming a reduced reserve'
  const entries=Array.from({length:100},(_,i)=>({record:{card_id:'synth',fingerprint:'f'+i,amount_cents:P}}));
  const result=reconciliationScenarios({uncertain:entries,reconciliation:{groups:[{full:false,members:entries.map(x=>x.record.fingerprint),possibleResolved:99,residual:1}]}},'synth',N);
  assert.equal(result.status,'fallback');assert.equal(result.possibleCommitmentsUpper,null);assert.equal(result.conditionalCommitmentsUpper,null);
+});
+
+test('exclusive chronological alternatives and ranked group windows agree with independent enumeration',()=>{
+ const w={hours:24,dateDays:2,amount:100000,count:5},members=[[{lo:N-3*D,hi:N-3*D,date:null},{lo:N,hi:N,date:null}],[{lo:N-2*D,hi:N-2*D,date:null}],[{lo:N+2*D,hi:N+2*D,date:null}]];
+ const slots=[1,2].map(scenarioRank=>({lo:N-3*D,hi:N+2*D,date:null,amount:60000,kind:'uncertain',scenarioRank,alternatives:members}));
+ for(let t=N-4*D;t<=N+4*D;t+=H){
+  const possible=members.filter(alts=>alts.some(x=>x.lo<=t&&t<x.hi+D)).length,expected=Math.min(2,possible);
+  assert.equal(slots.filter(x=>velocityActive(x,w,t)).length,expected);
+  assert.equal(blockedSpans(slots,w,40001).some(s=>s.lo<=t&&t<s.hi),expected>0);
+ }
+ assert.equal(velocitySpans(slots[1],w).length,0);
+ const r=nextPayment(slots,N,60000,N+2*D);assert.equal(r.at,N+D);
+ assert.equal(intervalEligibility(slots,{lo:N,hi:N,amount:60000,date:null}).safe,false);
+});
+test('group budget overflow retains full timing envelope',()=>{
+ const x={lo:N-D,hi:N,date:null,amount:P,alternatives:Array.from({length:129},()=>[{lo:N,hi:N,date:null}])};
+ assert.deepEqual(velocitySpans(x,{hours:24,dateDays:2}),[{lo:N-D,hi:N+D}]);
 });

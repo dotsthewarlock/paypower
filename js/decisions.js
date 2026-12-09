@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility} from './engine.js';
+import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives} from './engine.js';
 import {isMoney,isPosted} from './model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';
@@ -24,7 +24,7 @@ const positive=n=>Math.max(0,n);
 export function blockedSpans(events,w,amount){
   const points=new Map();
   function delta(t,a,c){const p=points.get(t)??[0,0];p[0]+=a;p[1]+=c;points.set(t,p)}
-  for(const e of events){delta(e.lo,e.amount,1);delta(expiry(e,w),-e.amount,-1)}
+  for(const e of events)for(const s of velocitySpans(e,w)){delta(s.lo,e.amount,1);delta(s.hi,-e.amount,-1)}
   const times=[...points.keys()].sort((a,b)=>a-b);let used=0,count=0,out=[];
   for(let i=0;i<times.length-1;i++){
     const t=times[i],p=points.get(t);used+=p[0];count+=p[1];
@@ -309,7 +309,7 @@ export function reconciliationScenarios(evidence,cardId,now,fee=FEE){
  }
  if(!fallback)for(const [id,x] of entries)if(!assigned.has(id)&&!covered.has(id)){add([id],x.record.amount_cents,1,0,1);if(fallback)break}
  const total=key=>domains.reduce((n,g)=>n+g[key],0);
- return {modelRevision:'0.5.0-candidate.1',asOf:new Date(now).toISOString(),status:fallback?'fallback':'bounded_count_envelope',domains:fallback?[]:domains,possibleCommitmentsUpper:fallback?null:total('maximumCash'),conditionalCommitmentsUpper:fallback?null:total('conditionalCash'),maximumAdditionalPrincipal:fallback?null:total('maximumAdditionalPrincipal'),maximumAdditionalCount:fallback?null:total('maximumAdditionalCount'),assumptions:['Closed-world graph attribution is conditional; incomplete coverage does not authorize reserve reduction.','Historical and outstanding states are mutually exclusive; rolling timing uses the conservative existing event envelope.']};
+ return {modelRevision:'0.5.0-candidate.1',asOf:new Date(now).toISOString(),status:fallback?'fallback':'bounded_count_envelope',domains:fallback?[]:domains,possibleCommitmentsUpper:fallback?null:total('maximumCash'),conditionalCommitmentsUpper:fallback?null:total('conditionalCash'),maximumAdditionalPrincipal:fallback?null:total('maximumAdditionalPrincipal'),maximumAdditionalCount:fallback?null:total('maximumAdditionalCount'),assumptions:['Closed-world graph attribution is conditional; incomplete coverage does not authorize reserve reduction.','Historical and outstanding states are mutually exclusive; rolling timing uses exclusive per-member alternatives and certified group rank bounds; unbounded domains retain the conservative envelope.']};
 }
 
 export function planningExposure(evidence,report,cardId,now,state=null){
@@ -323,7 +323,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
   if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=asOf||Date.parse(r.occurred_at)>now)continue;
   if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;
  }
- for(const g of evidence.residualGroups??[]){if(g.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}reserve+=g.count*(g.amount+FEE);for(let i=0;i<g.count;i++)events.push({lo:g.lo,hi:g.hi,date:null,amount:g.amount,kind:'uncertain',groupResidual:true});}
+ for(const g of evidence.residualGroups??[]){if(g.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}reserve+=g.count*(g.amount+FEE);for(let i=0;i<g.count;i++)events.push({lo:g.lo,hi:g.hi,date:null,amount:g.amount,kind:'uncertain',groupResidual:true,alternatives:g.alternatives,scenarioRank:i+1});}
  for(const e of entries){
   const p=e.record,i=paymentInterval(p.occurred_at,p.timestamp_precision);
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
@@ -332,7 +332,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
   // Conditional scenario: no additional execution later than this bound.
   // Keep the cash reserve throughout the horizon even when velocity expires.
   const hi=Math.max(now,e.forecast?.hi??now);
-  events.push({lo:Math.min(i.lo-120000,e.forecast?.lo??i.lo),hi,date:null,amount:p.amount_cents,kind:'uncertain',noticeFingerprint:p.fingerprint});
+  events.push({lo:Math.min(i.lo-120000,e.forecast?.lo??i.lo),hi,date:null,amount:p.amount_cents,kind:'uncertain',noticeFingerprint:p.fingerprint,alternatives:executionAlternatives(e,now),scenarioRank:1});
  }
  for(const gap of report.discrepancies??[]){
   const t=Date.parse(gap.at);if(gap.type!=='balance_gap'||!Number.isFinite(t)||t>now)continue;
@@ -349,7 +349,8 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  if(!reason&&lower<knownReserve)reason='Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
  if(!reason&&lower<knownReserve+reserve)reason='Reported balance does not cover bounded unresolved exposure and commitments';
  const scenario=reconciliationScenarios(evidence,cardId,now),fallbackReserve=sum(evidence.inventoryFallback??[],r=>r.amount+FEE);
- const provenance={...scenario,reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
+ const velocityBounds=paymentProgress([...evidence.events,...events],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
+ const provenance={...scenario,velocityBounds,reportedBalance:report.balance,balanceLower:lower,balanceUpper:upper,knownReserve,possibleReserve:reserve,conditionalReserve:scenario.conditionalCommitmentsUpper===null?null:scenario.conditionalCommitmentsUpper+fallbackReserve,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true};
  return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events:[...evidence.events,...events],conditional:allEntries.length>0||evidence.uncertain.length>allEntries.length||lower!==upper||Boolean(evidence.inventory?.length||evidence.inventoryFallback?.length),corroborated,noticeCount:allEntries.length,historicalCount:Math.max(0,evidence.uncertain.length-evidence.recentUncertain.length)};
 }
 export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=30,method='in_store',balanceOverride=null,mode='immediate',sharedEvidence=null,sharedReport=null,sharedLoads=null}={}){
@@ -448,7 +449,7 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
 export function paymentProgress(events,at,suggestion=null){
  const all=suggestion?[...events,suggestion]:events;
  return LIMITS.map(w=>{
-  const active=all.filter(e=>e.lo<=at&&paymentExpiry(e,w)>at),parts=['posted','pending','uncertain','suggestion'].map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
+  const active=all.filter(e=>velocityActive(e,w,at)),parts=['posted','pending','uncertain','suggestion'].map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
   return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
  });
 }
