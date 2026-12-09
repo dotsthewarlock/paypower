@@ -328,3 +328,6 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 
 /* v0.4.8: bounded issuer evidence entry, no new page. */
  .snapshot-form{grid-template-columns:1fr}.snapshot-form .check{align-items:center}.snapshot-form .check input{width:22px;height:22px;min-height:22px;margin:0;flex:none}.snapshot-rows{display:grid;gap:8px;min-width:0}.snapshot-rows:empty{display:none}.snapshot-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:8px;align-items:end}.snapshot-row input{min-width:0;max-width:100%}.snapshot-row button{align-self:end}
+
+/* v0.4.9: distinguish observed pending from conditional historical velocity. */
+:root{--overview-uncertain:#A39AB9}.meter-overview-uncertain{fill:var(--overview-uncertain)}.legend-uncertain{background:var(--overview-uncertain)}.utilization-legend{gap:3px 6px}.utilization-legend .legend-entry{white-space:nowrap}

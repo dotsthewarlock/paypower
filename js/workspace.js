@@ -62,11 +62,11 @@ function apply(state,profiles,x){
 }
 export const UPCOMING_FORMAT='paypower.upcoming.v1';
 const dayLabel=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s?s:fail('Invalid Toronto calendar date');
-export async function upcomingBasis(state,cardId){
+export async function upcomingBasis(state,cardId,through=Infinity){
  const card=state.cards.find(c=>c.card_id===cardId);if(!card)return null;
  const cards=state.cards.filter(c=>c.account_id===card.account_id).sort((a,b)=>a.card_id.localeCompare(b.card_id)),ids=new Set(cards.map(c=>c.card_id));
- const records=state.records.filter(r=>ids.has(r.card_id)).sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint)),fps=new Set(records.map(r=>r.fingerprint));
- const resolutions=state.resolutions.filter(r=>fps.has(r.pending_fingerprint)).sort((a,b)=>a.pending_fingerprint.localeCompare(b.pending_fingerprint));
+ const records=state.records.filter(r=>ids.has(r.card_id)&&Date.parse(r.occurred_at)<=through).sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint)),fps=new Set(records.map(r=>r.fingerprint));
+ const resolutions=state.resolutions.filter(r=>fps.has(r.pending_fingerprint)&&Date.parse(r.resolved_at)<=through).sort((a,b)=>a.pending_fingerprint.localeCompare(b.pending_fingerprint));
  return sha256(JSON.stringify([cards,records,resolutions]));
 }
 function upcomingData(d){
@@ -78,7 +78,7 @@ function upcomingData(d){
 export async function recordUpcoming(w,cardId,rows,now=Date.now()){
  const view=await effective(w),card=view.data.cards.find(c=>c.card_id===cardId);
  if(!card||!eligible(card))fail('Choose an active card');
- if(!Number.isFinite(now)||now>Date.now()||!Array.isArray(rows)||rows.some(r=>dayLabel(r.day)<=paymentDay(now)))fail('Upcoming dates must be future Toronto calendar dates');
+ if(!Number.isFinite(now)||now>Date.now()||!Array.isArray(rows)||rows.some(r=>dayLabel(r.day)<paymentDay(now)))fail('Upcoming dates must not precede the Toronto observation date');
  return change(w,'upcoming',{format:UPCOMING_FORMAT,card_id:cardId,observed_at:new Date(now).toISOString(),timezone:'America/Toronto',complete:true,basis:await upcomingBasis(view.data,cardId),rows});
 }
 // Retains every other correction, including reversals; never silently mutates storage.
@@ -92,7 +92,7 @@ export async function effective(w){
   const data=await normalize(state);
   const latest=new Map();for(const x of active.filter(x=>x.kind==='upcoming')){const prior=latest.get(x.data.card_id);if(!prior||x.data.observed_at>=prior.data.observed_at)latest.set(x.data.card_id,x)}
   if([...latest.keys()].some(cardId=>!data.cards.some(c=>c.card_id===cardId)))fail('Upcoming observation references an unknown card');
-  const snapshots=await Promise.all([...latest.values()].map(async x=>({...x.data,id:x.id,basisValid:x.data.basis===await upcomingBasis(data,x.data.card_id)})));
+  const snapshots=await Promise.all([...latest.values()].map(async x=>{const at=Date.parse(x.data.observed_at),exact=x.data.basis===await upcomingBasis(data,x.data.card_id),asOf=exact||x.data.basis===await upcomingBasis(data,x.data.card_id,at);return {...x.data,id:x.id,basisValid:exact,basisAsOf:asOf}}));
   Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
   for(const c of data.cards)if(!profiles.has(c.account_id))profiles.set(c.account_id,profileDefault(c.account_id));
   const list=[...profiles.values()].map(p=>{

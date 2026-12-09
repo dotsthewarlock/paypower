@@ -126,10 +126,10 @@ function renderPending(view,onResolve,settings,now=Date.now()){
   if(p.exceptions.length||p.warnings.length){
    reviewAccounts++;const section=node('section',undefined,'notice-exception');
    section.append(node('h4',label+' · review required'));
-   if(p.exceptions.length)section.append(node('p',p.exceptions.length+' recent unresolved notice(s) affect funding. Review evidence before further funding.'));
+   if(p.exceptions.length)section.append(node('p',p.exceptions.length+' notices · current obligations unverified.'));
    for(const warning of p.warnings)section.append(node('p',warning));
    const partialGroups=evidence.reconciliation.groups.filter(g=>!g.full&&g.residual>0&&p.exceptions.some(x=>g.members.includes(x.record.fingerprint)));
-   const groupedIds=new Set();for(const g of partialGroups){const members=p.exceptions.filter(x=>g.members.includes(x.record.fingerprint));members.forEach(x=>groupedIds.add(x.record.fingerprint));const detail=disclosure(g.possibleResolved+'/'+g.members.length+' correlated · '+g.residual+' unmatched under model','partial-'+g.members[0]);detail.append(node('p','Individual identity unresolved. Conditional residual is not proof of current outstanding payments. Full fallback retained unless sufficient evidence supports a smaller bound.','muted'));for(const x of members)detail.append(noticeEvidence(x,label,state,records,onResolve));section.append(detail)}
+   const groupedIds=new Set();for(const g of partialGroups){const members=p.exceptions.filter(x=>g.members.includes(x.record.fingerprint));members.forEach(x=>groupedIds.add(x.record.fingerprint));const detail=disclosure(g.possibleResolved+'/'+g.members.length+' correlated · '+g.residual+' unmatched under model','partial-'+g.members[0]);detail.append(node('p','Historical identity unresolved; verify current issuer inventory.','muted'));for(const x of members)detail.append(noticeEvidence(x,label,state,records,onResolve));section.append(detail)}
    for(const e of p.exceptions.filter(x=>!groupedIds.has(x.record.fingerprint)))section.append(noticeEvidence(e,label,state,records,onResolve));
    for(const s of evidence.inventoryFallback??[])section.append(row('Refresh upcoming · '+s.day,money(s.amount)));
    if(p.scheduled.length&&p.warnings.length){const link=button('Review scheduled commitments',()=>{scheduled.open=true;scheduled.querySelector('summary').focus();scheduled.scrollIntoView({block:'start'})});section.append(link)}
@@ -147,7 +147,8 @@ function renderPending(view,onResolve,settings,now=Date.now()){
   for(const e of p.reconciled){reconciledCount++;history.append(noticeEvidence(e,label,state,records,onResolve))}
   for(const e of p.scheduled){scheduledCount++;scheduled.append(noticeEvidence(e,label,state,records,onResolve))}
   const historyGroups=new Map();for(const e of p.historical){historicalCount++;if(e.group&&!e.group.full){const key=e.group.members[0];if(!historyGroups.has(key)){const g=e.group,detail=disclosure(label+' · '+g.possibleResolved+'/'+g.members.length+' correlated · identities unresolved','historical-partial-'+key);detail.append(node('p','Historical evidence is retained. Current issuer inventory and possible past executions are distinct.','muted'));historyGroups.set(key,detail);historical.append(detail)}historyGroups.get(key).append(noticeEvidence(e,label,state,records,onResolve))}else historical.append(noticeEvidence(e,label,state,records,onResolve))}
-  for(const s of evidence.inventory??[]){scheduledCount+=s.count;const section=node('div',undefined,'notice-item');section.append(node('strong',label+' · issuer-observed upcoming'),node('p','Complete inventory observed '+date(s.observed_at)+' ET. Historical identity remains unconfirmed.','muted'));for(const c of evidence.commitments.filter(x=>x.snapshot&&x.card_id===s.card_id))section.append(row(c.forecastDay+' · time unknown',money(c.amount)));if(!s.count)section.append(node('p','No upcoming payments observed.','muted'));scheduled.append(section)}
+  for(const s of (evidence.inventory??[]).filter(x=>x.current)){scheduledCount+=s.count;const section=node('div',undefined,'notice-item');section.append(node('strong',label+' · issuer-observed upcoming'),node('p','Complete inventory observed '+date(s.observed_at)+' ET. Historical identity remains unconfirmed.','muted'));for(const c of evidence.commitments.filter(x=>x.snapshot&&x.card_id===s.card_id))section.append(row(c.forecastDay+' · time unknown',money(c.amount)));if(!s.count)section.append(node('p','No upcoming payments observed.','muted'));scheduled.append(section)}
+  for(const s of evidence.inventorySettled??[]){reconciledCount++;history.append(row(label+' · upcoming correlated to posting · '+s.day,money(s.amount)));}
   for(const e of p.nsf){nsfCount++;nsf.append(noticeEvidence(e,label,state,records,onResolve))}
  }
  const title=reviewAccounts?reviewAccounts+' account(s) require review':'No actionable notice exceptions';
@@ -290,15 +291,15 @@ function reloadOverview(box,d){
 export function utilizationOverview(item,d){
  const section=node('section',undefined,'overview-utilization');
  const legend=node('div',undefined,'overview-legend utilization-legend');legend.append(node('span','Utilization','legend-title'));
- for(const [k,label] of [['posted','Posted'],['pending','Pending'],['available','Available']]){
+ for(const [k,label] of [['posted','Posted'],['pending','Pending'],['uncertain','Uncertain'],['available','Available']]){
   const e=node('span',undefined,'legend-entry');e.append(node('span',undefined,'legend-swatch legend-'+k),node('span',label));legend.append(e);
  }
  section.append(legend);
  for(const w of d.currentProgress){
-  const posted=w.parts.find(p=>p.kind==='posted')?.amount??0,pending=w.parts.filter(p=>p.kind==='pending'||p.kind==='uncertain').reduce((n,p)=>n+p.amount,0),available=Math.max(0,w.cap-w.used);
+  const posted=w.parts.find(p=>p.kind==='posted')?.amount??0,pending=w.parts.find(p=>p.kind==='pending')?.amount??0,uncertain=w.parts.find(p=>p.kind==='uncertain')?.amount??0,available=Math.max(0,w.cap-w.used);
   const desc=w.parts.filter(p=>p.amount||p.count).map(p=>progressNames[p.kind]+' '+money(p.amount)+' ('+p.count+')').join(' · ')+' · '+money(available)+' principal headroom · '+w.count+'/'+w.countCap+' payments';
   const restricted=w.count>=w.countCap||w.used>=w.cap;
-  const m=meterLine(windowName(w.hours),w.used,w.cap,{mode:'remaining'},{segments:[],available,overview:true,fills:[['overview-posted',posted/w.cap*100],['overview-pending',pending/w.cap*100]],extra:desc,exact:false});
+  const m=meterLine(windowName(w.hours),w.used,w.cap,{mode:'remaining'},{segments:[],available,overview:true,fills:[['overview-posted',posted/w.cap*100],['overview-pending',pending/w.cap*100],['overview-uncertain',uncertain/w.cap*100]],extra:desc,exact:false});
   if(restricted){const reason='At or above '+(w.count>=w.countCap&&w.used>=w.cap?'principal and count':w.count>=w.countCap?'payment count':'principal')+' limit · '+w.count+'/'+w.countCap+' payments';const a=m.querySelector('.capacity-value');a.classList.add('limit-value');a.title=money(available)+' principal headroom · '+reason;a.setAttribute('aria-label',a.title);m.dataset.restricted='true';if(w.count>=w.countCap){const label=m.querySelector('.meter-label');label.textContent+=' · limit';label.title=reason;}}
   section.append(m);
  }
@@ -496,7 +497,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
   summary.append(detail)}box.dataset.refreshAt=String(r.at);
  }else{
   summary.append(node('strong',action.title,'action-title'),node('p',action.reason??'Funding could not be established','action-date'));
-  if(action.notice)summary.append(keyed(button('Review payment notices',()=>go('records','pending-review')),'review-'+p.id));
+  if(action.notice){const reconcile=/bounded unresolved exposure|upcoming inventory stale|scheduled principal and fees/i.test(r.reason??'');summary.append(keyed(button(reconcile?'Verify upcoming payments':'Review payment notices',()=>go('records',reconcile?'upcoming-inventory':'pending-review',p.selected.card_id)),'review-'+p.id));}
 
  }
  box.append(summary);
@@ -706,19 +707,19 @@ function correctionLabel(x){
   return 'Reverse correction · '+x.data.target;
 }
 function upcomingForm(view,handlers,now){
- const panel=disclosure('Reconcile upcoming payments','upcoming-inventory'),cards=profileCards(view);
- panel.append(node('p','Record the complete issuer Upcoming list for one card, not Payment History. Confirm dates in Toronto calendar time; unknown time remains date-only. No issuer payment is created. Current authority expires after 24 hours, at the earliest scheduled date, or when relevant evidence changes.','muted'));
+ const panel=disclosure('Reconcile upcoming payments','upcoming-inventory'),cards=profileCards(view);panel.id='upcoming-inventory';
+ panel.append(node('p','Copy the complete issuer Upcoming list for the selected card. Verify Toronto dates, including today. No payment is created.','muted'));
  for(const c of cards){
   const s=view.data.upcomingSnapshots?.find(x=>x.card_id===c.card_id);
-  if(s)panel.append(row(cardName(c),upcomingStatus(view.data,s,now)+' · '+s.rows.length+' upcoming · '+date(s.observed_at)+' ET'));
+  if(s){const evidence=accountEvents(view.data,c.account_id,now),inv=evidence.inventory.find(x=>x.card_id===c.card_id),closed=evidence.inventorySettled.filter(x=>x.card_id===c.card_id).length,status=inv?.current?'current':upcomingStatus(view.data,s,now)==='expired'?'expired':'review';panel.append(row(cardName(c),status+' · '+(s.rows.length-closed)+' upcoming · '+closed+' posting(s) correlated'));}
  }
  if(!cards.length||!handlers.onUpcoming)return panel;
- const select=selectOf(cards.map(c=>[c.card_id,cardName(c)]),cards[0].card_id,'Upcoming card'),rows=node('div',undefined,'snapshot-rows'),check=node('input');check.type='checkbox';check.required=true;check.setAttribute('aria-label','Complete issuer upcoming inventory and Toronto dates verified');
- const add=(existing=null)=>{if(rows.children.length>=20)return;const entry=node('div',undefined,'snapshot-row'),day=node('input'),amount=numberField(existing?existing.amount_cents/100:1000,.01,1000,.01,'Upcoming principal');day.type='date';day.required=true;day.min=paymentDay(localMidnight(paymentDay(now),1));day.setAttribute('aria-label','Upcoming date');if(existing)day.value=existing.day;entry.append(field('Date',day),field('Principal CAD',amount),button('Remove',()=>{entry.remove();check.checked=false}));entry.addEventListener('input',()=>{check.checked=false});rows.append(entry)};
- const load=()=>{rows.replaceChildren();check.checked=false;const current=view.data.upcomingSnapshots?.find(x=>x.card_id===select.value);for(const row of current?.rows??[])add(row)};select.addEventListener('change',load);load();
+ const select=selectOf(cards.map(c=>[c.card_id,cardName(c)]),cards.some(c=>c.card_id===handlers.upcomingCard)?handlers.upcomingCard:cards[0].card_id,'Upcoming card'),rows=node('div',undefined,'snapshot-rows'),check=node('input');check.type='checkbox';check.required=true;check.setAttribute('aria-label','Complete issuer upcoming inventory and Toronto dates verified');
+ const add=(existing=null)=>{if(rows.children.length>=20)return;const entry=node('div',undefined,'snapshot-row'),day=node('input'),amount=numberField(existing?existing.amount_cents/100:1000,.01,1000,.01,'Upcoming principal');day.type='date';day.required=true;day.min=paymentDay(now);day.setAttribute('aria-label','Upcoming date');if(existing)day.value=existing.day;entry.append(field('Date',day),field('Principal CAD',amount),button('Remove',()=>{entry.remove();check.checked=false}));entry.addEventListener('input',()=>{check.checked=false});rows.append(entry)};
+ const load=()=>{rows.replaceChildren();check.checked=false;const current=view.data.upcomingSnapshots?.find(x=>x.card_id===select.value),card=cards.find(c=>c.card_id===select.value);const e=card?accountEvents(view.data,card.account_id,now):null,settled=e?.inventorySettled?.filter(x=>x.card_id===select.value)??[];for(const row of current?.rows??[])if(!settled.some(s=>s.day===row.day&&s.amount===row.amount_cents))add(row)};select.addEventListener('change',()=>{handlers.onUpcomingCard?.(select.value);load()});load();
  const save=node('button','Save issuer snapshot','primary');save.type='submit';
  const f=node('form',undefined,'snapshot-form'),verification=node('label',undefined,'check wide');verification.append(check,node('span','I verified the complete Upcoming list (including empty) and Toronto dates'));f.append(field('Card',select,true),rows,button('Add upcoming payment',()=>{add();check.checked=false}),verification,save);
- f.addEventListener('submit',event=>{event.preventDefault();if(!check.checked)return;const list=[...rows.children].map(r=>({day:r.querySelector('input[type=date]').value,amount_cents:Math.round(Number(r.querySelector('input[type=number]').value)*100)}));if(list.some(r=>!r.day||localMidnight(r.day)<=now)){handlers.onEvidenceError?.('Use a future Toronto date; same-day or unknown dates require review.');return}handlers.onUpcoming(select.value,list)});
+ f.addEventListener('submit',event=>{event.preventDefault();if(!check.checked)return;const list=[...rows.children].map(r=>({day:r.querySelector('input[type=date]').value,amount_cents:Math.round(Number(r.querySelector('input[type=number]').value)*100)}));if(list.some(r=>!r.day||r.day<paymentDay(now))){handlers.onEvidenceError?.('Use today or a future verified Toronto date.');return}handlers.onUpcoming(select.value,list)});
  panel.append(f);return panel;
 }
 export function renderActivity(root,view,bundle,selected,handlers,settings=null,now=Date.now()){
