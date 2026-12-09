@@ -3,7 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';
 import {join} from 'node:path';import {pathToFileURL} from 'node:url';import {execFileSync} from 'node:child_process';
 import {normalize} from '../js/model.js';import {fresh,effective,recordUpcoming} from '../js/workspace.js';
-import {accountEvents} from '../js/engine.js';import {recommendPayment} from '../js/decisions.js';import {defaults} from '../js/settings.js';
+import {accountEvents} from '../js/engine.js';import {recommendPayment,conditionalHistoricalRecommendation} from '../js/decisions.js';import {defaults} from '../js/settings.js';
 import {impossibleHistoricalExecution,withinHistoricalProofBudget} from '../js/adaptive-fifo-proof.js';
 const H=3600000,D=24*H,P=100000,F=195,N=Date.parse('2026-12-08T16:00:00Z'),iso=t=>new Date(t).toISOString();
 const windows=[{duration_hours:24,principal_limit:100000,count_limit:5},{duration_hours:168,principal_limit:250000,count_limit:10},{duration_hours:720,principal_limit:500000,count_limit:15}];
@@ -50,11 +50,11 @@ test('same normalized evidence: actual recommendation versus exact protected v05
   const a=baseline.recommendPayment(s,'synth',defaults(),{now:N}),b=recommendPayment(s,'synth',defaults(),{now:N});
   const e=accountEvents(s,'Synthetic',N);
   assert.equal(baseEngine.accountEvents(s,'Synthetic',N).events.filter(x=>x.snapshotHistorical).length,2);
-  assert.equal(e.events.filter(x=>x.snapshotHistorical).length,0);assert.equal(e.historicalProofs.length,2);
+  assert.equal(e.events.filter(x=>x.snapshotHistorical).length,2);assert.equal(e.historicalProofs.length,2);
   assert.equal(a.exposure.reserve,b.exposure.reserve);assert.equal(a.exposure.available,b.exposure.available);
-  assert.equal(a.at,N+7*D);assert.equal(b.at,N+12*H);assert.ok(a.at-b.at>=D);assert.equal(b.payment.funded,true);assert.equal(b.loads.length,0);
+  const c=conditionalHistoricalRecommendation(s,'synth',defaults(),{now:N});assert.equal(a.at,N+7*D);assert.equal(b.at,a.at);assert.equal(c.at,N+12*H);assert.equal(c.actionable,false);assert.ok(a.at-c.at>=D);assert.equal(b.payment.funded,true);assert.equal(b.loads.length,0);
   assert.ok(b.windows.every(w=>w.used<=w.cap&&w.count<=w.countCap));
-  console.log('SAME_EVIDENCE_PROOF',JSON.stringify({baseline:iso(a.at),candidate:iso(b.at),advanceHours:(a.at-b.at)/H,reserve:b.exposure.reserve,available:b.exposure.available,proofs:e.historicalProofs.length}));
+  console.log('REV3_PROOF_CHALLENGE',JSON.stringify({baseline:iso(a.at),conservative:iso(b.at),conditional:iso(c.at),robustAdvanceHours:(a.at-b.at)/H,conditionalAdvanceHours:(a.at-c.at)/H,actionable:c.actionable,reserve:b.exposure.reserve,available:b.exposure.available,proofs:e.historicalProofs.length}));
   for(const negative of [await fixture(-25),await fixture(-12,false)]){
    const x=baseline.recommendPayment(negative,'synth',defaults(),{now:N}),y=recommendPayment(negative,'synth',defaults(),{now:N});
    assert.equal(x.at,y.at);assert.equal(x.exposure.reserve,y.exposure.reserve);assert.equal(accountEvents(negative,'Synthetic',N).historicalProofs.length,0);
@@ -69,3 +69,4 @@ test('whole proof scope work cap fails closed before any pruning',()=>{
  assert.equal(withinHistoricalProofBudget(1,129),false);
  assert.equal(withinHistoricalProofBudget(-1,1),false);
 });
+

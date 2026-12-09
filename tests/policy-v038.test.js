@@ -63,7 +63,7 @@ test('NSF corroboration, provisional velocity-only retention, late contradictory
  const created=at('2026-10-29',12),t=at('2026-11-03',12),after=at('2026-11-04',12);
  const records=[rec('reload',50000,at('2026-10-27',12),50000),rec('bill_created',P,created),rec('maintenance_fee',-100,t,49900),rec('reload',10000,after,59900)];
  const s=await st(records),before=JSON.stringify(s),m=accountEvents(s,'A',after+60000);
- assert.equal(m.reconciliation.entries[0].status,'probable_nsf');assert.equal(m.reconciliation.entries[0].nsf.maxBalance,50000);assert.equal(m.events.filter(e=>e.velocityOnly).length,1);assert.equal(m.commitments.length,0);assert.equal(m.uncertain.length,0);
+ assert.equal(m.reconciliation.entries[0].status,'probable_nsf');assert.equal(m.reconciliation.entries[0].nsf.maxBalance,50000);assert.equal(m.events.filter(e=>e.velocityOnly).length,1);assert.equal(m.commitments.length,0);assert.equal(m.uncertain.length,1); // Revision 3: failure evidence alone does not prove terminal/no-retry disposition.
  const earlier=accountEvents(s,'A',created+1000);assert.equal(earlier.reconciliation.entries[0].status,'pending');assert.equal(earlier.reconciliation.entries[0].nsf,null);
  const off=clone();off.reconciliation.nsf_retention='off';assert.equal(accountEvents(s,'A',after+60000,validatePolicy(off)).events.filter(e=>e.velocityOnly).length,0);
  assert.equal(accountEvents(s,'A',at('2026-12-01')).events.filter(e=>e.velocityOnly).length,0);
@@ -82,3 +82,4 @@ test('uncertain debit does not free reload headroom before latest possible proce
  const q=fundTimeline([],many,now,1000000,{...defaults(),rolling:false,calendar:false});
  assert.ok(q.loads.every(x=>Date.parse(x.at)>now+H));assert.equal(q.complete,false);
 });
+

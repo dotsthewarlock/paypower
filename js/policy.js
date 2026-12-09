@@ -2,8 +2,10 @@
 // The static mirror is generated from the hosted JSON, checked byte-for-byte in CI.
 // This preserves connect-src 'none' and avoids runtime policy fetches.
 import raw from './policy-data.js';
+import {FINANCIAL_LIMITS,assertLegacyParity} from './contracts.js';
 const freeze=v=>{if(v&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v)}return v};
 export const DURABLE_POLICY=freeze(raw);
+assertLegacyParity(DURABLE_POLICY);
 export const POLICY_BYTES=65536;
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const editable=(path,v)=>{
@@ -38,6 +40,7 @@ export function parsePolicy(text){
  if(typeof text!=='string'||new TextEncoder().encode(text).length>POLICY_BYTES)throw Error('Policy exceeds 64 KiB');
  return validatePolicy(JSON.parse(text));
 }
-export const policyLimits=p=>p.windows.map(w=>({hours:w.duration_hours,amount:w.principal_limit,count:w.count_limit,dateDays:w.date_only_offset_days}));
+export const policyLimits=p=>p===DURABLE_POLICY?FINANCIAL_LIMITS.bill_pay.windows.map(w=>({hours:w.duration_hours,amount:w.principal_limit_cents,count:w.count_limit,dateDays:w.date_only_offset_days})):p.windows.map(w=>({hours:w.duration_hours,amount:w.principal_limit,count:w.count_limit,dateDays:w.date_only_offset_days}));
 export const durablePolicyText=()=>JSON.stringify(DURABLE_POLICY,null,2)+'\n';
 validatePolicy(DURABLE_POLICY);
+

@@ -1,9 +1,11 @@
 import {isMoney,isPosted,isPending} from './model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
+import {FINANCIAL_LIMITS,ADAPTIVE_MODEL} from './contracts.js';
+import {adaptiveAlignment} from './adaptive-alignment.js';
 import {impossibleHistoricalExecution,withinHistoricalProofBudget} from './adaptive-fifo-proof.js';
 export const H=3600000,D=24*H,BUFFER=60000;
 export const LIMITS=Object.freeze(policyLimits(DURABLE_POLICY).map(Object.freeze));
-export const FEE=DURABLE_POLICY.bill_payment_fee_cents;
+export const FEE=FINANCIAL_LIMITS.bill_pay.fee_cents;
 const tz=DURABLE_POLICY.timezone;
 const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function parts(t){return Object.fromEntries(fmt.formatToParts(new Date(t)).filter(x=>x.type!=='literal').map(x=>[x.type,+x.value]));}
@@ -116,7 +118,7 @@ const dayDistance=(a,b)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:0
 const warmup=(state,t,policy)=>{
  const starts=state.coverage.map(c=>Date.parse(c.from)).filter(Number.isFinite);
  const first=starts.length?Math.min(...starts):state.records.reduce((n,r)=>Math.min(n,observed(r)),Infinity);
- return t<first+policy.reconciliation.warmup_days*D;
+ return t<first+(policy===DURABLE_POLICY?ADAPTIVE_MODEL.inference.warmup_days:policy.reconciliation.warmup_days)*D;
 };
 // A record's possible presence in each rolling window is [lo, hi + duration).
 // Checking each start inside the candidate span is sufficient: expirations only
@@ -373,7 +375,14 @@ export function reconcilePayments(state,account,now=Date.now(),policy=DURABLE_PO
   }
   return {record:p,forecast:f,status,creationFunding,triggerFunding,nsf,warmup:warmup(state,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
  });
- return {entries,matches:result.matches,groups:result.groups};
+ const reconciliation={entries,matches:result.matches,groups:result.groups};
+ if(policy===DURABLE_POLICY)reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{nextForecast:(n,posts,anchor)=>{
+  if(n.scheduled_at)return forecastAt(n,[],policy);
+  const observedHistory=posts.map(p=>({...paymentInterval(p.occurred_at,p.timestamp_precision),amount:-p.amount_cents,kind:'posted'}));
+  const start=Math.max(observed(n)+1,anchor.observed_interval.hi+1),f=nextOvernight(observedHistory,start,n.amount_cents,start+policy.reconciliation.max_correlation_days*D,policy);
+  return f.at===null?null:{...f,day:paymentDay(f.lo),basis:'anchored'};
+ }});
+ return reconciliation;
 }
 export function effectiveMatches(state,now=Date.now()){
  return [...new Set(state.cards.map(c=>c.account_id))].flatMap(a=>reconcilePayments(state,a,now).matches);
@@ -510,7 +519,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
     const lo=Math.min(observed(x.record)-120000,x.forecast?.lo??observed(x.record));
     if(lo<=at&&at+30*D>now){
      const proof=proofPostings&&x.record.type==='bill_created'&&x.record.evidence_status==='confirmed'&&x.record.timestamp_precision!=='date'&&!x.legacyConflict?impossibleHistoricalExecution({lo,hi:at,amount:x.record.amount_cents,postings:proofPostings,windows:policy.windows}):null;
-     if(proof){historicalProofs.push({...proof,noticeFingerprint:x.record.fingerprint,card_id:card.card_id,observed_at:s.observed_at});continue}
+     if(proof)historicalProofs.push({...proof,noticeFingerprint:x.record.fingerprint,card_id:card.card_id,observed_at:s.observed_at,actionable:false,prerequisite:'Confirm whether rejected/ineligible attempts consume velocity'});
      events.push({lo,hi:at,date:null,amount:x.record.amount_cents,kind:'uncertain',velocityOnly:true,snapshotHistorical:true,noticeFingerprint:x.record.fingerprint});
     }
    }
@@ -544,7 +553,7 @@ function applyUpcoming(state,account,now,open,events,warnings,commitments,uncert
  }
  if(fallback.length)warnings.push('Upcoming inventory stale or expired; refresh issuer evidence before adding a payment');
  if(events.some(e=>e.snapshotHistorical))warnings.push('Historical execution uncertainty retained in velocity bounds; not an outstanding cash reservation');
- if(historicalProofs.length)warnings.push('Historical-only execution excluded under modeled rolling limits and verified empty inventory; not issuer confirmation');
+ if(historicalProofs.length)warnings.push('Eligible historical execution excluded under modeled limits only; rejected-attempt velocity remains in conservative bounds');
  return {inventory:applied,inventoryFallback:fallback,inventorySettled:settled,historicalProofs};
 }
 export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY){
@@ -554,10 +563,10 @@ export function accountEvents(state,account,now=Date.now(),policy=DURABLE_POLICY
   if(t.lo>now){warnings.push('Future-dated posted payment');continue}
   if(t.hi>=now-31*D){events.push({...t,amount:-r.amount_cents,kind:isPosted(r)?'posted':'uncertain'});if(!isPosted(r))warnings.push('Uncertain payment evidence')}
  }
- const reconciliation=reconcilePayments(state,account,now,policy),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled','probable_nsf'].includes(e.status));
+ const reconciliation=reconcilePayments(state,account,now,policy),open=reconciliation.entries.filter(e=>!['matched','cancelled','not_pending','group_reconciled'].includes(e.status));
  for(const e of reconciliation.entries)if(e.status==='probable_nsf'&&e.nsf?.retained&&e.forecast.hi+720*H>now){
   events.push({...e.forecast,amount:e.record.amount_cents,kind:'uncertain',velocityOnly:true});
-  warnings.push('Provisional NSF velocity retention; no debit or funding reservation');
+  warnings.push('Provisional NSF attempt velocity; no observed debit. Retry exposure remains until terminal evidence.');
  }
  const pending=open.map(e=>e.record),commitments=[],uncertain=[];
  for(const e of open){
@@ -605,5 +614,6 @@ export function velocity(state,cardId,now=Date.now(),amount=100000) {
   const next=earliest(events,now,amount,now+30*D);
   return {windows,next,eligibleNow:next===now,warnings};
 }
+
 
 
