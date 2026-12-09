@@ -456,6 +456,42 @@ function reconstructAccount(state,account,now,policy,work){
   }
   return {record:p,forecast:f,status,ownershipConflict,creationFunding,triggerFunding,nsf,warmup:warmup(scope,observed(p),policy),match:m??pair??null,confidence:m?'explicit':pair?.confidence??group?.confidence??(f?.basis==='explicit'?'explicit date':f?'forecast':'unknown'),possible,admissible,legacyConflict,group:group?.group??partial.get(p.fingerprint)??null};
  });
+ // Confidence is about financial disposition, not arbitrary identity.
+ // Certify only closed, isolated sets of distinct observed outcomes. A
+ // maximum matching alone is not evidence of equivalent residual exposure.
+ const entryById=new Map(entries.map(e=>[e.record.fingerprint,e]));
+ const outcomeById=new Map([...posts,...cancels].map(r=>[r.fingerprint,r]));
+ const usedManual=new Set(resolutions.map(r=>r.posted_fingerprint).filter(Boolean));
+ const eligible=e=>e.record.type==='bill_created'&&e.record.evidence_status==='confirmed'&&e.record.timestamp_precision!=='date'&&!e.legacyConflict&&!e.ownershipConflict;
+ const competitors=(ids,outs)=>entries.some(e=>!ids.has(e.record.fingerprint)&&e.confidence!=='explicit'&&[...e.possible,...e.admissible].some(id=>outs.has(id)));
+ for(const g of result.groups){
+  const ids=new Set(g.members),outs=new Set(g.outcomes),members=g.members.map(id=>entryById.get(id)),outcomes=g.outcomes.map(id=>outcomeById.get(id));
+  // Equal cardinality ensures every complete assignment consumes the same
+  // outcomes; restrict to same-card principal postings, not mixed cancellation.
+  if(!g.full||ids.size!==outs.size||!members.every(e=>e&&eligible(e))||!outcomes.every(q=>q&&q.type==='bill_payment'&&isPosted(q)&&!usedManual.has(q.fingerprint))||competitors(ids,outs))continue;
+  const card=members[0].record.card_id,amount=members[0].record.amount_cents;
+  if(!members.every(e=>e.record.card_id===card&&e.record.amount_cents===amount)||!outcomes.every(q=>q.card_id===card&&-q.amount_cents===amount))continue;
+  if(members.some(e=>e.admissible.some(id=>!outs.has(id)&&!usedManual.has(id))))continue;
+  // Singleton requires the near/overnight association within 24h; multi-
+  // member equivalent group needs no arbitrary individual assignment.
+  if(ids.size===1){
+   const p=members[0].record,q=outcomes[0],delta=observed(q)-observed(p);
+   if(delta< -cfg.near_seconds*1000||delta>D)continue;
+  }
+  for(const e of members){e.resolutionConfidence='high';e.resolutionReason=ids.size===1?'unique observed posting within 24h':'equal-cardinality isolated posting group';}
+ }
+ for(const e of entries){
+  if(e.confidence==='explicit'){e.resolutionConfidence='confirmed';continue}
+  if(e.resolutionConfidence==='high')continue;
+  if(eligible(e)&&e.status==='matched'&&e.match?.posted_fingerprint){
+   const q=postIds.get(e.match.posted_fingerprint),ids=new Set([e.record.fingerprint]),outs=new Set([e.match.posted_fingerprint]);
+   if(q&&q.card_id===e.record.card_id&&observed(q)-observed(e.record)<=D&&!competitors(ids,outs)&&e.admissible.every(id=>outs.has(id)||usedManual.has(id))){
+    e.resolutionConfidence='high';e.resolutionReason='unique observed posting within 24h';continue;
+   }
+  }
+  if(eligible(e)&&e.status==='probable_nsf'&&e.nsf?.terminal_conditioned){e.resolutionConfidence='high';e.resolutionReason='bounded insufficient funding and distinct subsequent funded posting';continue}
+  e.resolutionConfidence=e.ownershipConflict?'contradictory':e.match?.posted_fingerprint||e.nsf||e.creationFunding?.shortfall?'probable':'uncertain';
+ }
  const reconciliation={entries,matches:result.matches.filter(m=>!invalidOwnership.has(m.pending_fingerprint)),groups:result.groups,budgetFallback:false,workCounters:work,lineage:[...lineage].map(([from,x])=>({from,...x})),capture:{through:scope.capture===null?null:new Date(scope.capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:scope.queryScopeKnown,completeness_established:false,knowledge_as_of_exact:false}};
  if(policy===DURABLE_POLICY){
   reconciliation.adaptive=adaptiveAlignment(state,account,reconciliation,now,{intervalFor:interval,balanceReports:balances({cards:state.cards.filter(c=>ids.has(c.card_id)),records:rows.filter(r=>interval(r.occurred_at,r.timestamp_precision).hi<=now)}),remainingBudget:Math.max(0,ADAPTIVE_MODEL.inference.budget.transition_evaluations_per_account-work.transitions)});
@@ -683,11 +719,11 @@ function projectAccountEvents(state,account,now,policy,reconciliation,tier,inclu
  // Same preferred allocation; conservative exposure does not treat a
  // heuristic maximum matching or probable failure as established closure.
  const open=reconciliation.entries.flatMap(e=>{
-  if(closed.has(e.status))return tier==='conservative'&&e.confidence!=='explicit'?[{...e,status:'ambiguous'}]:[];
-  if(e.status==='probable_nsf'&&tier==='conditional')return [];
+  if(closed.has(e.status))return tier==='conservative'&&!['confirmed','high'].includes(e.resolutionConfidence)&&e.confidence!=='explicit'?[{...e,status:'ambiguous'}]:[];
+  if(e.status==='probable_nsf'&&(tier==='conditional'||e.resolutionConfidence==='high'))return [];
   return [e];
  });
- if(tier==='conditional')for(const e of reconciliation.entries)if(e.status==='probable_nsf'&&e.nsf?.retained&&e.nsf.through+720*H>now){
+ for(const e of reconciliation.entries)if((tier==='conditional'||e.resolutionConfidence==='high')&&e.status==='probable_nsf'&&e.nsf?.retained&&e.nsf.through+720*H>now){
   events.push({lo:e.nsf.from,hi:e.nsf.through,date:null,amount:e.record.amount_cents,kind:'uncertain',velocityOnly:true,noticeFingerprint:e.record.fingerprint});
   warnings.push('Conditional terminal NSF: one inferred attempt, no observed debit or repeat attempt.');
  }
