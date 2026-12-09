@@ -5,7 +5,7 @@ import {readImportText} from './zip-import.js';
 import {prepareCompanionSource} from './companion-import.js';
 import {createAcquisitionUI} from './acquisition-ui.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
-import {accountEvents,overnightSchedule,paymentDay} from './engine.js';
+import {accountEvents,createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderManagement,renderPlanningSettings} from './views.js';
 
 import {SETTINGS_KEY,readSettings,writeSettings,validateSettings} from './settings.js';
@@ -122,15 +122,18 @@ function go(next,anchor=null,card=null){
   render();window.scrollTo(0,0);
   if(anchor){const target=byId(anchor);if(target){const d=target.closest('details');if(d)d.open=true;target.scrollIntoView({block:'start'});d?.querySelector('summary')?.focus({preventScroll:true})}}
 }
+let renderEvaluation=null;
 function render(){
   const now=Date.now(),root=byId(section),memory=rememberInteraction(root);
+  if(!renderEvaluation||renderEvaluation.state!==view.data||renderEvaluation.asOf!==now||renderEvaluation.settings!==settings.value)renderEvaluation={state:view.data,asOf:now,settings:settings.value,value:createAccountEvaluation(view.data,now)};
+  const evaluation=renderEvaluation.value;
   try{
-    if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now);
-    else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now);
-    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now);
+    if(section==='overview')renderDashboard(byId('overview'),view,go,settings.value,saveSettings,now,evaluation);
+    else if(section==='reload')renderReload(byId('reload'),view,settings.value,saveSettings,go,now,evaluation);
+    else if(section==='planner')renderSchedule(byId('planner'),view,scenario,{onScenario:setScenario},settings.value,now,evaluation);
     else if(section==='records')renderActivity(byId('records'),view,bundle,selected,{
       upcomingCard,onUpcomingCard:card=>{upcomingCard=card},onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()},onEvidenceError:m=>notify(m,'warning'),onUpcoming:(card,rows)=>{if(!window.confirm('Save complete issuer-observed upcoming inventory? No payment is created or cancelled.'))return;return mutate(async()=>{await persist(await recordUpcoming(bundle,card,rows));go('overview');notify('Issuer snapshot saved.')},'Snapshot not saved: ')}
-    },settings.value,now);
+    },settings.value,now,evaluation);
     else {renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),settings.value,settings.error,{onSave:saveSettings,onError:notify,onExport:exportSettings,onReset:resetSettings},now);renderManagement(byId('management'),view,{
       onProfile:d=>performChange('profile',d,'Profile saved.',d.archived?'Archive profile while retaining its history?':null),
       onRegister:c=>performChange('register',{card:c},'Card registered.','Register this local card as user-supplied evidence?'),
@@ -138,7 +141,7 @@ function render(){
         'Apply card •'+before.card_last4+' correction? '+before.account_id+' / '+before.status+' → '+after.account_id+' / '+after.status+'. Original observations remain unchanged.')
     });}
   }catch(e){notify('View could not be rendered: '+e.message,'error')}
-  finally{restoreInteraction(root,memory);queueRefresh()}
+  finally{root.dataset.accountReconstructions=String(evaluation.reconstructions);restoreInteraction(root,memory);queueRefresh()}
 }
 async function saveSettings(next,repair=false){
   if(settingsBusy||busy)return;
