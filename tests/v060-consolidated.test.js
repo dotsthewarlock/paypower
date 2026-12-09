@@ -83,12 +83,14 @@ test('T4 scoped 34/35/36-day boundary and maturity after first pre-warmup root',
  const z=reconcilePayments(s,'A',N).adaptive.stabilization[0];
  assert.equal(z.consecutive_count,6);assert.equal(z.status,'stabilized_alignment');assert.equal(z.opening_queue_unknown,true);
 });
-test('T5 no schedule explicit link, heuristic alternatives stay conservative; posted evidence independent',async()=>{
+test('T5 full equivalent observed outcomes close under confidence policy; explicit link parity',async()=>{
  const rows=[row('reload',310000,N-45*D,310000),row('bill_created',80000,N-8*D),row('bill_created',80000,N-7*D),row('bill_payment',-80000,localMidnight('2025-12-03')+35*60000,229805),row('bill_fee',-F,localMidnight('2025-12-03')+35*60000,229805),row('bill_payment',-80000,localMidnight('2025-12-06')+35*60000,149610),row('bill_fee',-F,localMidnight('2025-12-06')+35*60000,149610)];
  const s=await state(rows);
  assert.equal(scoped(s,N,'conditional').reconciliation.groups[0].full,true);
- assert.equal(exposure(s).reserve,160390);
- assert.equal(forecast(s).at,null);
+ assert.equal(exposure(s).reserve,0);
+ assert.equal(exposure(s).available,149610);
+ assert.ok(scoped(s).reconciliation.entries.every(e=>e.resolutionConfidence==='high'));
+ assert.ok(forecast(s).at!==null);
  const ns=s.records.filter(r=>r.type==='bill_created'),ps=s.records.filter(r=>r.type==='bill_payment');
  const resolved=await state(s.records,[card],[],ns.map((n,i)=>link(s,n,ps[i])));
  assert.equal(exposure(resolved).reserve,0);
@@ -102,16 +104,16 @@ async function nsfFixture({bypass=true,competing=false}={}){
  if(competing){const t=created+40*D;rows.push(row('bill_payment',-A,t,100910),row('bill_fee',-F,t,100910))}
  return {s:await state(rows),created};
 }
-test('T6/T7/T8 terminal NSF conditional only, one attempt, exact expiry, classification alternatives',async()=>{
+test('T6/T7/T8 supported terminal NSF, one attempt, exact expiry, classification alternatives',async()=>{
  const {s,created}=await nsfFixture(),now=created+14*D;
  const ec=scoped(s,now,'conditional'),er=scoped(s,now,'conservative'),p=exposure(s,now,'conditional'),pr=exposure(s,now,'conservative');
  const n=ec.reconciliation.entries[0];
  assert.equal(n.status,'probable_nsf');assert.equal(n.nsf.terminal_conditioned,true);
- assert.equal(p.reserve,0);assert.equal(pr.reserve,A+F);
+ assert.equal(p.reserve,0);assert.equal(pr.reserve,0);assert.equal(n.resolutionConfidence,'high');
  const attempt=ec.events.find(x=>x.velocityOnly&&x.noticeFingerprint===n.record.fingerprint);
  assert.ok(attempt);assert.equal(ec.events.filter(x=>x.noticeFingerprint===n.record.fingerprint).length,1);
  assert.equal(pr.events.filter(x=>x.noticeFingerprint===n.record.fingerprint).length,1);
- assert.equal(er.events.some(x=>x.noticeFingerprint===n.record.fingerprint&&x.velocityOnly),false);
+ assert.equal(er.events.some(x=>x.noticeFingerprint===n.record.fingerprint&&x.velocityOnly),true);
  for(const w of LIMITS){const expiry=attempt.hi+w.hours*H;assert.equal(paymentExpiry(attempt,w),expiry);assert.equal(velocityActive(attempt,w,expiry-1),true);assert.equal(velocityActive(attempt,w,expiry),false)}
  assert.ok(N-attempt.hi>37*D);assert.equal(scoped(s,N,'conditional').events.some(x=>x.noticeFingerprint===n.record.fingerprint),false);
  assert.equal(exposure(s,N,'conditional').reserve,0);
@@ -175,7 +177,7 @@ test('T10 actual integrated conservative path vs exact baseline; positive search
 test('T11 portable result, identity, determinism and explicit unknown; no mutation',async()=>{
  const {s}=await nsfFixture(),opts={asOf:N,accountId:'A',cardId:'a'},before=JSON.stringify(s);
  const a=await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts),b=await reconcile({...s,records:[...s.records].reverse()},FINANCIAL_LIMITS,ADAPTIVE_MODEL,opts);
- assert.deepEqual(a,b);assert.equal(a.model_revision,'0.6.0-p5-adoption.1');assert.equal(a.recommendation.actionable,false);
+ assert.deepEqual(a,b);assert.equal(a.model_revision,'0.6.1-confidence.1');assert.equal(a.recommendation.actionable,false);
  assert.equal(a.robust_available_cents,null);assert.equal(a.conditional_forecast.actionable,false);
  assert.notEqual((await reconcile(s,FINANCIAL_LIMITS,ADAPTIVE_MODEL,{...opts,amount:99000})).evidence_digest,a.evidence_digest);
  assert.equal(JSON.stringify(s),before);

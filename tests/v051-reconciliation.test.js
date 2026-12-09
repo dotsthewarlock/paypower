@@ -25,7 +25,7 @@ records.push(rec('purchase',-95000,N-H,103600));
 const shape=await envelope(records);
 function checkSafe(r,at,amount=P){assert.equal(r.at,iso(at));assert.equal(r.reason,null);assert.equal(r.payment.amount,amount);assert.equal(r.payment.funded,true);for(const w of r.windows){assert.ok(w.used<=w.cap);assert.ok(w.count<=w.countCap)}for(const l of r.loads)assert.ok(Date.parse(l.at)<Date.parse(l.deadline))}
 test('C1: real five/four/three group, original-shaped incomplete funding block remains',()=>{
- const b=result(shape);assert.deepEqual(b.groups,[{members:5,possibleResolved:4,residual:1,necessarilyCovered:3,competing:2}]);assert.equal(b.recent,3);assert.equal(b.exceptions,3);assert.equal(b.reserve,500975);assert.equal(b.conditional,100195);assert.equal(b.shortfall,397375);assert.equal(b.available,null);assert.equal(b.recommendation.at,null);assert.equal(b.recommendation.loads.length,0);assert.match(b.recommendation.reason,/bounded unresolved/);
+ const b=result(shape);assert.deepEqual(b.groups,[{members:5,possibleResolved:4,residual:1,necessarilyCovered:3,competing:2}]);assert.equal(b.recent,3);assert.equal(b.exceptions,0);assert.equal(b.reserve,500975);assert.equal(b.conditional,100195);assert.equal(b.shortfall,397375);assert.equal(b.available,null);assert.equal(b.recommendation.at,null);assert.equal(b.recommendation.loads.length,0);assert.match(b.recommendation.reason,/bounded unresolved/);
  assert.deepEqual(b.windows.map(w=>[w.hours,w.used,w.count]),[[24,500000,5],[168,600000,6],[720,700000,7]]);
 });
 test('C2/C3: complete empty inventory retains five historical alternatives to fixed observation, fundable at exact rolling release',async()=>{
@@ -35,10 +35,10 @@ test('C2/C3: complete empty inventory retains five historical alternatives to fi
  const later=result(s,N+D);assert.equal(later.events.filter(x=>x.snapshotHistorical).length,5);assert.ok(later.events.filter(x=>x.snapshotHistorical).every(x=>x.hi===iso(N)));
  assert.equal(result(s,N+30*D).events.filter(x=>x.snapshotHistorical).length,0);
 });
-test('C3: one row reserves once; separate historical possibilities, fundable at release with sufficient loads; stale row fails closed',async()=>{
+test('C3: one row reserves once; separate historical possibilities, fundable at release with sufficient loads; stale row retains cash and timing without freshness-only veto',async()=>{
  const s=await snap(shape,[{day:'2026-12-08',amount_cents:P}]),b=result(s);assert.equal(b.known,100195);assert.equal(b.reserve,0);assert.equal(b.available,3405);assert.equal(b.events.filter(x=>x.kind==='pending').length,1);
  checkSafe(b.recommendation,N+30*D);assert.equal(b.recommendation.loads.reduce((n,l)=>n+l.count,0),2);
- const stale=result(s,day(1));assert.equal(stale.reserve,100195);assert.equal(stale.recommendation.at,null);assert.match(stale.recommendation.reason,/stale or expired/);
+ const stale=result(s,day(1));assert.equal(stale.reserve,100195);assert.equal(stale.available,3405);assert.ok(!/stale or expired/.test(stale.recommendation.reason??''));if(stale.recommendation.at!==null)assert.ok(stale.recommendation.windows.every(w=>w.used<=w.cap&&w.count<=w.countCap));
 });
 test('C2/T1: old unresolved cash, observed historical bound, independent exact 24h/7d/30d expiry and past replay',async()=>{
  const old=await envelope([rec('reload',250000,day(-70),250000),rec('bill_created',P,day(-65)+20*H),rec('purchase',-30000,N-H,103600)]);

@@ -44,7 +44,7 @@ test('ambiguous duplicate rows/posts, later creation, late backdated evidence an
  const one=await recordUpcoming(w,'synth',[row],N);
  st=await observe(await append(one,[rec('bill_created',P,N+1000),postRec,rec('bill_fee',-F,at,149805)]));a=analysis(st,at);assert.equal(a.e.inventorySettled.length,0);assert.ok(a.p.reserve>=P+F);
  st=await observe(await append(one,[rec('reload',50000,N-H,300000)]));assert.equal(upcomingStatus(st,st.upcomingSnapshots[0],N),'stale');assert.equal(analysis(st).e.inventoryFallback.length,1);
- st=await observe(one);assert.equal(analysis(st,day(21)).e.inventoryFallback.length,1);assert.match(analysis(st,day(21)).p.reason,/stale or expired/);
+ st=await observe(one);assert.equal(analysis(st,day(21)).e.inventoryFallback.length,1);assert.equal(analysis(st,day(21)).p.reserve,P+F);assert.equal(analysis(st,day(21)).p.available,149805);assert.ok(analysis(st,day(21)).p.events.some(e=>e.snapshotFallback));
  const future=await recordUpcoming(w,'synth',[{day:'2026-08-21',amount_cents:P}],N);assert.equal(analysis(await observe(future),day(21)).e.inventoryFallback.length,1);
 });
 test('exact v0.4.8 validator accepts unchanged snapshot schema and conservative downgrade',async()=>{

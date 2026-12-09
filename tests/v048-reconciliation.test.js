@@ -31,7 +31,7 @@ test('current issuer inventory reserves once, historic velocity remains, canonic
  const rolled=await rollbackCompatible(next);assert.deepEqual(rolled,w);
  const reversed=await undo(next,next.changes.at(-1).id);assert.equal((await effective(reversed)).data.upcomingSnapshots.length,0);
  const extra=await normalize({schema_version:'1.0.0',cards:s.cards,records:[rec('reload',50000,day(19),249220)],resolutions:[]});
- const merged=await mergeSource(next,extra);assert.equal(merged.conflicts.length,0);const late=(await effective(merged.workspace)).data;assert.equal(upcomingStatus(late,late.upcomingSnapshots[0],N),'stale');const stale=accountEvents(late,'A',N);assert.equal(stale.inventory.length,0);assert.equal(stale.inventoryFallback.length,1);assert.match(planningExposure(stale,balances(late)[0],'demo',N,late).reason,/stale or expired/);
+ const merged=await mergeSource(next,extra);assert.equal(merged.conflicts.length,0);const late=(await effective(merged.workspace)).data;assert.equal(upcomingStatus(late,late.upcomingSnapshots[0],N),'stale');const stale=accountEvents(late,'A',N);assert.equal(stale.inventory.length,0);assert.equal(stale.inventoryFallback.length,1);const staleExposure=planningExposure(stale,balances(late)[0],'demo',N,late);assert.ok(staleExposure.reserve>=P+F);assert.ok(!/stale or expired/.test(staleExposure.reason??''));assert.ok(staleExposure.events.some(e=>e.snapshotFallback));
  await assert.rejects(recordUpcoming(w,'demo',[{day:'2026-02-30',amount_cents:P}],N));
 });
 test('zero inventory and date-only DST remain evidence, not a transaction',async()=>{
@@ -44,7 +44,7 @@ test('stale native-only obligation never disappears; supersession and as-of boun
  const one=await recordUpcoming(original,'demo',[{day:'2026-08-21',amount_cents:P}],N),data=(await effective(one)).data;
  assert.equal(accountEvents(data,'A',N-1).inventory.length,0);assert.equal(accountEvents(data,'A',N-1).inventoryFallback.length,0);
  assert.equal(plan(data,'demo',{now:N}).known_reserve,P+F);
- const expired=accountEvents(data,'A',day(21)),p=planningExposure(expired,balances(data)[0],'demo',day(21),data);assert.equal(expired.inventoryFallback.length,1);assert.equal(p.reserve,P+F);assert.equal(p.available,null);assert.match(p.reason,/stale or expired/);assert.equal(plan(data,'demo',{now:day(21)}).dates.length,0);
+ const expired=accountEvents(data,'A',day(21)),p=planningExposure(expired,balances(data)[0],'demo',day(21),data);assert.equal(expired.inventoryFallback.length,1);assert.equal(p.reserve,P+F);assert.equal(p.available,49805);assert.equal(p.reason,null);assert.ok(p.events.some(e=>e.snapshotFallback));assert.equal(plan(data,'demo',{now:day(21)}).dates.length,0);
  const empty=await recordUpcoming(one,'demo',[],N+1000),freshData=(await effective(empty)).data;assert.equal(accountEvents(freshData,'A',N+2000).commitments.length,0);
  const reverse=await undo(empty,empty.changes.at(-1).id);assert.equal(accountEvents((await effective(reverse)).data,'A',N+2000).commitments.length,1);
  await assert.rejects(recordUpcoming(original,'demo',[{day:'2026-08-19',amount_cents:P}],N));
