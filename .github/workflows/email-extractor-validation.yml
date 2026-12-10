@@ -1,7 +1,7 @@
-name: Email extractor v0.1.0 synthetic acceptance (no deployment)
+name: Email extractor v0.1.1 synthetic acceptance (no deployment)
 on:
   push:
-    branches: ['candidate/email-extractor-v010']
+    branches: ['candidate/email-extractor-v011']
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
       - name: Protected scope and deterministic packaging preflight
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --name-only 13f1d452b307a0179212feaabf20e476a854c7a6 HEAD | python -c 'import sys; p=sys.stdin.read().splitlines(); assert p and all(x.startswith("extractor/") or x in ("tests/browser_email_extractor.py","tests/email-extractor.test.js",".github/workflows/email-extractor-validation.yml") for x in p),p'
+          git diff --name-only 58b6bb19a0e01646d637bbf198683f5643c8685e HEAD | python -c 'import sys; p=sys.stdin.read().splitlines(); assert p and set(p)<=set(["extractor/ui.js","extractor/rail.js","extractor/build.mjs","extractor/metadata.txt","extractor/paypower-email.user.js","extractor/README.md","tests/browser_email_extractor.py","tests/fixtures/gmail-email-rail.html",".github/workflows/email-extractor-validation.yml"]),p'
           node companion/build.mjs --check
           node extractor/build.mjs --check
           node --check extractor/paypower-email.user.js
@@ -147,7 +147,7 @@ jobs:
           python tests/browser_email_extractor.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: paypower-email-v010-evidence
+          name: paypower-email-v011-evidence
           path: |
             extractor/paypower-email.user.js
             ${{ runner.temp }}/paypower-email-visual

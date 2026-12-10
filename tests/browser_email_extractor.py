@@ -15,6 +15,7 @@ messages=[money('credit','500.00','Retail Agent Load','2,000.00'),money('debit',
 visual=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);visual.mkdir(parents=True,exist_ok=True)
 fixture=(ROOT/'tests/fixtures/gmail-r7.html').read_text().replace('const search=location.hash;','let search=location.hash;').replace('function render(){','function render(){if(location.hash.startsWith("#search/")&&!/\\/fixture-\\d+$/.test(location.hash))search=location.hash;')
 bundle=(ROOT/'extractor/paypower-email.user.js').read_text()
+shell=(ROOT/'tests/fixtures/gmail-email-rail.html').read_text()
 with tempfile.TemporaryDirectory() as temp:
     initial_path=pathlib.Path(temp)/'initial.json';initial_path.write_text(json.dumps(initial))
     server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -32,14 +33,17 @@ with tempfile.TemporaryDirectory() as temp:
                     if mode['value']=='sender':data['messages'][0]['sender']='other@example.test'
                     if mode['value']=='timestamp':data['messages'][3]['noticeStamp']='2026-12-06T00:30Z'
                     if mode['value']=='stall':data['messages'][0]['sender']='other@example.test'
-                    html=fixture.replace('__PAYLOAD__',json.dumps(data,ensure_ascii=False).replace('</','<\\/'))
+                    html=fixture.replace('__PAYLOAD__',json.dumps(data,ensure_ascii=False).replace('</','<\\/')).replace('</body>',shell+'</body>')
                     if mode['value']=='stall':html=html.replace('window.addEventListener(\'hashchange\',render);render();','')
                     r.fulfill(status=200,content_type='text/html; charset=utf-8',body=html);return
                 outbound.append(url);r.abort()
             ctx.route('**/*',route)
             page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
+            ctx.add_init_script("window.GM_registerMenuCommand=(name,fn)=>window.ppMenu=fn")
             def setup(scenario):
                 mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.add_script_tag(content=bundle)
+                expect(page.locator('#pp-email-extractor')).to_be_hidden()
+                page.locator('#pp-email-rail button').click()
                 page.locator('#pp-email-extractor #account').fill('owner@example.test')
                 page.locator('#pp-email-extractor #sender').fill('issuer@example.test')
                 page.locator('#pp-email-extractor #catalog').set_input_files(initial_path)
@@ -47,6 +51,35 @@ with tempfile.TemporaryDirectory() as temp:
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
             setup('normal');page.screenshot(path=str(visual/'ready.png'))
+            launcher=page.locator('#pp-email-rail button')
+            assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-axR[role=separator]')")
+            assert page.locator('#pp-email-rail').bounding_box()['width']==56
+            assert page.locator('#pp-email-rail').bounding_box()['height']==56
+            assert launcher.bounding_box()['width']==40 and launcher.bounding_box()['height']==40
+            assert page.locator('#pp-email-rail svg').bounding_box()['width']==20
+            launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden()
+            page.screenshot(path=str(visual/'closed-light.png'))
+            launcher.focus();launcher.press('Enter');expect(loc('account')).to_have_value('owner@example.test')
+            expect(loc('extract')).to_be_enabled()
+            loc('toggle').click();expect(launcher).to_be_focused()
+            launcher.click();page.keyboard.press('Escape');expect(launcher).to_be_focused()
+            launcher.click();page.get_by_role('tab',name='Calendar').click()
+            expect(page.locator('#pp-email-extractor')).to_be_hidden()
+            assert page.evaluate('window.nativeClicks')==1
+            launcher.click();expect(loc('extract')).to_be_enabled()
+            page.evaluate("()=>{const old=document.querySelector('#synthetic-rail');const fresh=old.cloneNode(true);fresh.querySelector('#pp-email-rail')?.remove();old.replaceWith(fresh)}")
+            expect(page.locator('#pp-email-rail')).to_have_count(1)
+            expect(launcher).to_be_visible()
+            if not loc('extract').is_visible():launcher.click()
+            expect(loc('extract')).to_be_enabled()
+            page.add_script_tag(content=bundle);expect(page.locator('#pp-email-rail')).to_have_count(1)
+            page.emulate_media(color_scheme='dark');page.evaluate("()=>{document.body.classList.add('dark');document.querySelector('#synthetic-rail').classList.add('brC-aMv-auO')}")
+            page.screenshot(path=str(visual/'open-dark.png'))
+            page.emulate_media(color_scheme='light');page.evaluate("()=>{document.body.classList.remove('dark');document.querySelector('#synthetic-rail').classList.remove('brC-aMv-auO')}")
+            page.set_viewport_size({'width':680,'height':620})
+            page.screenshot(path=str(visual/'constrained.png'))
+            page.set_viewport_size({'width':1280,'height':800})
+            expect(loc('extract')).to_be_enabled()
             loc('extract').click();expect(loc('status')).to_contain_text('4 records',timeout=30000);expect(loc('status')).to_contain_text('1 excluded')
             page.screenshot(path=str(visual/'success.png'))
             with page.expect_download() as info:loc('download').click()
@@ -61,7 +94,16 @@ with tempfile.TemporaryDirectory() as temp:
             assert page.evaluate('()=>localStorage.length===0&&sessionStorage.length===0')
             for scenario,code in [('wrong','account'),('sender','search'),('timestamp','timestamp')]:
                 setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
-            setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
+            setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden();launcher.click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
+            setup('normal')
+            page.evaluate("()=>document.querySelector('[aria-label^=\"Google Account\"]').setAttribute('aria-label','Google Account: Synthetic (changed@example.test)')")
+            expect(page.locator('#pp-email-extractor')).to_be_hidden()
+            launcher.click();expect(loc('account')).to_have_value('');expect(loc('extract')).to_be_disabled()
+            page.evaluate("()=>document.querySelector('#synthetic-rail').remove()")
+            expect(page.locator('#pp-email-rail')).to_have_count(0)
+            page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-extractor')).to_be_hidden()
+            page.evaluate('window.ppMenu()');expect(loc('account')).to_be_visible()
+            page.screenshot(path=str(visual/'menu-fallback.png'))
             # Actual current RWA manual import and undo, no Gmail script on RWA.
             app=ctx.new_page();app.goto('http://127.0.0.1:8765/')
             app.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click()

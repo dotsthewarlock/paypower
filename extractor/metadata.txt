@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PayPower Email Extractor
 // @namespace    https://github.com/dotsthewarlock/paypower
-// @version      0.1.0
+// @version      0.1.1
 // @description  Standalone on-demand canonical JSON export; native Gmail unverified
 // @match        https://mail.google.com/mail/*
 // @noframes
