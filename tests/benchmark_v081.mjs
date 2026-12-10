@@ -10,7 +10,7 @@ const temp=mkdtempSync(join(tmpdir(),'pp-funding-benchmark-'));
 const N=Date.parse('2026-12-09T15:00:00Z'),iso=t=>new Date(t).toISOString(),sum=xs=>xs.reduce((n,x)=>n+x.amount,0);
 async function measure(ref,pooled){
  const dir=join(temp,pooled?'candidate':'baseline');mkdirSync(dir);
- execFileSync('tar',['-xf','-','-C',dir],{input:execFileSync('git',['archive',ref])});
+ execFileSync('tar',['-xf','-','-C',dir],{input:execFileSync('git',['archive',ref,'js','lib','package.json'],{maxBuffer:8*1024*1024})});
  const path=join(dir,'js/decisions.js'),source=readFileSync(path,'utf8');
  const marker='usageAt=replayContext(events)){',instrumented=source.replace(marker,marker+'globalThis.__ppReplayCount++;');
  assert.notEqual(instrumented,source);writeFileSync(path,instrumented);
