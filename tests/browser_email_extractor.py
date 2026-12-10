@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as temp:
                 expect(page.locator('#pp-email-extractor #catalog-status')).to_contain_text('1 known cards loaded')
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
                 expect(loc('days')).to_have_value('7')
-                expect(loc('settings')).not_to_have_attribute('open','')
+                assert not loc('settings').evaluate('(e)=>e.open')
                 expect(loc('extract')).to_have_text('Extract PayPower records')
                 expect(loc('download-zip')).to_be_disabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as temp:
             parse=lambda v:dt.datetime.fromisoformat(v.replace('Z','+00:00'))
             assert parse(coverage['through'])-parse(coverage['from'])==dt.timedelta(days=7)
             events=json.loads(page.locator('#pp-email-diagnostics').text_content())['events']
-            assert any(e['code']=='ACQUIRE_PROGRESS' and e['data'].get('processed')==e['data'].get('threads') for e in events)
+            assert any(e['code']=='ACQUIRE_PROGRESS' and e['data'].get('processed',0)>0 and e['data']['processed']==e['data'].get('threads') for e in events)
             expected=[('reload',50000,200000,stamp(event),'minute'),('bill_payment',-100000,99805,stamp(event),'minute'),('bill_fee',-195,99805,stamp(event),'minute'),('bill_created',100000,None,stamp(notice),'second')]
             for row,(kind,amount,balance,at,precision) in zip(result['records'],expected,strict=True):
                 payload=json.dumps(['pp-fp-v1','0123',kind,at,precision,amount,balance,None],separators=(',',':'))
