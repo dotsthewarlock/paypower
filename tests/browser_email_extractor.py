@@ -1,5 +1,5 @@
 """Controlled Gmail DOM fixture; actual userscript manager and Gmail not tested."""
-import datetime as dt,hashlib,json,os,pathlib,subprocess,tempfile,time
+import datetime as dt,hashlib,json,os,pathlib,subprocess,tempfile,time,zipfile
 from playwright.sync_api import sync_playwright,expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 NOW=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as temp:
                 outbound.append(url);r.abort()
             ctx.route('**/*',route)
             page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
-            ctx.add_init_script("window.GM_registerMenuCommand=(name,fn)=>window.ppMenu=fn")
+            ctx.add_init_script("""window.GM_registerMenuCommand=(name,fn)=>window.ppMenu=fn;window.GM_getValue=(k,d)=>{const v=sessionStorage.getItem('mock-gm:'+k);return v?JSON.parse(v):d};window.GM_setValue=(k,v)=>sessionStorage.setItem('mock-gm:'+k,JSON.stringify(v));Object.defineProperty(navigator,'clipboard',{value:{writeText:async v=>{window.copied=v}}});""")
             def setup(scenario):
                 mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.add_script_tag(content=bundle)
                 expect(page.locator('#pp-email-extractor')).to_be_hidden()
@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory() as temp:
                 assert row['fingerprint']==hashlib.sha256(payload.encode()).hexdigest(),row
             assert result['coverage'][0]['complete'] is False
             for forbidden in ['987654','Synthetic private merchant','owner@example.test','issuer@example.test']:assert forbidden not in text
-            assert page.evaluate('()=>localStorage.length===0&&sessionStorage.length===0')
+            assert page.evaluate('()=>localStorage.length===0&&Object.keys(sessionStorage).every(k=>k==='mock-gm:pp.email.diagnostics.v1')')
             for scenario,code in [('wrong','account'),('sender','search'),('timestamp','timestamp')]:
                 setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
             setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden();launcher.click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
@@ -135,6 +135,33 @@ with tempfile.TemporaryDirectory() as temp:
             page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-extractor')).to_be_hidden()
             page.evaluate('window.ppMenu()');expect(loc('account')).to_be_visible()
             page.screenshot(path=str(visual/'menu-fallback.png'))
+            # Native adapter startup failure must not block floating access or diagnostics.
+            page.goto('https://mail.google.com/mail/u/0/')
+            page.evaluate("()=>document.querySelector('#synthetic-rail').remove()")
+            broken=bundle.replace('function mountExtractorRail(host,dialog,','function mountExtractorRail(host,dialog,').replace('const marker=\'pp-email-rail\',','throw Error(\'synthetic adapter failure\');const marker=\'pp-email-rail\',',1)
+            page.add_script_tag(content=broken)
+            floating=page.locator('#pp-email-floating button');expect(floating).to_be_visible()
+            assert floating.bounding_box()['x']<30
+            floating.click();expect(loc('account')).to_be_visible()
+            page.locator('#pp-email-extractor summary').click()
+            expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
+            page.screenshot(path=str(visual/'floating-diagnostics.png'))
+            loc('diag-copy').click();expect(loc('diag-result')).to_have_text('Copied.')
+            copied=page.evaluate('window.copied');assert 'NATIVE_ERROR' in copied
+            for forbidden in ['owner@example.test','issuer@example.test','987654','Synthetic private merchant','mail.google.com']:assert forbidden not in copied
+            with page.expect_download() as d:loc('diag-json').click()
+            diagpath=pathlib.Path(temp)/'diagnostics.json';d.value.save_as(diagpath);assert json.loads(diagpath.read_text())['schema']==1
+            with page.expect_download() as d:loc('diag-zip').click()
+            zpath=pathlib.Path(temp)/'diagnostics.zip';d.value.save_as(zpath)
+            with zipfile.ZipFile(zpath) as z:assert z.namelist()==['diagnostics.json'];assert json.loads(z.read('diagnostics.json'))['schema']==1;assert z.testzip() is None
+            page.reload();page.add_script_tag(content=bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
+            loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Enable')
+            loc('diag-clear').click();assert json.loads(loc('diag-text').input_value())['events']==[]
+            page.reload();page.add_script_tag(content=bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            expect(loc('diag-enable')).to_have_text('Enable');assert json.loads(loc('diag-text').input_value())['events']==[]
+            loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Disable')
+            print('PASS: independent floating access, native failure isolation, diagnostic clipboard, JSON, ZIP, reload persistence, disable and clear')
             # Actual current RWA manual import and undo, no Gmail script on RWA.
             app=ctx.new_page();app.goto('http://127.0.0.1:8765/')
             app.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click()

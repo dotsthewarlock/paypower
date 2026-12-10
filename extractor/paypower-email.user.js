@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         PayPower Email Extractor
 // @namespace    https://github.com/dotsthewarlock/paypower
-// @version      0.1.2
+// @version      0.1.3
 // @description  Standalone on-demand canonical JSON export; native Gmail unverified
 // @match        https://mail.google.com/mail/*
 // @noframes
 // @run-at       document-idle
 // @sandbox      DOM
 // @grant        GM_registerMenuCommand
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @updateURL    none
 // @downloadURL  none
 // ==/UserScript==
@@ -308,8 +310,56 @@ async function validateExport(result,request){
  return {text,records:source.records.length,excluded:result.stats.excluded,outside,threads:result.stats.threads};
 }
 
+// Fixed-schema diagnostics only. No arbitrary strings, DOM text, URLs, identifiers or record data.
+const PP_DIAG_KEY='pp.email.diagnostics.v1',PP_DIAG_LIMIT=512*1024,PP_DIAG_AGE=7*86400000,PP_DIAG_COUNT=2000;
+const PP_CODES=new Set('BOOT FLOAT_MOUNT FLOAT_RESTORE NATIVE_INIT NATIVE_ERROR DISCOVERY READINESS GEOMETRY MOUNT FIT_REJECT REMOVE LIFECYCLE MUTATION PANEL ACCOUNT_CHANGE CATALOG_START CATALOG_OK CATALOG_REJECT ACQUIRE_START ACQUIRE_COLLECT ACQUIRE_VALIDATE ACQUIRE_OK ACQUIRE_ERROR CANCEL RECORD_EXPORT DIAG_EXPORT COPY STORAGE_ERROR'.split(' '));
+const PP_REASONS=new Set('loading interactive complete ready missing ambiguous waiting visible hidden fit reject mounted detached expired hashchange resize focus pagehide account config search timestamp identity template limit transport validation cancelled json zip ok failed native floating menu open closed init observer settle timeout geometry catalog'.split(' '));
+const PP_FIELDS=new Set('matches shown loaders ready visible width height x y viewportWidth viewportHeight cellWidth cellHeight cellX cellY nativeCount mutations attributes children records excluded outside threads cards duration days'.split(' '));
+function ppDiagData(v){
+ const out={};if(!v||typeof v!=='object')return out;
+ if(PP_REASONS.has(v.reason))out.reason=v.reason;
+ for(const k of PP_FIELDS)if(Number.isFinite(v[k]))out[k]=Math.max(-1000000,Math.min(1000000,Math.round(v[k])));
+ return out;
+}
+function ppDiagClean(row,now){
+ if(!row||!PP_CODES.has(row.code)||!Number.isSafeInteger(row.at)||row.at<now-PP_DIAG_AGE||row.at>now+5000||!Number.isSafeInteger(row.elapsed)||row.elapsed<0||!Number.isSafeInteger(row.session)||!Number.isSafeInteger(row.seq)||row.seq<1)return null;
+ return {at:row.at,elapsed:Math.min(row.elapsed,2147483647),session:row.session,seq:row.seq,code:row.code,data:ppDiagData(row.data)};
+}
+function ppDiagBound(rows,now=Date.now()){
+ const seen=new Map();for(const raw of Array.isArray(rows)?rows.slice(-PP_DIAG_COUNT*2):[]){const r=ppDiagClean(raw,now);if(r)seen.set(r.session+':'+r.seq,r)}
+ const result=[...seen.values()].sort((a,b)=>a.at-b.at||a.seq-b.seq).slice(-PP_DIAG_COUNT);
+ while(new TextEncoder().encode(JSON.stringify({schema:1,enabled:true,events:result})).length>PP_DIAG_LIMIT)result.splice(0,Math.max(1,Math.ceil(result.length/20)));
+ return result;
+}
+function createPPDiagnostics(onUpdate){
+ const started=performance.now(),session=Date.now()*1024+Math.floor(Math.random()*1024);let seq=0,enabled=true,events=[],pending=[],timer=0,storage=true,last=new Map(),generation=0;
+ const read=()=>{try{if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function')throw Error();const v=GM_getValue(PP_DIAG_KEY,null);if(v===null)return {enabled:true,events:[],generation:0};if(v?.schema!==1||typeof v.enabled!=='boolean')throw Error();return {enabled:v.enabled,events:ppDiagBound(v.events),generation:Number.isSafeInteger(v.generation)?v.generation:0}}catch{storage=false;return null}};
+ const initial=read();if(initial){enabled=initial.enabled;events=initial.events;generation=initial.generation}
+ const snapshot=()=>({schema:1,version:'0.1.3',enabled,persistence:storage?'gm':'session',events:ppDiagBound(events)});
+ const render=()=>{try{onUpdate(snapshot())}catch{}};
+ function flush(){clearTimeout(timer);timer=0;if(storage){const prior=read();if(prior){if(prior.generation!==generation){generation=prior.generation;enabled=prior.enabled;events=prior.events;pending=[];last.clear()}else{enabled=prior.enabled;events=enabled?ppDiagBound([...prior.events,...pending]):prior.events;pending=[]}try{GM_setValue(PP_DIAG_KEY,{schema:1,enabled,generation,events})}catch{storage=false}}}render()}
+ function log(code,data={},change=false){if(!enabled||!PP_CODES.has(code))return;const clean=ppDiagData(data),signature=JSON.stringify(clean);if(change&&last.get(code)===signature)return;last.set(code,signature);const row={at:Date.now(),elapsed:Math.max(0,Math.round(performance.now()-started)),session,seq:++seq,code,data:clean};events=ppDiagBound([...events,row]);pending=ppDiagBound([...pending,row]);if(!timer)timer=setTimeout(flush,250);render()}
+ function control(next,clear=false){clearTimeout(timer);timer=0;const prior=storage?read():null;generation=Math.max(generation,prior?.generation??0)+1;enabled=next;events=clear?[]:ppDiagBound([...(prior?.events??[]),...events]);pending=[];last.clear();if(storage)try{GM_setValue(PP_DIAG_KEY,{schema:1,enabled,generation,events})}catch{storage=false}render()}
+ render();return {log,flush,snapshot,clear:()=>control(enabled,true),enable:v=>control(!!v),text:()=>JSON.stringify(snapshot(),null,2)};
+}
+function ppDiagnosticZip(text){
+ const data=new TextEncoder().encode(text),name=new TextEncoder().encode('diagnostics.json');
+ if(data.length>ACQ_LIMIT)parseFail('limit');
+ let crc=0xffffffff;for(const b of data){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}crc=(crc^0xffffffff)>>>0;
+ const local=30+name.length+data.length,central=46+name.length,out=new Uint8Array(local+central+22),v=new DataView(out.buffer),u16=(p,x)=>v.setUint16(p,x,true),u32=(p,x)=>v.setUint32(p,x,true);
+ u32(0,0x04034b50);u16(4,20);u32(14,crc);u32(18,data.length);u32(22,data.length);u16(26,name.length);out.set(name,30);out.set(data,30+name.length);
+ u32(local,0x02014b50);u16(local+4,20);u16(local+6,20);u32(local+16,crc);u32(local+20,data.length);u32(local+24,data.length);u16(local+28,name.length);out.set(name,local+46);
+ const end=local+central;u32(end,0x06054b50);u16(end+8,1);u16(end+10,1);u32(end+12,central);u32(end+16,local);return out;
+}
+
+function mountPPFloat(toggle){
+ const host=document.createElement('div');host.id='pp-email-floating';host.style.cssText='all:initial;position:fixed;left:12px;bottom:12px;z-index:2147483001';
+ const shadow=host.attachShadow({mode:'open'}),style=document.createElement('style');style.textContent='button{width:40px;height:40px;box-sizing:border-box;border:1px solid #b9c6d6;border-radius:50%;display:grid;place-items:center;background:#f5f8fc;color:#28578d;opacity:.86;cursor:pointer;box-shadow:0 2px 6px #0002;padding:9px}button:hover,button:focus-visible,button[aria-expanded=true]{opacity:1}button:focus-visible{outline:2px solid #28578d;outline-offset:2px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}@media(prefers-color-scheme:dark){button{background:#303844;color:#a8c8ff;border-color:#8592a3}}';
+ const b=document.createElement('button');b.type='button';b.title='PayPower Email Extractor';b.setAttribute('aria-label','Open PayPower extractor');b.setAttribute('aria-expanded','false');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg>';shadow.append(style,b);document.body.append(host);b.addEventListener('click',e=>{if(e.isTrusted){e.stopPropagation();toggle(b)}});return {host,button:b};
+}
+
 // Independently owned Gmail rail adapter. No private Gmail APIs or native event synthesis.
-function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
+function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,onFailure,preferFloating}){
  const marker='pp-email-rail',selector='.brC-aT5-aOt-axR[role="separator"]',loaderSelector='.brC-aT5-aOt-awd-avS[role="presentation"]';
  const DISCOVERY_MS=60000,SETTLE_MS=160;
  let open=false,stopped=false,scheduled=0,discoveryTimer=0,anchor=null,observer=null,accountObserver=null;
@@ -325,6 +375,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
  const place=()=>{
   if(!open)return;
   const r=anchor?.parentElement?.getBoundingClientRect();
+  if(preferFloating())return;
   const anchored=fits()&&r&&r.left>=240;
   host.style.setProperty('--pp-drawer-right',anchored?Math.max(0,innerWidth-r.left)+'px':'12px');
   host.style.setProperty('--pp-drawer-top',anchored?Math.max(8,r.top)+'px':'12px');
@@ -336,7 +387,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
   if(open){place();if(focus)dialog.querySelector('#toggle').focus()}
   else if(restore&&fits())button.focus();
  }
- const toggle=()=>{if(stopped)return;reconcile();setOpen(!open,{focus:!open,restore:open})};
+ const toggle=()=>{if(stopped)return;safeReconcile();if(!stopped)setOpen(!open,{focus:!open,restore:open})};
  function readAccount(){
   const labels=[...document.querySelectorAll('[aria-label^="Google Account"]')].filter(visible).map(e=>/\(([^()\s]+@[^()\s]+)\)\s*$/.exec(e.getAttribute('aria-label'))?.[1]?.toLowerCase()).filter(Boolean);
   return location.pathname+'|'+(new Set(labels).size===1?labels[0]:'');
@@ -346,13 +397,13 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
   if(accountSeen&&next!==accountKey){accountKey=next;accountChanged();setOpen(false)}
   else{accountKey=next;accountSeen=true}
  }
- function schedule(){if(!stopped&&!scheduled)scheduled=setTimeout(()=>{scheduled=0;reconcile()},80)}
- function restart(){discoveryUntil=Date.now()+DISCOVERY_MS;fitRejected=false;reconcile()}
+ function schedule(){if(!stopped&&!scheduled)scheduled=setTimeout(()=>{scheduled=0;safeReconcile()},80)}
+ function restart(e){log('LIFECYCLE',{reason:e?.type||'init'});discoveryUntil=Date.now()+DISCOVERY_MS;fitRejected=false;safeReconcile()}
  function resetReadiness(){clearTimeout(settleTimer);settleTimer=0;readySince=0;readyAnchor=null;readyAfter=null;readyGeometry='';fitRejected=false}
- function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;reconcile()},ms)}
+ function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;safeReconcile()},ms)}
  function observe(){
   observer?.disconnect();accountObserver?.disconnect();
-  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
+  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
   // Observe direct children of the rail and its ancestors, not the message subtree.
   clearTimeout(discoveryTimer);discoveryTimer=0;
   const target=anchor?.isConnected?anchor.parentElement:null;
@@ -360,7 +411,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
   if(anchor?.isConnected){
    observer.observe(anchor.parentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','aria-hidden','class','style']});
    for(let e=anchor.parentElement.parentElement;e;e=e.parentElement)observer.observe(e,{childList:true,attributes:true,attributeFilter:['aria-hidden','class','style']});
-  }else if(Date.now()<discoveryUntil){observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-hidden','class','style','role']});discoveryTimer=setTimeout(()=>{discoveryTimer=0;reconcile()},Math.max(0,discoveryUntil-Date.now()))}
+  }else if(Date.now()<discoveryUntil){observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-hidden','class','style','role']});discoveryTimer=setTimeout(()=>{discoveryTimer=0;log('DISCOVERY',{reason:'timeout'});safeReconcile()},Math.max(0,discoveryUntil-Date.now()))}
   else {observer.observe(document.body,{childList:true});}
   for(const e of document.querySelectorAll('[aria-label^="Google Account"]')){
    accountObserver.observe(e,{attributes:true,attributeFilter:['aria-label','aria-hidden','class','style']});
@@ -372,7 +423,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
   refreshAccount();
   // Discover the structural rail even while its geometry is temporarily unavailable.
   const candidates=[...document.querySelectorAll(selector)].filter(e=>e.parentElement.querySelector(':scope > [role="tab"][aria-label]'));
-  const shown=candidates.filter(visible);
+  const shown=candidates.filter(visible);log('DISCOVERY',{matches:candidates.length,shown:shown.length,reason:candidates.length?'ready':'missing'},true);
   const next=shown.length===1?shown[0]:shown.length===0&&candidates.length===1?candidates[0]:null;
   if(next!==anchor){if(anchor&&!next)discoveryUntil=Date.now()+DISCOVERY_MS;anchor=next;cell.remove();nativeSelected=null;resetReadiness()}
   if(anchor){
@@ -382,18 +433,20 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
    const r=anchor.parentElement.getBoundingClientRect();
    const loaderReady=loaders.length<=1&&(!loader||getComputedStyle(loader).display==='none');
    const railReady=visible(anchor)&&visible(anchor.parentElement)&&r.width>=40&&r.height>=56;
+   log('READINESS',{loaders:loaders.length,ready:Number(loaderReady&&railReady),reason:loaderReady?(railReady?'ready':'geometry'):'waiting',nativeCount:anchor.parentElement.querySelectorAll(':scope > [role=tab]').length},true);
+   log('GEOMETRY',{width:r.width,height:r.height,x:r.left,y:r.top,viewportWidth:innerWidth,viewportHeight:innerHeight},true);
    // Readiness is optional-loader aware; never require the temporary Gmail ID.
    if(!loaderReady||!railReady){cell.remove();resetReadiness()}
    else{
     const geometry=[r.left,r.top,r.width,r.height].map(n=>Math.round(n)).join(',');
     if(readyAnchor!==anchor||readyAfter!==after||readyGeometry!==geometry){resetReadiness();readyAnchor=anchor;readyAfter=after;readyGeometry=geometry;readySince=Date.now()}
     if(cell.isConnected||Date.now()-readySince>=SETTLE_MS){
-     if(!fitRejected&&after.nextElementSibling!==cell)after.after(cell);
+     if(!fitRejected&&after.nextElementSibling!==cell){after.after(cell);log('MOUNT',{reason:'mounted'})}
     }else defer(Math.max(1,SETTLE_MS-(Date.now()-readySince)));
    }
    const dark=!!anchor.closest('.brC-aMv-auO'),colors=dark?['#fff','rgba(255,255,255,.12)','rgba(255,255,255,.24)']:['var(--gm3-sys-color-on-surface-variant,#444746)','var(--gm3-sys-color-surface-container-high,#e9eef6)','var(--gm3-sys-color-surface-container-highest,#dde3ea)'];
    ['ink','hover','active'].forEach((k,i)=>{const key='--pp-rail-'+k;if(cell.style.getPropertyValue(key)!==colors[i])cell.style.setProperty(key,colors[i])});
-   if(cell.isConnected&&!fits()){cell.remove();fitRejected=true;/* Wait for an actual layout/DOM event; never abandon the structural anchor. */}
+   if(cell.isConnected&&!fits()){const c=cell.getBoundingClientRect();log('FIT_REJECT',{width:r.width,height:r.height,cellWidth:c.width,cellHeight:c.height,cellX:c.left,cellY:c.top});cell.remove();fitRejected=true;/* Wait for an actual layout/DOM event; never abandon the structural anchor. */}
    const selected=anchor?.parentElement.querySelector(':scope > [role="tab"][aria-selected="true"]')??null;
    if(open&&selected&&selected!==nativeSelected)setOpen(false);nativeSelected=selected;
   }
@@ -402,12 +455,13 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
  function nativeClick(e){if(!open||!anchor||!e.isTrusted)return;const item=e.target instanceof Element?e.target.closest('[role="tab"]'):null;if(item?.parentElement===anchor.parentElement)setOpen(false)}
  button.addEventListener('pointerdown',e=>e.stopPropagation());
  button.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key))e.stopPropagation()});
- button.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted)toggle()});
+ button.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted){preferFloating(false);toggle()}});
  document.addEventListener('click',nativeClick,true);window.addEventListener('hashchange',restart);window.addEventListener('resize',restart);window.addEventListener('focus',restart);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.isTrusted){e.stopPropagation();setOpen(false,{restore:true})}});
  function destroy(){stopped=true;clearTimeout(scheduled);clearTimeout(discoveryTimer);clearTimeout(settleTimer);observer?.disconnect();accountObserver?.disconnect();railResize?.disconnect();document.removeEventListener('click',nativeClick,true);window.removeEventListener('hashchange',restart);window.removeEventListener('resize',restart);window.removeEventListener('focus',restart);cell.remove();setOpen(false)}
- reconcile();
- return {toggle,close:()=>setOpen(false,{restore:true}),refresh:refreshAccount,destroy};
+ function safeReconcile(){try{reconcile()}catch{log('NATIVE_ERROR',{reason:'observer'});try{destroy()}catch{}onFailure()}}
+ safeReconcile();
+ return {toggle,close:()=>setOpen(false,{restore:true}),setOpen,refresh:refreshAccount,destroy,failed:()=>stopped};
 }
 
 // Gmail-only entry point. All financial data and configuration are session-memory only.
@@ -416,35 +470,60 @@ if(window===window.top&&location.origin==='https://mail.google.com'&&/^\/mail\/u
  if(document.getElementById('pp-email-extractor'))return;
  const host=document.createElement('div');host.id='pp-email-extractor';host.hidden=true;document.body.append(host);
  const shadow=host.attachShadow({mode:'open'});
- const style=document.createElement('style');style.textContent=':host{all:initial;position:fixed;right:var(--pp-drawer-right,12px);top:var(--pp-drawer-top,12px);z-index:2147483000;font:14px system-ui;color:#202124}:host([hidden]){display:none!important} section{box-sizing:border-box;width:var(--pp-drawer-width,min(344px,calc(100vw - 24px)));max-height:var(--pp-drawer-height,calc(100vh - 24px));overflow:auto;background:#f8fafd;border:1px solid #c5cbd4;border-radius:16px;padding:16px;box-shadow:0 4px 20px #0003} h2{font-size:18px;margin:0 0 8px} p{margin:8px 0;line-height:1.4} label{display:block;margin:9px 0 4px} input,select{box-sizing:border-box;width:100%;padding:8px;border:1px solid #747775;border-radius:8px;font:inherit;background:white;color:#202124} button{font:inherit;padding:8px 12px;border-radius:20px;border:1px solid #747775;background:white;color:#234e83;cursor:pointer;margin:4px 4px 0 0} button.primary{background:#28578d;color:white;border-color:#28578d} button:disabled{opacity:.5;cursor:default} button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #28578d;outline-offset:2px} .muted{font-size:12px;color:#45474b} [hidden]{display:none!important} @media(prefers-color-scheme:dark){section{background:#20252d;color:#e4e8ef;border-color:#505965}.muted{color:#b9c3d0}input,select,button{background:#303844;color:#e4e8ef;border-color:#8592a3}button.primary{background:#a8c8ff;color:#102a4d}}';shadow.append(style);
+ const style=document.createElement('style');style.textContent=':host{all:initial;position:fixed;left:var(--pp-drawer-left,auto);bottom:var(--pp-drawer-bottom,auto);right:var(--pp-drawer-right,12px);top:var(--pp-drawer-top,12px);z-index:2147483000;font:14px system-ui;color:#202124}:host([hidden]){display:none!important} section{box-sizing:border-box;width:var(--pp-drawer-width,min(344px,calc(100vw - 24px)));max-height:var(--pp-drawer-height,calc(100vh - 24px));overflow:auto;background:#f8fafd;border:1px solid #c5cbd4;border-radius:16px;padding:16px;box-shadow:0 4px 20px #0003} h2{font-size:18px;margin:0 0 8px} p{margin:8px 0;line-height:1.4} label{display:block;margin:9px 0 4px} input,select{box-sizing:border-box;width:100%;padding:8px;border:1px solid #747775;border-radius:8px;font:inherit;background:white;color:#202124} button{font:inherit;padding:8px 12px;border-radius:20px;border:1px solid #747775;background:white;color:#234e83;cursor:pointer;margin:4px 4px 0 0} button.primary{background:#28578d;color:white;border-color:#28578d} button:disabled{opacity:.5;cursor:default} textarea{box-sizing:border-box;width:100%;height:140px;resize:vertical;font:11px monospace} details{margin-top:12px} summary{cursor:pointer;font-weight:600}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #28578d;outline-offset:2px} .muted{font-size:12px;color:#45474b} [hidden]{display:none!important} @media(prefers-color-scheme:dark){section{background:#20252d;color:#e4e8ef;border-color:#505965}.muted{color:#b9c3d0}input,select,button,textarea{background:#303844;color:#e4e8ef;border-color:#8592a3}button.primary{background:#a8c8ff;color:#102a4d}}';shadow.append(style);
  const panel=document.createElement('section');panel.setAttribute('aria-label','PayPower Email Extractor');shadow.append(panel);
- panel.innerHTML='<h2>PayPower Email Extractor</h2><p class="muted">v0.1.2 · On demand · Native compatibility unverified</p><div id="controls"><label for="account">Expected Gmail account</label><input id="account" type="email" autocomplete="off" spellcheck="false"><label for="sender">Expected issuer sender</label><input id="sender" type="email" autocomplete="off" spellcheck="false"><label for="catalog">Canonical PayPower JSON</label><input id="catalog" type="file" accept=".json,application/json"><p id="catalog-status" class="muted">No card catalog loaded.</p><label for="days">Minimum search window</label><select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select><p class="muted">Includes prior coverage overlap where available; maximum 14 days. Sender address is not authentication. Opening mail may mark it read. Use only a verified issuer sender.</p><button id="extract" class="primary">Extract records</button><button id="cancel" disabled>Cancel</button><button id="download" disabled>Download JSON</button><button id="clear">Clear session</button></div><p id="status" role="status" aria-live="polite">Load a canonical export and configure the account.</p><button id="toggle" aria-label="Close PayPower panel">Close panel</button>';
+ panel.innerHTML='<h2>PayPower Email Extractor</h2><p class="muted">v0.1.3 · On demand · Native compatibility unverified</p><div id="controls"><label for="account">Expected Gmail account</label><input id="account" type="email" autocomplete="off" spellcheck="false"><label for="sender">Expected issuer sender</label><input id="sender" type="email" autocomplete="off" spellcheck="false"><label for="catalog">Canonical PayPower JSON</label><input id="catalog" type="file" accept=".json,application/json"><p id="catalog-status" class="muted">No card catalog loaded.</p><label for="days">Minimum search window</label><select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select><p class="muted">Includes prior coverage overlap where available; maximum 14 days. Sender address is not authentication. Opening mail may mark it read. Use only a verified issuer sender.</p><button id="extract" class="primary">Extract records</button><button id="cancel" disabled>Cancel</button><button id="download" disabled>Download JSON</button><button id="clear">Clear session</button></div><p id="status" role="status" aria-live="polite">Load a canonical export and configure the account.</p><details id="diagnostics"><summary>Diagnostics</summary><p class="muted" id="diag-state"></p><label for="diag-text">Sanitized event log</label><textarea id="diag-text" readonly spellcheck="false"></textarea><button id="diag-copy">Copy</button><button id="diag-json">JSON</button><button id="diag-zip">ZIP</button><button id="diag-clear">Clear</button><button id="diag-enable">Disable</button><p id="diag-result" role="status" class="muted"></p></details><button id="toggle" aria-label="Close PayPower panel">Close panel</button>';
  const el=id=>shadow.getElementById(id),account=el('account'),sender=el('sender'),file=el('catalog'),days=el('days'),status=el('status'),catalogStatus=el('catalog-status');
- let catalog=null,batch=null,active=null,loading=false,epoch=0,rail=null;
+ let catalog=null,batch=null,active=null,loading=false,epoch=0,rail=null,floating=true,opener=null,float=null,accountObserver=null,accountKey=null,accountInitialized=false;
+ const mirror=document.createElement('pre');mirror.id='pp-email-diagnostics';mirror.hidden=true;mirror.setAttribute('aria-hidden','true');document.body.append(mirror);
+ const diag=createPPDiagnostics(s=>{const txt=JSON.stringify(s,null,2);mirror.textContent=txt;el('diag-text').value=txt;el('diag-state').textContent=(s.enabled?'Enabled':'Disabled')+' · '+s.events.length+' events · '+(s.persistence==='gm'?'Persistent':'Session only');el('diag-enable').textContent=s.enabled?'Disable':'Enable'});
+ const log=diag.log;log('BOOT',{reason:document.readyState,viewportWidth:innerWidth,viewportHeight:innerHeight});
+ const setFloating=v=>{if(typeof v==='boolean'){floating=v;if(!v){host.style.removeProperty('--pp-drawer-left');host.style.removeProperty('--pp-drawer-bottom')}}return floating};
+ const positionFloat=()=>{host.style.setProperty('--pp-drawer-left','12px');host.style.setProperty('--pp-drawer-bottom','60px');host.style.setProperty('--pp-drawer-right','auto');host.style.setProperty('--pp-drawer-top','auto');host.style.setProperty('--pp-drawer-width','min(344px,calc(100vw - 24px))');host.style.setProperty('--pp-drawer-height','calc(100vh - 72px)')};
+ const visibility=next=>{host.hidden=!next;float?.button.setAttribute('aria-expanded',String(next));if(next&&floating)positionFloat();log('PANEL',{reason:next?'open':'closed'},true)};
+ const togglePanel=(button=null)=>{const next=host.hidden;setFloating(true);opener=button||float?.button;positionFloat();if(rail&&!rail.failed())rail.setOpen(next);else visibility(next);if(next)el('toggle').focus();else opener?.focus()};
+ const closePanel=()=>{if(rail&&!rail.failed()){if(floating)rail.setOpen(false);else rail.close()}else visibility(false);if(floating)opener?.focus()};
+ float=mountPPFloat(togglePanel);log('FLOAT_MOUNT',{reason:'mounted'});
+ const diagAction=(id,fn)=>el(id).addEventListener('click',e=>{if(e.isTrusted)fn()});
+ const diagResult=s=>el('diag-result').textContent=s;
+ diagAction('diag-enable',()=>{diag.enable(!diag.snapshot().enabled);diagResult('Preference saved.')});
+ diagAction('diag-clear',()=>{diag.clear();diagResult('Diagnostics cleared.')});
+ diagAction('diag-copy',async()=>{diag.flush();const text=diag.text();try{await navigator.clipboard.writeText(text);log('COPY',{reason:'ok'});diagResult('Copied.')}catch{const t=el('diag-text');t.focus();t.select();try{if(!document.execCommand('copy'))throw Error();log('COPY',{reason:'ok'});diagResult('Copied.')}catch{log('COPY',{reason:'failed'});diagResult('Copy unavailable; select and copy the log.')}}});
+ const diagDownload=format=>{log('DIAG_EXPORT',{reason:format});diag.flush();const text=diag.text();try{const blob=new Blob([format==='zip'?ppDiagnosticZip(text):text],{type:format==='zip'?'application/zip':'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='paypower-diagnostics.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);diagResult('Download initiated.')}catch{diagResult('Export failed.')}};
+ diagAction('diag-json',()=>diagDownload('json'));diagAction('diag-zip',()=>diagDownload('zip'));
+ // Independent account fence: never depend on an optional native UI adapter.
+ function refreshIdentity(){const labels=[...document.querySelectorAll('[aria-label^="Google Account"]')].filter(e=>e.getClientRects().length&&!e.closest('[aria-hidden="true"]')).map(e=>/\\(([^()\\s]+@[^()\\s]+)\\)\\s*$/.exec(e.getAttribute('aria-label'))?.[1]?.toLowerCase()).filter(Boolean);const next=location.pathname+'|'+(new Set(labels).size===1?labels[0]:'');if(accountInitialized&&next!==accountKey){accountKey=next;invalidateAccount();closePanel()}else{accountKey=next;accountInitialized=true}}
+ 
  const show=s=>status.textContent=s;
  const sync=()=>{const busy=!!active||loading;for(const e of [account,sender,file,days,el('clear')])e.disabled=busy;el('extract').disabled=busy||!catalog||!validEmail(account.value.trim())||!validEmail(sender.value.trim());el('cancel').disabled=!active||active.cancelled;el('download').disabled=busy||!batch};
  const invalidate=()=>{batch=null;sync()};
  for(const e of [account,sender,days])e.addEventListener('input',invalidate);
- file.addEventListener('change',async e=>{if(!e.isTrusted||active||loading)return;const selected=file.files[0];file.value='';catalog=null;batch=null;loading=true;const ticket=++epoch;sync();try{if(!selected||selected.size>MAX_BYTES)parseFail('limit');const next=await readCatalog(await selected.text());if(ticket!==epoch)return;catalog=next;catalogStatus.textContent=next.cards.length+' known cards loaded · '+(next.through===null?'no email baseline':'prior email query coverage');show('Ready for bounded extraction.')}catch{catalogStatus.textContent='No valid card catalog loaded.';show('Catalog rejected. Use a canonical PayPower JSON export (not a workspace backup).')}finally{loading=false;sync()}});
- el('extract').addEventListener('click',async e=>{if(!e.isTrusted||el('extract').disabled)return;batch=null;const job={cancelled:false,expires:Date.now()+ACQ_TTL,path:location.pathname};active=job;sync();show('Extracting bounded search…');
+ file.addEventListener('change',async e=>{if(!e.isTrusted||active||loading)return;const selected=file.files[0];file.value='';catalog=null;batch=null;loading=true;log('CATALOG_START');const ticket=++epoch;sync();try{if(!selected||selected.size>MAX_BYTES)parseFail('limit');const next=await readCatalog(await selected.text());if(ticket!==epoch)return;catalog=next;log('CATALOG_OK',{cards:next.cards.length});catalogStatus.textContent=next.cards.length+' known cards loaded · '+(next.through===null?'no email baseline':'prior email query coverage');show('Ready for bounded extraction.')}catch{log('CATALOG_REJECT',{reason:'validation'});catalogStatus.textContent='No valid card catalog loaded.';show('Catalog rejected. Use a canonical PayPower JSON export (not a workspace backup).')}finally{loading=false;sync()}});
+ el('extract').addEventListener('click',async e=>{if(!e.isTrusted||el('extract').disabled)return;batch=null;const job={cancelled:false,expires:Date.now()+ACQ_TTL,path:location.pathname};active=job;log('ACQUIRE_START',{days:Number(days.value)});sync();show('Extracting bounded search…');
  try{
  const config={account:account.value.trim().toLowerCase(),sender:sender.value.trim().toLowerCase()};
  const request=standaloneWindow(catalog,Number(days.value));
  if(!navigator.locks)parseFail('transport');
- const guard=async()=>{rail?.refresh();if(job.cancelled||active!==job||Date.now()>=job.expires||location.origin!=='https://mail.google.com'||location.pathname!==job.path)parseFail('expired')};
- await navigator.locks.request('paypower.email-extractor.v1',{ifAvailable:true},async lock=>{if(!lock)parseFail('transport');await guard();const result=await collectGmail(request,config,guard);await guard();const next=await validateExport(result,request);await guard();checkAccount(config);batch=next;});
- show(batch.records+' records · '+batch.excluded+' excluded · '+batch.outside+' outside window · '+batch.threads+' threads. Coverage not certified. Download does not mark imported.');
- }catch(error){batch=null;const code=['account','config','search','timestamp','identity','template','limit','expired','transport'].includes(error?.code)?error.code:'validation';show(job.cancelled?'Cancelled. No export.':'Stopped ('+code+'). No export; use manual acquisition.')}
+ const guard=async()=>{refreshIdentity();if(job.cancelled||active!==job||Date.now()>=job.expires||location.origin!=='https://mail.google.com'||location.pathname!==job.path)parseFail('expired')};
+ await navigator.locks.request('paypower.email-extractor.v1',{ifAvailable:true},async lock=>{if(!lock)parseFail('transport');await guard();log('ACQUIRE_COLLECT');const result=await collectGmail(request,config,guard);await guard();log('ACQUIRE_VALIDATE');const next=await validateExport(result,request);await guard();checkAccount(config);batch=next;});
+ log('ACQUIRE_OK',{records:batch.records,excluded:batch.excluded,outside:batch.outside,threads:batch.threads});show(batch.records+' records · '+batch.excluded+' excluded · '+batch.outside+' outside window · '+batch.threads+' threads. Coverage not certified. Download does not mark imported.');
+ }catch(error){batch=null;const code=['account','config','search','timestamp','identity','template','limit','expired','transport'].includes(error?.code)?error.code:'validation';log('ACQUIRE_ERROR',{reason:job.cancelled?'cancelled':code});show(job.cancelled?'Cancelled. No export.':'Stopped ('+code+'). No export; use manual acquisition.')}
  finally{if(active===job)active=null;sync()}
  });
- el('cancel').addEventListener('click',e=>{if(e.isTrusted&&active){active.cancelled=true;batch=null;show('Cancelling…');sync()}});
- el('download').addEventListener('click',e=>{if(!e.isTrusted)return;rail?.refresh();if(el('download').disabled)return;try{checkAccount({account:account.value.trim()})}catch{batch=null;sync();show('Account changed. No export.');return}const url=URL.createObjectURL(new Blob([batch.text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='paypower-acquisition.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);show('Download initiated. Import privately into PayPower; no coverage checkpoint changed.')});
+ el('cancel').addEventListener('click',e=>{if(e.isTrusted&&active){active.cancelled=true;batch=null;log('CANCEL');show('Cancelling…');sync()}});
+ el('download').addEventListener('click',e=>{if(!e.isTrusted)return;refreshIdentity();if(el('download').disabled)return;try{checkAccount({account:account.value.trim()})}catch{batch=null;sync();show('Account changed. No export.');return}const url=URL.createObjectURL(new Blob([batch.text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='paypower-acquisition.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('RECORD_EXPORT',{reason:'json'});show('Download initiated. Import privately into PayPower; no coverage checkpoint changed.')});
  el('clear').addEventListener('click',e=>{if(!e.isTrusted||active||loading)return;epoch++;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Session cleared.');sync()});
- const invalidateAccount=()=>{epoch++;if(active)active.cancelled=true;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Account changed. Session cleared.');sync()};
- rail=mountExtractorRail(host,panel,{accountChanged:invalidateAccount,isBusy:()=>!!active,onVisibility:()=>{}});
- el('toggle').addEventListener('click',e=>{if(e.isTrusted)rail.close()});
- if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Show or hide PayPower extractor',rail.toggle);
- window.addEventListener('pagehide',()=>{invalidateAccount();rail.destroy()},{once:true});
+ const invalidateAccount=()=>{log('ACCOUNT_CHANGE');epoch++;if(active)active.cancelled=true;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Account changed. Session cleared.');sync()};
+ refreshIdentity();
+ const refreshUI=()=>{refreshIdentity();if(!float.host.isConnected&&document.body){document.body.append(float.host);log('FLOAT_RESTORE',{reason:'mounted'})}if(!mirror.isConnected&&document.body)document.body.append(mirror);if(!host.isConnected&&document.body)document.body.append(host)};
+ let refreshTimer=0;accountObserver=new MutationObserver(records=>{if(records.some(r=>r.type==='attributes'||[...r.addedNodes,...r.removedNodes].some(n=>n===float.host||n===host||n===mirror||n.nodeType===1&&(n.matches?.('[aria-label^="Google Account"]')||n.querySelector?.('[aria-label^="Google Account"]'))))&&!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=0;refreshUI()},80)});
+ accountObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label']});
+ window.addEventListener('hashchange',refreshUI);window.addEventListener('focus',refreshUI);
+ log('NATIVE_INIT');try{rail=mountExtractorRail(host,panel,{accountChanged:()=>{refreshIdentity()},isBusy:()=>!!active,onVisibility:visibility,log,onFailure:()=>{rail=null;setFloating(true);positionFloat()},preferFloating:setFloating});if(rail.failed())rail=null}catch{log('NATIVE_ERROR',{reason:'init'});rail=null}
+ el('toggle').addEventListener('click',e=>{if(e.isTrusted)closePanel()});
+ host.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&floating){e.stopImmediatePropagation();closePanel()}},true);
+ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Show or hide PayPower extractor',()=>togglePanel());
+ window.addEventListener('pagehide',()=>{log('LIFECYCLE',{reason:'pagehide'});invalidateAccount();rail?.destroy();accountObserver.disconnect();clearTimeout(refreshTimer);window.removeEventListener('hashchange',refreshUI);window.removeEventListener('focus',refreshUI);diag.flush()},{once:true});
  sync();
  };
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
