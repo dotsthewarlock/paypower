@@ -27,7 +27,7 @@ def check_build():
  for path,info in MANIFEST['assets'].items():
   body=(A/path).read_bytes()
   assert hashlib.sha256(body).hexdigest()==info['sha256']
-  assert hashlib.sha1(b'blob '+str(len(body)).encode()+b'\\0'+body).hexdigest()==info['gitSha']
+  assert hashlib.sha1(b'blob '+str(len(body)).encode()+bytes(1)+body).hexdigest()==info['gitSha']
  assert "connect-src 'none'" in (A/'index.html').read_text()
 check_build()
 with tempfile.TemporaryDirectory() as tmp:
