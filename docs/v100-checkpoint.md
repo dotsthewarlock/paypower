@@ -1,0 +1,7 @@
+# PayPower v1.0.0 implementation checkpoint
+
+Authorized controlled clean-slate refactor (M0–M9, T01–T24, G1–G8). Protected main d94a7ad11ca7930fa9794fb1a89af84229aa76cd; Pages 2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430; extractor candidate eaae59a6850ff1d6eb4f4fdbbd113f5045a00b4c. No historical storage reads/writes/deletions in new runtime after cutover; preserve old namespace and independent private backup. No cloud, automatic sync, new Gmail authorization, native extractor deployment or financial policy changes.
+
+Foundation batch: acquisition contract corrected for clean slate; exact coverage and source identity, evidence normalization/union/conflict inspection, synthetic tests and isolated hosted workflow. This is not the active importer. No production promotion. Workspace schema and typed decisions/event association, localStorage service, cross-device merge, financial projection and equivalence, stateless extractor, legacy retirement, PWA/browser validation, exact packaging and recovery remain outstanding. Full backup availability is an explicit pre-cutover gate, not established by repository checks. No claim of completion or gate passage until exact evidence is recorded.
+
+Next: finalize workspace schema and stable event/decision conflict model; use evidence set as authoritative inputs, preserve financial engine and policy unchanged. Source-identity equivalence across Gmail producers, secret exclusion, capacity and private operational acceptance still require evidence. All earlier release/security holds retained outside authorized v1 scope.

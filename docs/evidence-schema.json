@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:paypower:evidence:1",
-  "title": "PayPower evidence v1 (candidate contract)",
+  "title": "PayPower immutable evidence v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,7 +35,9 @@
           "from",
           "through",
           "folders",
-          "search_complete"
+          "search_complete",
+          "query",
+          "counts"
         ],
         "properties": {
           "provider": {
@@ -71,6 +73,49 @@
           },
           "search_complete": {
             "type": "boolean"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "matched",
+              "retained",
+              "excluded",
+              "inaccessible",
+              "parse_failed"
+            ],
+            "properties": {
+              "matched": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "retained": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "excluded": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "inaccessible": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "parse_failed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              }
+            }
           }
         }
       }
