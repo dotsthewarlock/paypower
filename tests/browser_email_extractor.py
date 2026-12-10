@@ -77,6 +77,14 @@ with tempfile.TemporaryDirectory() as temp:
             # Menu route available independently of full panel.
             page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-recovery')).to_be_hidden()
             page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-recovery')).to_be_visible()
+            # Shadow DOM unavailable: plain native-button fallback and persistent recovery.
+            page.goto('https://mail.google.com/mail/u/0/')
+            page.evaluate("()=>{Element.prototype.attachShadow=function(){throw new DOMException('Synthetic unsupported','NotSupportedError')}}")
+            page.evaluate(bundle)
+            expect(page.locator('#pp-email-bootstrap')).to_have_attribute('data-state','failed')
+            page.locator('#pp-email-floating button').click()
+            expect(page.locator('#pp-email-recovery textarea')).to_have_value(__import__('re').compile('unsupported'))
+            page.screenshot(path=str(visual/'light-dom-recovery.png'))
             # Startup rail appears after the old 15 s timeout, then finishes by attribute-only changes.
             mode['value']='normal';page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("""()=>{const rail=document.querySelector('#synthetic-rail');window.delayedRail=rail;rail.remove();setTimeout(()=>{rail.querySelector('.brC-aT5-aOt-awd-avS').style.display='block';rail.querySelector('.brC-aT5-aOt-awd-avS').setAttribute('aria-hidden','false');document.body.append(rail)},16000)}""")

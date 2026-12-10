@@ -381,13 +381,14 @@ function ppStartSweep(diag,menuReady,bootNode){
   root.append(child);parent.append(h);return child;
  }
  function measure(el){if(!el)return {};const r=el.getBoundingClientRect(),s=getComputedStyle(el);let visible=el.isConnected&&r.width>0&&r.height>0&&r.right>0&&r.bottom>0&&r.left<innerWidth&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0;return {attached:Number(el.isConnected),visible:Number(visible),width:r.width,height:r.height,x:r.x,y:r.y}}
- function finish(id,reason,metrics={}){if(!pending.delete(id))return;const data={probe:id,reason,...metrics,duration:performance.now()-begin};results.set(id,data);diag.log('PROBE_RESULT',data);safe(update)}
+ function finish(id,reason,metrics={}){if(!pending.delete(id))return;const data={probe:id,reason,...metrics,duration:performance.now()-begin};results.set(id,data);safe(()=>nodes.get(id)?.setAttribute('data-result',reason));diag.log('PROBE_RESULT',data);safe(update)}
  function run(id,fn){if(stopped||!pending.has(id))return;if(performance.now()>=deadline)return;diag.log('PROBE_START',{probe:id});try{const v=fn();const m=v instanceof Element?measure(v):{};finish(id,m.attached!==undefined&&!m.visible?'hidden':v===false?'failed':'ok',m)}catch(e){finish(id,e?.name==='ProbeMissing'?'missing':ppErrorKind(e))}}
- function later(id,ms,fn){const t=setTimeout(()=>{timers.delete(t);run(id,fn)},ms);timers.add(t)}
- function listen(id,target,event,fn){const callback=()=>run(id,fn);target.addEventListener(event,callback,{once:true});cleanups.push(()=>target.removeEventListener(event,callback))}
- function stop(reason='timeout'){if(stopped)return;stopped=true;for(const t of timers)clearTimeout(t);for(const f of cleanups)safe(f);for(const id of [...pending])finish(id,reason);for(const [id,node] of nodes){diag.log('PROBE_FINAL',{probe:id,...measure(node),reason:node.isConnected?'mounted':'detached'});safe(()=>node.remove())}diag.log('SWEEP_END',{reason,records:results.size});safe(update);diag.flush()}
+ function later(id,ms,fn){try{const t=setTimeout(()=>{timers.delete(t);run(id,fn)},ms);timers.add(t)}catch(e){finish(id,ppErrorKind(e))}}
+ function listen(id,target,event,fn){try{const callback=()=>run(id,fn);target.addEventListener(event,callback,{once:true});cleanups.push(()=>target.removeEventListener(event,callback))}catch(e){finish(id,ppErrorKind(e))}}
+ function stop(reason='timeout'){if(stopped)return;stopped=true;for(const t of timers)clearTimeout(t);for(const f of cleanups)safe(f);for(const id of [...pending])finish(id,reason);for(const [id,node] of nodes){safe(()=>diag.log('PROBE_FINAL',{probe:id,...measure(node),reason:node.isConnected?'mounted':'detached'}));safe(()=>node.remove())}diag.log('SWEEP_END',{reason,records:results.size});safe(update);diag.flush()}
  if(!diag.snapshot().enabled)return {stop:()=>{}};
  diag.log('SWEEP_START',{records:24});try{status=ppNode('span',{id:'pp-email-probe-status',role:'status'},'PP DX 0/24');status.style.cssText='position:fixed;left:64px;bottom:84px;z-index:2147482999;padding:2px 4px;background:#e7f0fc;color:#173a62;font:10px monospace;pointer-events:none';(document.body||document.documentElement).append(status)}catch{}
+ const timer=setTimeout(()=>stop(),Math.max(0,deadline-performance.now()));timers.add(timer);
  const body=()=>document.body, mark=(id,kind='text',iso='light',style='inline')=>marker(id,body(),kind,iso,style);
  run(1,()=>mark(1));if(document.readyState==='loading')listen(2,document,'DOMContentLoaded',()=>mark(2));else run(2,()=>mark(2));
  later(3,250,()=>mark(3));listen(4,window,'hashchange',()=>mark(4));
@@ -400,7 +401,6 @@ function ppStartSweep(diag,menuReady,bootNode){
  try{const mo=new MutationObserver(()=>{mo.disconnect();run(21,()=>mark(21))});mo.observe(bootNode,{attributes:true});cleanups.push(()=>mo.disconnect());bootNode.setAttribute('data-probe-trigger','1')}catch(e){finish(21,ppErrorKind(e))}
  try{const ro=new ResizeObserver(()=>{ro.disconnect();run(22,()=>mark(22))});ro.observe(bootNode);cleanups.push(()=>ro.disconnect())}catch(e){finish(22,ppErrorKind(e))}
  run(23,()=>menuReady);run(24,()=>{diag.flush();return diag.snapshot().persistence==='gm'&&typeof GM_getValue==='function'&&GM_getValue(PP_DIAG_KEY,null)?.events?.some(e=>e.code==='SWEEP_START')===true});
- const timer=setTimeout(()=>stop(),Math.max(0,deadline-performance.now()));timers.add(timer);
  return {stop};
 }
 
@@ -410,14 +410,14 @@ function ppBootstrap(){
  const diag=createPPDiagnostics(s=>{const txt=JSON.stringify(s,null,2);if(mirror)mirror.textContent=txt;if(view)view.value=txt;if(listener)listener(s)});
  const log=diag.log;log('BOOT',{reason:document.readyState,viewportWidth:innerWidth,viewportHeight:innerHeight});diag.flush();
  const root=()=>document.body||document.documentElement;
- function recover(){
+ function recover(){try{
   let box=document.getElementById('pp-email-recovery');if(box){box.hidden=!box.hidden;diag.flush();return}
   box=ppNode('section',{id:'pp-email-recovery','aria-label':'PayPower bootstrap recovery'});box.style.cssText='position:fixed;left:12px;bottom:60px;width:min(344px,calc(100vw - 24px));max-height:calc(100vh - 72px);overflow:auto;padding:12px;background:#fff;color:#202124;border:1px solid #7891ad;border-radius:10px;z-index:2147483002;font:13px system-ui;box-sizing:border-box';
   view=ppNode('textarea',{readonly:'',rows:'10','aria-label':'Sanitized bootstrap diagnostics'});view.style.cssText='box-sizing:border-box;width:100%;font:11px monospace';const result=ppNode('p',{role:'status'});
   const button=(label,fn)=>{const b=ppNode('button',{type:'button'},label);b.addEventListener('click',e=>{if(e.isTrusted)fn()});return b};
   const download=format=>{try{diag.flush();const txt=JSON.stringify(diag.snapshot());const url=URL.createObjectURL(new Blob([format==='zip'?ppDiagnosticZip(txt):txt],{type:format==='zip'?'application/zip':'application/json'}));const a=ppNode('a',{href:url,download:'paypower-diagnostics.'+format});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);result.textContent='Download initiated.'}catch{result.textContent='Export failed.'}};
   box.append(ppNode('strong',{},'PayPower v0.1.4 · Startup diagnostics'),ppNode('p',{},'Independent recovery; no financial actions.'),view,button('Copy',async()=>{try{diag.flush();await navigator.clipboard.writeText(diag.text());result.textContent='Copied.'}catch{view.focus();view.select();result.textContent='Select and copy the log.'}}),button('JSON',()=>download('json')),button('ZIP',()=>download('zip')),button('Clear',()=>diag.clear()),button('Enable / disable',()=>{diag.enable(!diag.snapshot().enabled);if(!diag.snapshot().enabled)sweep?.stop('cancelled')}),button('Close',()=>box.hidden=true),result);root().append(box);diag.flush();
- }
+ }catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:7});diag.flush()}}
  try{if(typeof GM_registerMenuCommand==='function'){GM_registerMenuCommand('PayPower bootstrap diagnostics',recover);GM_registerMenuCommand('Show or hide PayPower extractor',()=>action?action():recover());menuReady=true}}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:1})}
  try{mirror=ppNode('pre',{id:'pp-email-diagnostics',hidden:'','aria-hidden':'true'});root().append(mirror);diag.flush()}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:2})}
  try{float=mountPPFloat(b=>action?action(b):recover());log('FLOAT_MOUNT',{reason:'mounted'})}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:3});try{const h=ppNode('div',{id:'pp-email-floating'}),b=ppNode('button',{type:'button','aria-label':'Open PayPower extractor'},'PP');h.style.cssText='position:fixed;left:12px;bottom:12px;z-index:2147483001';h.append(b);root().append(h);b.addEventListener('click',e=>{if(e.isTrusted){action?action(b):recover()}});float={host:h,button:b};log('FLOAT_MOUNT',{reason:'mounted'})}catch(e2){log('BOOT_ERROR',{reason:ppErrorKind(e2),stage:4})}}
