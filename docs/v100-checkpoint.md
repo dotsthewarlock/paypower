@@ -9,3 +9,5 @@ Next: finalize workspace schema and stable event/decision conflict model; use ev
 ## Workspace foundation successor
 
 First hosted run 48623999777: evidence tests 6/6 passed; baseline failures were missing historical Git objects in shallow checkout. Corrected checkout at 67d2749df45bb2524f9fee769ed6eb6d9e24f36a; run 48624132169 succeeded. Workspace contract, typed decision DAGs, stable source-anchored event IDs, full backup union, source conflict preservation and one-key locked persistence are added in the next candidate. Event and configuration registers are logical projections to avoid redundant persistent copies. Not connected to production UI. Financial projection, source identity across producers, actual capacity, recovery and full acceptance remain outstanding.
+
+Workspace foundation hosted validation run 48624637403: 6/6 targeted, 227/227 full regression passed. The next candidate adds pure financial projection and stateless producer core with synthetic equivalence, duplicates, ambiguous fee, notice and extraction tests. Native Gmail DOM source identity, UI integration and full release gates remain unverified.
