@@ -50,9 +50,40 @@ with tempfile.TemporaryDirectory() as temp:
                 expect(page.locator('#pp-email-extractor #catalog-status')).to_contain_text('1 known cards loaded')
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
+            # Startup rail appears after the old 15 s timeout, then finishes by attribute-only changes.
+            mode['value']='normal';page.goto('https://mail.google.com/mail/u/0/')
+            page.evaluate("""()=>{const rail=document.querySelector('#synthetic-rail');window.delayedRail=rail;rail.remove();setTimeout(()=>{rail.querySelector('.brC-aT5-aOt-awd-avS').style.display='block';rail.querySelector('.brC-aT5-aOt-awd-avS').setAttribute('aria-hidden','false');document.body.append(rail)},16000)}""")
+            page.add_script_tag(content=bundle)
+            expect(page.locator('#pp-email-extractor')).to_be_hidden()
+            expect(page.locator('#synthetic-rail')).to_be_attached(timeout=22000)
+            expect(page.locator('#pp-email-rail')).to_have_count(0)
+            page.evaluate("""()=>{const loader=document.querySelector('.brC-aT5-aOt-awd-avS');loader.style.display='none';loader.setAttribute('aria-hidden','true')}""")
+            expect(page.locator('#pp-email-rail button')).to_be_visible(timeout=5000)
+            assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-awd-avS')")
+            page.screenshot(path=str(visual/'late-ready.png'))
+            # Transient fit rejection: usable rail but too short to fit after native cells.
+            page.goto('https://mail.google.com/mail/u/0/')
+            page.evaluate("()=>{document.querySelector('#synthetic-rail').style.height='180px'}")
+            page.add_script_tag(content=bundle)
+            page.wait_for_timeout(500)
+            expect(page.locator('#pp-email-rail')).to_have_count(0)
+            page.evaluate("()=>{document.querySelector('#synthetic-rail').style.height=''}")
+            expect(page.locator('#pp-email-rail button')).to_be_visible(timeout=5000)
+            # Existing launcher is removed while loading, then recovered without duplicate.
+            page.evaluate("()=>{document.querySelector('.brC-aT5-aOt-awd-avS').style.display='block'}")
+            expect(page.locator('#pp-email-rail')).to_have_count(0)
+            page.evaluate("()=>{document.querySelector('.brC-aT5-aOt-awd-avS').style.display='none'}")
+            expect(page.locator('#pp-email-rail button')).to_be_visible(timeout=5000)
+            # Optional loader absent: retain separator fallback.
+            page.goto('https://mail.google.com/mail/u/0/')
+            page.evaluate("()=>document.querySelector('.brC-aT5-aOt-awd-avS').remove()")
+            page.add_script_tag(content=bundle)
+            expect(page.locator('#pp-email-rail button')).to_be_visible(timeout=5000)
+            assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-axR')")
+            print('PASS: late rail, attribute-only readiness, transient fit recovery, loading transition, optional loader')
             setup('normal');page.screenshot(path=str(visual/'ready.png'))
             launcher=page.locator('#pp-email-rail button')
-            assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-axR[role=separator]')")
+            assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-awd-avS[role=presentation]')&&e.previousElementSibling.previousElementSibling.matches('.brC-aT5-aOt-axR[role=separator]')")
             assert page.locator('#pp-email-rail').bounding_box()['width']==56
             assert page.locator('#pp-email-rail').bounding_box()['height']==56
             assert launcher.bounding_box()['width']==40 and launcher.bounding_box()['height']==40

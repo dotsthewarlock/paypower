@@ -1,8 +1,10 @@
 // Independently owned Gmail rail adapter. No private Gmail APIs or native event synthesis.
 function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
- const marker='pp-email-rail',selector='.brC-aT5-aOt-axR[role="separator"]';
+ const marker='pp-email-rail',selector='.brC-aT5-aOt-axR[role="separator"]',loaderSelector='.brC-aT5-aOt-awd-avS[role="presentation"]';
+ const DISCOVERY_MS=60000,SETTLE_MS=160;
  let open=false,stopped=false,scheduled=0,discoveryTimer=0,anchor=null,observer=null,accountObserver=null;
- let discoveryUntil=Date.now()+15000,accountKey=null,accountSeen=false,nativeSelected=null;
+ let discoveryUntil=Date.now()+DISCOVERY_MS,accountKey=null,accountSeen=false,nativeSelected=null;
+ let railResize=null,observedRail=null,settleTimer=0,readySince=0,readyAnchor=null,readyAfter=null,readyGeometry='',fitRejected=false;
  const cell=document.createElement('div');cell.id=marker;cell.style.cssText='width:56px;height:56px;flex:0 0 56px;position:relative;display:grid;place-items:center;box-sizing:border-box';
  const root=cell.attachShadow({mode:'open'}),style=document.createElement('style');
  style.textContent='button{box-sizing:border-box;border:0;border-radius:50%;width:40px;height:40px;padding:10px;display:grid;place-items:center;background:transparent;color:var(--pp-rail-ink,#444746);cursor:pointer}button:hover{background:var(--pp-rail-hover,#e9eef6)}button[aria-expanded=true]{background:var(--pp-rail-active,#dde3ea)}button:focus-visible{outline:2px solid var(--gm3-sys-color-primary,#0b57d0);outline-offset:2px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}@media(forced-colors:active){button:focus-visible{outline-color:Highlight}}';
@@ -35,15 +37,20 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
   else{accountKey=next;accountSeen=true}
  }
  function schedule(){if(!stopped&&!scheduled)scheduled=setTimeout(()=>{scheduled=0;reconcile()},80)}
- function restart(){discoveryUntil=Date.now()+15000;reconcile()}
+ function restart(){discoveryUntil=Date.now()+DISCOVERY_MS;fitRejected=false;reconcile()}
+ function resetReadiness(){clearTimeout(settleTimer);settleTimer=0;readySince=0;readyAnchor=null;readyAfter=null;readyGeometry='';fitRejected=false}
+ function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;reconcile()},ms)}
  function observe(){
   observer?.disconnect();accountObserver?.disconnect();
-  observer=new MutationObserver(schedule);accountObserver=new MutationObserver(schedule);
+  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
   // Observe direct children of the rail and its ancestors, not the message subtree.
+  clearTimeout(discoveryTimer);discoveryTimer=0;
+  const target=anchor?.isConnected?anchor.parentElement:null;
+  if(target!==observedRail){railResize?.disconnect();observedRail=target;if(target&&typeof ResizeObserver==='function'){railResize=new ResizeObserver(()=>{fitRejected=false;schedule()});railResize.observe(target)}}
   if(anchor?.isConnected){
    observer.observe(anchor.parentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','aria-hidden','class','style']});
    for(let e=anchor.parentElement.parentElement;e;e=e.parentElement)observer.observe(e,{childList:true,attributes:true,attributeFilter:['aria-hidden','class','style']});
-  }else if(Date.now()<discoveryUntil){observer.observe(document.body,{childList:true,subtree:true});clearTimeout(discoveryTimer);discoveryTimer=setTimeout(()=>{if(!anchor)observer?.disconnect()},Math.max(0,discoveryUntil-Date.now()))}
+  }else if(Date.now()<discoveryUntil){observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-hidden','class','style','role']});discoveryTimer=setTimeout(()=>{discoveryTimer=0;reconcile()},Math.max(0,discoveryUntil-Date.now()))}
   else {observer.observe(document.body,{childList:true});}
   for(const e of document.querySelectorAll('[aria-label^="Google Account"]')){
    accountObserver.observe(e,{attributes:true,attributeFilter:['aria-label','aria-hidden','class','style']});
@@ -53,14 +60,30 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
  function reconcile(){
   if(stopped)return;
   refreshAccount();
-  const candidates=[...document.querySelectorAll(selector)].filter(e=>visible(e)&&e.parentElement.querySelector(':scope > [role="tab"][aria-label]'));
-  const next=candidates.length===1?candidates[0]:null;
-  if(next!==anchor){anchor=next;if(!anchor){cell.remove();nativeSelected=null;discoveryUntil=Date.now()+15000;}}
+  // Discover the structural rail even while its geometry is temporarily unavailable.
+  const candidates=[...document.querySelectorAll(selector)].filter(e=>e.parentElement.querySelector(':scope > [role="tab"][aria-label]'));
+  const shown=candidates.filter(visible);
+  const next=shown.length===1?shown[0]:shown.length===0&&candidates.length===1?candidates[0]:null;
+  if(next!==anchor){if(anchor&&!next)discoveryUntil=Date.now()+DISCOVERY_MS;anchor=next;cell.remove();nativeSelected=null;resetReadiness()}
   if(anchor){
-   if(anchor.nextElementSibling!==cell)anchor.after(cell);
+   const loaders=[...anchor.parentElement.querySelectorAll(':scope > '+loaderSelector)];
+   const loader=loaders.length===1?loaders[0]:null;
+   const after=loader||anchor;
+   const r=anchor.parentElement.getBoundingClientRect();
+   const loaderReady=loaders.length<=1&&(!loader||getComputedStyle(loader).display==='none');
+   const railReady=visible(anchor)&&visible(anchor.parentElement)&&r.width>=40&&r.height>=56;
+   // Readiness is optional-loader aware; never require the temporary Gmail ID.
+   if(!loaderReady||!railReady){cell.remove();resetReadiness()}
+   else{
+    const geometry=[r.left,r.top,r.width,r.height].map(n=>Math.round(n)).join(',');
+    if(readyAnchor!==anchor||readyAfter!==after||readyGeometry!==geometry){resetReadiness();readyAnchor=anchor;readyAfter=after;readyGeometry=geometry;readySince=Date.now()}
+    if(cell.isConnected||Date.now()-readySince>=SETTLE_MS){
+     if(!fitRejected&&after.nextElementSibling!==cell)after.after(cell);
+    }else defer(Math.max(1,SETTLE_MS-(Date.now()-readySince)));
+   }
    const dark=!!anchor.closest('.brC-aMv-auO'),colors=dark?['#fff','rgba(255,255,255,.12)','rgba(255,255,255,.24)']:['var(--gm3-sys-color-on-surface-variant,#444746)','var(--gm3-sys-color-surface-container-high,#e9eef6)','var(--gm3-sys-color-surface-container-highest,#dde3ea)'];
    ['ink','hover','active'].forEach((k,i)=>{const key='--pp-rail-'+k;if(cell.style.getPropertyValue(key)!==colors[i])cell.style.setProperty(key,colors[i])});
-   if(!fits()){cell.remove();anchor=null;discoveryUntil=0;}
+   if(cell.isConnected&&!fits()){cell.remove();fitRejected=true;/* Wait for an actual layout/DOM event; never abandon the structural anchor. */}
    const selected=anchor?.parentElement.querySelector(':scope > [role="tab"][aria-selected="true"]')??null;
    if(open&&selected&&selected!==nativeSelected)setOpen(false);nativeSelected=selected;
   }
@@ -72,7 +95,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility}){
  button.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted)toggle()});
  document.addEventListener('click',nativeClick,true);window.addEventListener('hashchange',restart);window.addEventListener('resize',restart);window.addEventListener('focus',restart);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.isTrusted){e.stopPropagation();setOpen(false,{restore:true})}});
- function destroy(){stopped=true;clearTimeout(scheduled);clearTimeout(discoveryTimer);observer?.disconnect();accountObserver?.disconnect();document.removeEventListener('click',nativeClick,true);window.removeEventListener('hashchange',restart);window.removeEventListener('resize',restart);window.removeEventListener('focus',restart);cell.remove();setOpen(false)}
+ function destroy(){stopped=true;clearTimeout(scheduled);clearTimeout(discoveryTimer);clearTimeout(settleTimer);observer?.disconnect();accountObserver?.disconnect();railResize?.disconnect();document.removeEventListener('click',nativeClick,true);window.removeEventListener('hashchange',restart);window.removeEventListener('resize',restart);window.removeEventListener('focus',restart);cell.remove();setOpen(false)}
  reconcile();
  return {toggle,close:()=>setOpen(false,{restore:true}),refresh:refreshAccount,destroy};
 }
