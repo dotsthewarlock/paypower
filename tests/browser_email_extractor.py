@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory() as temp:
                 assert row['fingerprint']==hashlib.sha256(payload.encode()).hexdigest(),row
             assert result['coverage'][0]['complete'] is False
             for forbidden in ['987654','Synthetic private merchant','owner@example.test','issuer@example.test']:assert forbidden not in text
-            assert page.evaluate('()=>localStorage.length===0&&Object.keys(sessionStorage).every(k=>k==='mock-gm:pp.email.diagnostics.v1')')
+            assert page.evaluate("()=>localStorage.length===0&&Object.keys(sessionStorage).every(k=>k==='mock-gm:pp.email.diagnostics.v1')")
             for scenario,code in [('wrong','account'),('sender','search'),('timestamp','timestamp')]:
                 setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
             setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden();launcher.click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
