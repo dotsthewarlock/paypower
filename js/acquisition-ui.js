@@ -4,11 +4,9 @@ export function createAcquisitionUI({getSource,ready,commit,changed}){
  let secret=null,active=null,starting=false,attempt=null,success=null;
  const local=window===window.top&&location.origin+location.pathname===ACQ_TARGET;
  const show=s=>{status.textContent=s};
- const localTime=stamp=>stamp?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',dateStyle:'medium',timeStyle:'short'}).format(new Date(stamp))+' ET':'not available';
  function sync(){
   const current=getSource().coverage.filter(c=>c.source==='email').map(c=>c.through).sort().at(-1);
-  history.textContent='Email evidence through: '+localTime(current)+' · coverage not certified'+(attempt?' · last attempt '+localTime(attempt):'')+(success?' · last acknowledged import '+localTime(success):'');
-  $('acq-actions').hidden=!local;cancel.hidden=!active||active.phase!=='waiting';
+  history.textContent='Email query through: '+(current??'none')+' · coverage not certified'+(attempt?' · last attempt '+attempt:'')+(success?' · last acknowledged import '+success:'');
   pair.disabled=!local||Boolean(active)||starting;keyInput.disabled=pair.disabled;forget.disabled=!secret||Boolean(active)||starting;
   run.disabled=!local||!secret||!ready()||Boolean(active)||starting;cancel.disabled=!active||active.phase!=='waiting';
  }
