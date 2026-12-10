@@ -59,17 +59,21 @@ export async function extractEmailObservation(message){
 }
 export async function buildEvidencePackage({messages,coverage,producer,exported_at}){
  if(!Array.isArray(messages)||messages.length>20000)fail('Invalid acquisition list');
- const observations=[],counts={matched:messages.length,retained:0,excluded:0,inaccessible:0,parse_failed:0},failures=[];
+ const observations=[],counts={matched:0,retained:0,excluded:0,inaccessible:0,parse_failed:0},failures=[];let outside=0,uncertainTime=false;
  const seen=new Set();
  for(const m of messages){
   if(!m||typeof m.message_id!=='string'||!m.message_id||m.mailbox_key!==coverage.mailbox_key||m.provider!==coverage.provider||seen.has(m.message_id))fail('Acquisition source identity missing, foreign or repeated');
   seen.add(m.message_id);
+  const time=typeof m.email_timestamp==='string'?Date.parse(m.email_timestamp):NaN;
+  if(Number.isFinite(time)&&(time<Date.parse(coverage.from)||time>=Date.parse(coverage.through))){outside++;continue}
+  counts.matched++;
+  if(!Number.isFinite(time))uncertainTime=true;
   if(m.inaccessible===true){counts.inaccessible++;failures.push({message_id:m.message_id,reason:'inaccessible'});continue}
   try{const r=await extractEmailObservation(m);counts[r.status]++;if(r.status==='retained')observations.push(r.observation)}
   catch{counts.parse_failed++;failures.push({message_id:m.message_id,reason:'parse_failed'})}
  }
- const packet={format:'paypower.evidence.v1',coverage:[{...coverage,counts,search_complete:coverage.search_complete===true&&counts.inaccessible===0&&counts.parse_failed===0}],observations};
+ const packet={format:'paypower.evidence.v1',coverage:[{...coverage,counts,search_complete:coverage.search_complete===true&&!uncertainTime&&counts.inaccessible===0&&counts.parse_failed===0}],observations};
  if(producer!==undefined)packet.producer=producer;if(exported_at!==undefined)packet.exported_at=exported_at;
  await normalizeEvidence(packet);
- return {packet,failures};
+ return {packet,failures,outside};
 }

@@ -1,4 +1,4 @@
-import {empty} from './model.js';
+import {empty} from './financial-model.js';
 import {freshEvidenceWorkspace,parseEvidenceWorkspace,importEvidencePackage,mergeEvidenceWorkspaces,appendEvidenceDecisions,decisionGraph,decisionStream,WORKSPACE_KEY,encodeEvidenceWorkspace} from './evidence-workspace.js';
 import {createWorkspaceStore} from './evidence-persistence.js';
 import {projectEvidenceWorkspace,projectionBasis} from './evidence-projection.js';
@@ -8,7 +8,7 @@ import {readImportText} from './zip-import.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
 import {prospectiveAccountEvents as accountEvents,createProspectiveEvaluation as createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderRecords,renderManagement,renderPlanningSettings} from './views.js';
-import {defaults,validateSettings} from './settings.js';
+import {defaults,validateSettings} from './settings-model.js';
 const byId=id=>document.getElementById(id);
 const file=byId('file'),navigation=[...document.querySelectorAll('nav button[data-view]')];
 let bundle=freshEvidenceWorkspace(),view={data:empty(),profiles:[],settings:defaults(),issues:[],review:[],blocked:false};

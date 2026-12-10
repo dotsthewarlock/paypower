@@ -1,6 +1,6 @@
 // Pure, bounded anchor reconstruction. Never replaces financial evidence with
 // a preferred witness. No DOM, storage, wall-clock, network or source mutation.
-import {isPosted,isMoney} from './model.js';
+import {isPosted,isMoney} from './financial-model.js';
 import {ADAPTIVE_MODEL,FINANCIAL_LIMITS} from './contracts.js';
 const H=3600000,D=24*H;
 const cfg=ADAPTIVE_MODEL.inference,threshold=cfg.stabilization.consecutive_high_confidence_successes;

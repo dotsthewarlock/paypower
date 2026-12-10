@@ -1,9 +1,9 @@
 // Derived engine inputs only. Never writes evidence, identities or decisions.
 import {workspaceAnchors,decisionGraph} from './evidence-workspace.js';
 import {evidenceHash} from './evidence.js';
-import {empty,normalizeRecord,isPosted,isPending} from './model.js';
+import {empty,projectRecord,isPosted,isPending} from './financial-model.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
-import {defaults,validateSettings} from './settings.js';
+import {defaults,validateSettings} from './settings-model.js';
 const cmp=(a,b)=>a<b?-1:a>b?1:0;
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fail=m=>{throw Error(m)};
@@ -95,6 +95,9 @@ export async function projectEvidenceWorkspace(w){
    if(!next||next.account_id!==current.account_id){issue('card_replacement_conflict',c.card_id,'Replacement card must exist in the same account');break}current=next;
   }
  }
+ const activeSuffixes=new Map();
+ for(const c of cards.filter(activeCard)){const a=activeSuffixes.get(c.card_last4)??[];a.push(c.card_id);activeSuffixes.set(c.card_last4,a)}
+ for(const [suffix,ids] of activeSuffixes)if(ids.length>1)issue('card_identity_review',suffix,'Multiple active registrations share a suffix; review physical identity before planning',true,ids);
  const alias=new Map();
  for(const id of events){
   let cursor=id,seen=new Set(),bad=false;
@@ -166,9 +169,8 @@ export async function projectEvidenceWorkspace(w){
  const records=[];
  for(const r of provisional.filter(r=>!blocked.has(r.id))){
   try{
-   const normalized=await normalizeRecord({card_id:r.card_id,card_last4:r.card_last4,type:r.type,amount_cents:r.amount_cents,reported_balance_cents:r.reported_balance_cents,occurred_at:r.occurred_at,timestamp_precision:r.timestamp_precision,posted:r.posted,evidence_status:r.evidence_status,scheduled_at:r.scheduled_at,scheduled_precision:r.scheduled_precision});
-   // The engine's transient fingerprint field is an event reference, not pp-fp-v1.
-   records.push({...normalized,fingerprint:r.id});
+   const normalized=projectRecord({card_id:r.card_id,card_last4:r.card_last4,type:r.type,amount_cents:r.amount_cents,reported_balance_cents:r.reported_balance_cents,occurred_at:r.occurred_at,timestamp_precision:r.timestamp_precision,posted:r.posted,evidence_status:r.evidence_status,scheduled_at:r.scheduled_at,scheduled_precision:r.scheduled_precision},r.id);
+   records.push(normalized);
   }catch(e){issue('invalid_projection',r.id,e.message)}
  }
  records.sort((a,b)=>cmp(a.occurred_at,b.occurred_at)||cmp(a.fingerprint,b.fingerprint));
@@ -184,7 +186,10 @@ export async function projectEvidenceWorkspace(w){
   resolutions.push({pending_fingerprint:root,status:r.status,posted_fingerprint:r.posted_event,evidence_status:'user',resolved_at});
  }
  const data={...empty(),cards,records,resolutions,coverage:w.evidence.coverage.filter(c=>c.search_complete).map(c=>({from:c.from,through:c.through,source:'email',complete:false}))};
- for(const c of w.evidence.coverage.filter(c=>!c.search_complete))issue('incomplete_search',c.mailbox_key,'Email query or retrieval was incomplete',false);
+ for(const c of w.evidence.coverage.filter(c=>!c.search_complete)){
+  const repaired=w.evidence.coverage.some(x=>x.search_complete&&x.provider===c.provider&&x.mailbox_key===c.mailbox_key&&x.query===c.query&&x.from<=c.from&&x.through>=c.through&&c.folders.every(f=>x.folders.includes(f)));
+  issue('incomplete_search',c.mailbox_key,repaired?'Earlier incomplete query has a complete covering retry':'Email query or retrieval was incomplete; retry the same scope before relying on recommendations',!repaired);
+ }
  const snapshots=[];
  for(const d of [...active.values()].filter(d=>d.kind==='upcoming')){
   const card_id=d.stream.slice('upcoming:'.length),v=d.value;

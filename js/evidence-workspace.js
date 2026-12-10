@@ -1,8 +1,8 @@
 // One evidence-first workspace. Event anchors and configuration are projections,
 // not duplicate persistent records. Durable user decisions form revision DAGs.
 import {emptyEvidence,normalizeEvidence,mergeEvidence,evidenceHash,evidenceConflicts,EVIDENCE_FORMAT,EVIDENCE_MAX_BYTES} from './evidence.js';
-import {normalizeCard} from './model.js';
-import {defaults,validateSettings} from './settings.js';
+import {normalizeCard} from './financial-model.js';
+import {defaults,validateSettings} from './settings-model.js';
 export const WORKSPACE_FORMAT='paypower.workspace.v1', WORKSPACE_KEY='paypower.evidence-workspace.v1';
 export const WORKSPACE_MAX_BYTES=EVIDENCE_MAX_BYTES, MAX_DECISIONS=20000, MAX_IMPORTS=10000;
 const fail=m=>{throw Error(m)};
@@ -140,6 +140,7 @@ async function referenceCheck(w){
  for(const d of w.decisions){
   const {prefix,target}=streamOf(d.stream);
   if(EVENT_STREAMS.includes(prefix)&&!events.has(target))fail('Unknown event anchor');
+  if(d.kind==='plan'&&!d.parents.length&&target!==await planAnchor(d.id))fail('Manual plan anchor must derive from creation UUID');
   if(prefix==='representation'&&!bySource.has(target))fail('Unknown source occurrence');
   if(['card','upcoming'].includes(prefix)&&!cards.has(target))fail('Unknown card reference');
   if(d.kind==='associate'&&!events.has(d.value))fail('Unknown associated event');
