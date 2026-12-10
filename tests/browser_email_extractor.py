@@ -35,13 +35,13 @@ with tempfile.TemporaryDirectory() as temp:
                     if mode['value']=='stall':data['messages'][0]['sender']='other@example.test'
                     html=fixture.replace('__PAYLOAD__',json.dumps(data,ensure_ascii=False).replace('</','<\\/')).replace('</body>',shell+'</body>')
                     if mode['value']=='stall':html=html.replace('window.addEventListener(\'hashchange\',render);render();','')
-                    r.fulfill(status=200,content_type='text/html; charset=utf-8',body=html);return
+                    r.fulfill(status=200,content_type='text/html; charset=utf-8',headers={'Content-Security-Policy':"require-trusted-types-for 'script'; trusted-types 'none'"},body=html);return
                 outbound.append(url);r.abort()
             ctx.route('**/*',route)
             page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
             ctx.add_init_script("""window.GM_registerMenuCommand=(name,fn)=>window.ppMenu=fn;window.GM_getValue=(k,d)=>{const v=sessionStorage.getItem('mock-gm:'+k);return v?JSON.parse(v):d};window.GM_setValue=(k,v)=>sessionStorage.setItem('mock-gm:'+k,JSON.stringify(v));Object.defineProperty(navigator,'clipboard',{value:{writeText:async v=>{window.copied=v}}});""")
             def setup(scenario):
-                mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.add_script_tag(content=bundle)
+                mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.evaluate(bundle)
                 expect(page.locator('#pp-email-extractor')).to_be_hidden()
                 page.locator('#pp-email-rail button').click()
                 page.locator('#pp-email-extractor #account').fill('owner@example.test')
@@ -50,10 +50,37 @@ with tempfile.TemporaryDirectory() as temp:
                 expect(page.locator('#pp-email-extractor #catalog-status')).to_contain_text('1 known cards loaded')
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
+            # Strict CSP is real: raw HTML sink must throw, not silently pass.
+            sweep_page=ctx.new_page();sweep_page.on('pageerror',lambda e:errors.append(str(e)))
+            sweep_page.goto('https://mail.google.com/mail/u/0/')
+            assert sweep_page.evaluate("""()=>{try{document.createElement('div').innerHTML='<b>test</b>';return false}catch(e){return e.name==='TypeError'}}""")
+            sweep_page.evaluate("()=>{const nav=document.createElement('nav');nav.setAttribute('role','navigation');document.body.append(nav)}")
+            sweep_page.evaluate(bundle)
+            expect(sweep_page.locator('#pp-email-bootstrap')).to_have_attribute('data-state','ready')
+            sweep_page.evaluate("()=>{location.hash='#probe-navigation'}")
+            expect(sweep_page.locator('#pp-email-probe-status')).to_contain_text('PP DX')
+            sweep_page.screenshot(path=str(visual/'probe-grid.png'))
+            # Real panel construction failure: early recovery must survive and export evidence.
+            page.goto('https://mail.google.com/mail/u/0/')
+            # Target the panel, not the earlier floating Shadow DOM construction.
+            broken_panel=bundle.replace("host.id='pp-email-extractor';host.hidden=true;document.body.append(host);", "host.id='pp-email-extractor';host.hidden=true;document.body.append(host);throw new TypeError('synthetic panel startup failure');",1)
+            assert broken_panel!=bundle
+            page.evaluate(broken_panel)
+            expect(page.locator('#pp-email-bootstrap')).to_have_attribute('data-state','failed')
+            expect(page.locator('#pp-email-floating button')).to_be_visible()
+            page.locator('#pp-email-floating button').click()
+            expect(page.locator('#pp-email-recovery textarea')).to_have_value(__import__('re').compile('BOOT_ERROR'))
+            page.screenshot(path=str(visual/'bootstrap-recovery.png'))
+            with page.expect_download() as evidence:page.locator('#pp-email-recovery').get_by_role('button',name='JSON',exact=True).click()
+            recovery_path=pathlib.Path(temp)/'bootstrap.json';evidence.value.save_as(recovery_path)
+            assert any(e['code']=='BOOT_ERROR' and e['data']['reason']=='type-error' and e['data']['stage']==6 for e in json.loads(recovery_path.read_text())['events'])
+            # Menu route available independently of full panel.
+            page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-recovery')).to_be_hidden()
+            page.evaluate('window.ppMenu()');expect(page.locator('#pp-email-recovery')).to_be_visible()
             # Startup rail appears after the old 15 s timeout, then finishes by attribute-only changes.
             mode['value']='normal';page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("""()=>{const rail=document.querySelector('#synthetic-rail');window.delayedRail=rail;rail.remove();setTimeout(()=>{rail.querySelector('.brC-aT5-aOt-awd-avS').style.display='block';rail.querySelector('.brC-aT5-aOt-awd-avS').setAttribute('aria-hidden','false');document.body.append(rail)},16000)}""")
-            page.add_script_tag(content=bundle)
+            page.evaluate(bundle)
             expect(page.locator('#pp-email-extractor')).to_be_hidden()
             expect(page.locator('#synthetic-rail')).to_be_attached(timeout=22000)
             expect(page.locator('#pp-email-rail')).to_have_count(0)
@@ -64,7 +91,7 @@ with tempfile.TemporaryDirectory() as temp:
             # Transient fit rejection: usable rail but too short to fit after native cells.
             page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("()=>{document.querySelector('#synthetic-rail').style.height='180px'}")
-            page.add_script_tag(content=bundle)
+            page.evaluate(bundle)
             page.wait_for_timeout(500)
             expect(page.locator('#pp-email-rail')).to_have_count(0)
             page.evaluate("()=>{document.querySelector('#synthetic-rail').style.height=''}")
@@ -77,7 +104,7 @@ with tempfile.TemporaryDirectory() as temp:
             # Optional loader absent: retain separator fallback.
             page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("()=>document.querySelector('.brC-aT5-aOt-awd-avS').remove()")
-            page.add_script_tag(content=bundle)
+            page.evaluate(bundle)
             expect(page.locator('#pp-email-rail button')).to_be_visible(timeout=5000)
             assert page.locator('#pp-email-rail').evaluate("(e)=>e.previousElementSibling.matches('.brC-aT5-aOt-axR')")
             print('PASS: late rail, attribute-only readiness, transient fit recovery, loading transition, optional loader')
@@ -103,7 +130,7 @@ with tempfile.TemporaryDirectory() as temp:
             expect(launcher).to_be_visible()
             if not loc('extract').is_visible():launcher.click()
             expect(loc('extract')).to_be_enabled()
-            page.add_script_tag(content=bundle);expect(page.locator('#pp-email-rail')).to_have_count(1)
+            page.evaluate(bundle);expect(page.locator('#pp-email-rail')).to_have_count(1)
             page.emulate_media(color_scheme='dark');page.evaluate("()=>{document.body.classList.add('dark');document.querySelector('#synthetic-rail').classList.add('brC-aMv-auO')}")
             page.screenshot(path=str(visual/'open-dark.png'))
             page.emulate_media(color_scheme='light');page.evaluate("()=>{document.body.classList.remove('dark');document.querySelector('#synthetic-rail').classList.remove('brC-aMv-auO')}")
@@ -139,7 +166,7 @@ with tempfile.TemporaryDirectory() as temp:
             page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("()=>document.querySelector('#synthetic-rail').remove()")
             broken=bundle.replace('const marker=\'pp-email-rail\',','throw Error(\'synthetic adapter failure\');const marker=\'pp-email-rail\',',1)
-            page.add_script_tag(content=broken)
+            page.evaluate(broken)
             floating=page.locator('#pp-email-floating button');expect(floating).to_be_visible()
             assert floating.bounding_box()['x']<30
             floating.click();expect(loc('account')).to_be_visible()
@@ -157,11 +184,11 @@ with tempfile.TemporaryDirectory() as temp:
             with page.expect_download() as d:loc('diag-zip').click()
             zpath=pathlib.Path(temp)/'diagnostics.zip';d.value.save_as(zpath)
             with zipfile.ZipFile(zpath) as z:assert z.namelist()==['diagnostics.json'];assert json.loads(z.read('diagnostics.json'))['schema']==1;assert z.testzip() is None
-            page.reload();page.add_script_tag(content=bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor summary').click()
             expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
             loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Enable')
             loc('diag-clear').click();assert json.loads(loc('diag-text').input_value())['events']==[]
-            page.reload();page.add_script_tag(content=bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor summary').click()
             expect(loc('diag-enable')).to_have_text('Enable');assert json.loads(loc('diag-text').input_value())['events']==[]
             loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Disable')
             print('PASS: independent floating access, native failure isolation, diagnostic clipboard, JSON, ZIP, reload persistence, disable and clear')
@@ -182,6 +209,18 @@ with tempfile.TemporaryDirectory() as temp:
             app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('Imported 4 new records',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
             app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('0 new records',timeout=10000)
+            # Wait only in hosted CI for the actual bounded sweep deadline.
+            expect(sweep_page.locator('#pp-email-probe-status')).to_have_attribute('data-complete','true',timeout=70000)
+            sweep=sweep_page.locator('#pp-email-diagnostics').text_content()
+            events=json.loads(sweep)['events'];session=next(e['session'] for e in reversed(events) if e['code']=='SWEEP_START')
+            results=[e for e in events if e['session']==session and e['code']=='PROBE_RESULT']
+            assert sorted(e['data']['probe'] for e in results)==list(range(1,25)),results
+            assert all(e['data']['reason']=='ok' for e in results),results
+            assert sweep_page.locator('[data-probe]').count()==0
+            assert any(e['session']==session and e['code']=='SWEEP_END' for e in events)
+            assert 'owner@example.test' not in sweep and 'issuer@example.test' not in sweep
+            sweep_page.screenshot(path=str(visual/'probe-complete.png'))
+            print('PASS: enforced Trusted Types, bootstrap failure recovery, 24 probe outcomes and bounded cleanup')
             assert not errors,errors;assert not outbound,outbound
             browser.close()
     finally:server.terminate();server.wait(timeout=10)

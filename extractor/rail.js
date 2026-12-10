@@ -9,7 +9,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  const root=cell.attachShadow({mode:'open'}),style=document.createElement('style');
  style.textContent='button{box-sizing:border-box;border:0;border-radius:50%;width:40px;height:40px;padding:10px;display:grid;place-items:center;background:transparent;color:var(--pp-rail-ink,#444746);cursor:pointer}button:hover{background:var(--pp-rail-hover,#e9eef6)}button[aria-expanded=true]{background:var(--pp-rail-active,#dde3ea)}button:focus-visible{outline:2px solid var(--gm3-sys-color-primary,#0b57d0);outline-offset:2px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}@media(forced-colors:active){button:focus-visible{outline-color:Highlight}}';
  root.append(style);const button=document.createElement('button');button.type='button';button.title='PayPower Email Extractor';button.setAttribute('aria-label','PayPower Email Extractor');button.setAttribute('aria-expanded','false');
- button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg>';root.append(button);
+ button.append(ppWallet());root.append(button);
  const visible=e=>!!(e?.isConnected&&e.getClientRects().length&&e.getBoundingClientRect().width&&e.getBoundingClientRect().height&&!e.closest('[aria-hidden="true"]'));
  const fits=()=>{if(!visible(cell))return false;const r=cell.getBoundingClientRect(),p=cell.parentElement.getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};
  const place=()=>{
@@ -43,7 +43,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;safeReconcile()},ms)}
  function observe(){
   observer?.disconnect();accountObserver?.disconnect();
-  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!r.target.closest?.('#pp-email-diagnostics,#pp-email-floating')&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
+  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!r.target.closest?.('#pp-email-diagnostics,#pp-email-floating,#pp-email-recovery,#pp-email-probe-status,[data-probe],#pp-email-bootstrap')&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
   // Observe direct children of the rail and its ancestors, not the message subtree.
   clearTimeout(discoveryTimer);discoveryTimer=0;
   const target=anchor?.isConnected?anchor.parentElement:null;

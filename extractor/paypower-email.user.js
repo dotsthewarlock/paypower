@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PayPower Email Extractor
 // @namespace    https://github.com/dotsthewarlock/paypower
-// @version      0.1.3
+// @version      0.1.4
 // @description  Standalone on-demand canonical JSON export; native Gmail unverified
 // @match        https://mail.google.com/mail/*
 // @noframes
@@ -312,9 +312,9 @@ async function validateExport(result,request){
 
 // Fixed-schema diagnostics only. No arbitrary strings, DOM text, URLs, identifiers or record data.
 const PP_DIAG_KEY='pp.email.diagnostics.v1',PP_DIAG_LIMIT=512*1024,PP_DIAG_AGE=7*86400000,PP_DIAG_COUNT=2000;
-const PP_CODES=new Set('BOOT FLOAT_MOUNT FLOAT_RESTORE NATIVE_INIT NATIVE_ERROR DISCOVERY READINESS GEOMETRY MOUNT FIT_REJECT REMOVE LIFECYCLE MUTATION PANEL ACCOUNT_CHANGE CATALOG_START CATALOG_OK CATALOG_REJECT ACQUIRE_START ACQUIRE_COLLECT ACQUIRE_VALIDATE ACQUIRE_OK ACQUIRE_ERROR CANCEL RECORD_EXPORT DIAG_EXPORT COPY STORAGE_ERROR'.split(' '));
-const PP_REASONS=new Set('loading interactive complete ready missing ambiguous waiting visible hidden fit reject mounted detached expired hashchange resize focus pagehide account config search timestamp identity template limit transport validation cancelled json zip ok failed native floating menu open closed init observer settle timeout geometry catalog'.split(' '));
-const PP_FIELDS=new Set('matches shown loaders ready visible width height x y viewportWidth viewportHeight cellWidth cellHeight cellX cellY nativeCount mutations attributes children records excluded outside threads cards duration days'.split(' '));
+const PP_CODES=new Set('BOOT FLOAT_MOUNT FLOAT_RESTORE NATIVE_INIT NATIVE_ERROR DISCOVERY READINESS GEOMETRY MOUNT FIT_REJECT REMOVE LIFECYCLE MUTATION PANEL ACCOUNT_CHANGE CATALOG_START CATALOG_OK CATALOG_REJECT ACQUIRE_START ACQUIRE_COLLECT ACQUIRE_VALIDATE ACQUIRE_OK ACQUIRE_ERROR CANCEL RECORD_EXPORT DIAG_EXPORT COPY STORAGE_ERROR BOOT_ERROR BOOT_READY PROBE_START PROBE_RESULT PROBE_FINAL SWEEP_START SWEEP_END'.split(' '));
+const PP_REASONS=new Set('loading interactive complete ready missing ambiguous waiting visible hidden fit reject mounted detached expired hashchange resize focus pagehide account config search timestamp identity template limit transport validation cancelled json zip ok failed native floating menu open closed init observer settle timeout geometry catalog type-error security-error unsupported'.split(' '));
+const PP_FIELDS=new Set('matches shown loaders ready visible width height x y viewportWidth viewportHeight cellWidth cellHeight cellX cellY nativeCount mutations attributes children records excluded outside threads cards duration days probe attached stage'.split(' '));
 function ppDiagData(v){
  const out={};if(!v||typeof v!=='object')return out;
  if(PP_REASONS.has(v.reason))out.reason=v.reason;
@@ -335,7 +335,7 @@ function createPPDiagnostics(onUpdate){
  const started=performance.now(),session=Date.now()*1024+Math.floor(Math.random()*1024);let seq=0,enabled=true,events=[],pending=[],timer=0,storage=true,last=new Map(),generation=0;
  const read=()=>{try{if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function')throw Error();const v=GM_getValue(PP_DIAG_KEY,null);if(v===null)return {enabled:true,events:[],generation:0};if(v?.schema!==1||typeof v.enabled!=='boolean')throw Error();return {enabled:v.enabled,events:ppDiagBound(v.events),generation:Number.isSafeInteger(v.generation)?v.generation:0}}catch{storage=false;return null}};
  const initial=read();if(initial){enabled=initial.enabled;events=initial.events;generation=initial.generation}
- const snapshot=()=>({schema:1,version:'0.1.3',enabled,persistence:storage?'gm':'session',events:ppDiagBound(events)});
+ const snapshot=()=>({schema:1,version:'0.1.4',enabled,persistence:storage?'gm':'session',events:ppDiagBound(events)});
  const render=()=>{try{onUpdate(snapshot())}catch{}};
  function flush(){clearTimeout(timer);timer=0;if(storage){const prior=read();if(prior){if(prior.generation!==generation){generation=prior.generation;enabled=prior.enabled;events=prior.events;pending=[];last.clear()}else{enabled=prior.enabled;events=enabled?ppDiagBound([...prior.events,...pending]):prior.events;pending=[]}try{GM_setValue(PP_DIAG_KEY,{schema:1,enabled,generation,events})}catch{storage=false}}}if(!storage)pending=[];render()}
  function log(code,data={},change=false){if(!enabled||!PP_CODES.has(code))return;const clean=ppDiagData(data),signature=JSON.stringify(clean);if(change&&last.get(code)===signature)return;last.set(code,signature);const row={at:Date.now(),elapsed:Math.max(0,Math.round(performance.now()-started)),session,seq:++seq,code,data:clean};events=ppDiagBound([...events,row]);pending=ppDiagBound([...pending,row]);if(!timer)timer=setTimeout(flush,250)}
@@ -352,10 +352,80 @@ function ppDiagnosticZip(text){
  const end=local+central;u32(end,0x06054b50);u16(end+8,1);u16(end+10,1);u32(end+12,central);u32(end+16,local);return out;
 }
 
+// Safe DOM primitives; no HTML parsing or Trusted Types policy.
+function ppNode(tag,attrs={},...children){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));for(const child of children)e.append(child);return e}
+function ppWallet(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const [tag,attrs] of [['rect',{x:3,y:5,width:18,height:14,rx:3}],['path',{d:'M3 10h18M7 15h4'}]]){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e)}return svg}
+function ppErrorKind(e){return e?.name==='TypeError'?'type-error':e?.name==='SecurityError'?'security-error':e?.name==='NotSupportedError'?'unsupported':'failed'}
+
 function mountPPFloat(toggle){
  const host=document.createElement('div');host.id='pp-email-floating';host.style.cssText='all:initial;position:fixed;left:12px;bottom:12px;z-index:2147483001';
  const shadow=host.attachShadow({mode:'open'}),style=document.createElement('style');style.textContent='button{width:40px;height:40px;box-sizing:border-box;border:1px solid #b9c6d6;border-radius:50%;display:grid;place-items:center;background:#f5f8fc;color:#28578d;opacity:.86;cursor:pointer;box-shadow:0 2px 6px #0002;padding:9px}button:hover,button:focus-visible,button[aria-expanded=true]{opacity:1}button:focus-visible{outline:2px solid #28578d;outline-offset:2px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}@media(prefers-color-scheme:dark){button{background:#303844;color:#a8c8ff;border-color:#8592a3}}';
- const b=document.createElement('button');b.type='button';b.title='PayPower Email Extractor';b.setAttribute('aria-label','Open PayPower extractor');b.setAttribute('aria-expanded','false');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg>';shadow.append(style,b);document.body.append(host);b.addEventListener('click',e=>{if(e.isTrusted){e.stopPropagation();toggle(b)}});return {host,button:b};
+ const b=document.createElement('button');b.type='button';b.title='PayPower Email Extractor';b.setAttribute('aria-label','Open PayPower extractor');b.setAttribute('aria-expanded','false');b.append(ppWallet());shadow.append(style,b);document.body.append(host);b.addEventListener('click',e=>{if(e.isTrusted){e.stopPropagation();toggle(b)}});return {host,button:b};
+}
+
+// Passive, one-shot diagnostic matrix. No Gmail message interaction or private data.
+function ppStartSweep(diag,menuReady,bootNode){
+ const begin=performance.now(),deadline=begin+60000,results=new Map(),nodes=new Map(),timers=new Set(),cleanups=[],pending=new Set(Array.from({length:24},(_,i)=>i+1));let stopped=false,status=null;
+ const code=id=>'D'+String(id).padStart(2,'0');
+ const update=()=>{if(status){const pass=[...results.values()].filter(r=>r.reason==='ok').length;status.textContent='PP DX '+results.size+'/24 · '+pass+' OK';status.setAttribute('data-complete',String(stopped));status.title='PayPower bootstrap diagnostics; open wallet or userscript menu'}};
+ const safe=(fn)=>{try{fn()}catch{}};
+ function marker(id,parent,kind='text',isolation='light',styling='inline'){
+  if(!parent)throw Object.assign(Error(),{name:'ProbeMissing'});
+  const h=ppNode('div',{id:'pp-email-probe-'+code(id),'aria-hidden':'true','data-probe':code(id)});nodes.set(id,h);
+  h.style.cssText='position:fixed;left:'+(64+(id-1)%6*19)+'px;bottom:'+(12+Math.floor((id-1)/6)*17)+'px;width:18px;height:16px;z-index:2147482999;pointer-events:none;overflow:hidden;margin:0;padding:0';
+  let root=h;if(isolation==='shadow')root=h.attachShadow({mode:'open'});
+  const child=ppNode(kind==='button'?'button':'span',kind==='button'?{type:'button',tabindex:'-1',disabled:''}:{},code(id));child.style.cssText='box-sizing:border-box;display:block;width:18px;height:16px;margin:0;padding:0;font:9px monospace;background:#e7f0fc;color:#173a62;border:1px solid #7891ad;pointer-events:none';
+  if(kind==='svg'){const icon=ppWallet();icon.setAttribute('width','12');icon.setAttribute('height','12');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');child.replaceChildren(icon)}
+  if(styling==='sheet'){child.removeAttribute('style');const style=ppNode('style',{},'#pp-email-probe-'+code(id)+' span{display:block;width:18px;height:16px;font:9px monospace;background:#e7f0fc;color:#173a62}');root.append(style)}
+  if(styling==='plain')child.removeAttribute('style');
+  root.append(child);parent.append(h);return child;
+ }
+ function measure(el){if(!el)return {};const r=el.getBoundingClientRect(),s=getComputedStyle(el);let visible=el.isConnected&&r.width>0&&r.height>0&&r.right>0&&r.bottom>0&&r.left<innerWidth&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0;return {attached:Number(el.isConnected),visible:Number(visible),width:r.width,height:r.height,x:r.x,y:r.y}}
+ function finish(id,reason,metrics={}){if(!pending.delete(id))return;const data={probe:id,reason,...metrics,duration:performance.now()-begin};results.set(id,data);diag.log('PROBE_RESULT',data);safe(update)}
+ function run(id,fn){if(stopped||!pending.has(id))return;if(performance.now()>=deadline)return;diag.log('PROBE_START',{probe:id});try{const v=fn();const m=v instanceof Element?measure(v):{};finish(id,m.attached!==undefined&&!m.visible?'hidden':v===false?'failed':'ok',m)}catch(e){finish(id,e?.name==='ProbeMissing'?'missing':ppErrorKind(e))}}
+ function later(id,ms,fn){const t=setTimeout(()=>{timers.delete(t);run(id,fn)},ms);timers.add(t)}
+ function listen(id,target,event,fn){const callback=()=>run(id,fn);target.addEventListener(event,callback,{once:true});cleanups.push(()=>target.removeEventListener(event,callback))}
+ function stop(reason='timeout'){if(stopped)return;stopped=true;for(const t of timers)clearTimeout(t);for(const f of cleanups)safe(f);for(const id of [...pending])finish(id,reason);for(const [id,node] of nodes){diag.log('PROBE_FINAL',{probe:id,...measure(node),reason:node.isConnected?'mounted':'detached'});safe(()=>node.remove())}diag.log('SWEEP_END',{reason,records:results.size});safe(update);diag.flush()}
+ if(!diag.snapshot().enabled)return {stop:()=>{}};
+ diag.log('SWEEP_START',{records:24});try{status=ppNode('span',{id:'pp-email-probe-status',role:'status'},'PP DX 0/24');status.style.cssText='position:fixed;left:64px;bottom:84px;z-index:2147482999;padding:2px 4px;background:#e7f0fc;color:#173a62;font:10px monospace;pointer-events:none';(document.body||document.documentElement).append(status)}catch{}
+ const body=()=>document.body, mark=(id,kind='text',iso='light',style='inline')=>marker(id,body(),kind,iso,style);
+ run(1,()=>mark(1));if(document.readyState==='loading')listen(2,document,'DOMContentLoaded',()=>mark(2));else run(2,()=>mark(2));
+ later(3,250,()=>mark(3));listen(4,window,'hashchange',()=>mark(4));
+ run(5,()=>marker(5,document.documentElement));run(6,()=>mark(6));
+ run(7,()=>marker(7,document.querySelector('[role="navigation"]')));
+ run(8,()=>marker(8,document.querySelector('.brC-aT5-aOt-axR[role="separator"]')?.parentElement));
+ run(9,()=>mark(9,'text','light','plain'));run(10,()=>mark(10,'button','light','plain'));run(11,()=>mark(11,'button'));run(12,()=>mark(12,'svg'));
+ run(13,()=>mark(13));run(14,()=>mark(14,'text','shadow'));run(15,()=>mark(15,'text','light','inline'));run(16,()=>mark(16,'text','light','sheet'));
+ later(17,0,()=>mark(17));later(18,1000,()=>mark(18));later(19,5000,()=>mark(19));later(20,15000,()=>mark(20));
+ try{const mo=new MutationObserver(()=>{mo.disconnect();run(21,()=>mark(21))});mo.observe(bootNode,{attributes:true});cleanups.push(()=>mo.disconnect());bootNode.setAttribute('data-probe-trigger','1')}catch(e){finish(21,ppErrorKind(e))}
+ try{const ro=new ResizeObserver(()=>{ro.disconnect();run(22,()=>mark(22))});ro.observe(bootNode);cleanups.push(()=>ro.disconnect())}catch(e){finish(22,ppErrorKind(e))}
+ run(23,()=>menuReady);run(24,()=>{diag.flush();return diag.snapshot().persistence==='gm'&&typeof GM_getValue==='function'&&GM_getValue(PP_DIAG_KEY,null)?.events?.some(e=>e.code==='SWEEP_START')===true});
+ const timer=setTimeout(()=>stop(),Math.max(0,deadline-performance.now()));timers.add(timer);
+ return {stop};
+}
+
+// Bootstrap recorder and recovery surface precede all optional UI construction.
+function ppBootstrap(){
+ let mirror=null,view=null,listener=null,action=null,float=null,sweep=null,menuReady=false;
+ const diag=createPPDiagnostics(s=>{const txt=JSON.stringify(s,null,2);if(mirror)mirror.textContent=txt;if(view)view.value=txt;if(listener)listener(s)});
+ const log=diag.log;log('BOOT',{reason:document.readyState,viewportWidth:innerWidth,viewportHeight:innerHeight});diag.flush();
+ const root=()=>document.body||document.documentElement;
+ function recover(){
+  let box=document.getElementById('pp-email-recovery');if(box){box.hidden=!box.hidden;diag.flush();return}
+  box=ppNode('section',{id:'pp-email-recovery','aria-label':'PayPower bootstrap recovery'});box.style.cssText='position:fixed;left:12px;bottom:60px;width:min(344px,calc(100vw - 24px));max-height:calc(100vh - 72px);overflow:auto;padding:12px;background:#fff;color:#202124;border:1px solid #7891ad;border-radius:10px;z-index:2147483002;font:13px system-ui;box-sizing:border-box';
+  view=ppNode('textarea',{readonly:'',rows:'10','aria-label':'Sanitized bootstrap diagnostics'});view.style.cssText='box-sizing:border-box;width:100%;font:11px monospace';const result=ppNode('p',{role:'status'});
+  const button=(label,fn)=>{const b=ppNode('button',{type:'button'},label);b.addEventListener('click',e=>{if(e.isTrusted)fn()});return b};
+  const download=format=>{try{diag.flush();const txt=JSON.stringify(diag.snapshot());const url=URL.createObjectURL(new Blob([format==='zip'?ppDiagnosticZip(txt):txt],{type:format==='zip'?'application/zip':'application/json'}));const a=ppNode('a',{href:url,download:'paypower-diagnostics.'+format});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);result.textContent='Download initiated.'}catch{result.textContent='Export failed.'}};
+  box.append(ppNode('strong',{},'PayPower v0.1.4 · Startup diagnostics'),ppNode('p',{},'Independent recovery; no financial actions.'),view,button('Copy',async()=>{try{diag.flush();await navigator.clipboard.writeText(diag.text());result.textContent='Copied.'}catch{view.focus();view.select();result.textContent='Select and copy the log.'}}),button('JSON',()=>download('json')),button('ZIP',()=>download('zip')),button('Clear',()=>diag.clear()),button('Enable / disable',()=>{diag.enable(!diag.snapshot().enabled);if(!diag.snapshot().enabled)sweep?.stop('cancelled')}),button('Close',()=>box.hidden=true),result);root().append(box);diag.flush();
+ }
+ try{if(typeof GM_registerMenuCommand==='function'){GM_registerMenuCommand('PayPower bootstrap diagnostics',recover);GM_registerMenuCommand('Show or hide PayPower extractor',()=>action?action():recover());menuReady=true}}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:1})}
+ try{mirror=ppNode('pre',{id:'pp-email-diagnostics',hidden:'','aria-hidden':'true'});root().append(mirror);diag.flush()}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:2})}
+ try{float=mountPPFloat(b=>action?action(b):recover());log('FLOAT_MOUNT',{reason:'mounted'})}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:3});try{const h=ppNode('div',{id:'pp-email-floating'}),b=ppNode('button',{type:'button','aria-label':'Open PayPower extractor'},'PP');h.style.cssText='position:fixed;left:12px;bottom:12px;z-index:2147483001';h.append(b);root().append(h);b.addEventListener('click',e=>{if(e.isTrusted){action?action(b):recover()}});float={host:h,button:b};log('FLOAT_MOUNT',{reason:'mounted'})}catch(e2){log('BOOT_ERROR',{reason:ppErrorKind(e2),stage:4})}}
+ const bootNode=ppNode('span',{id:'pp-email-bootstrap','aria-hidden':'true','data-version':'0.1.4'});bootNode.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px;pointer-events:none';root().append(bootNode);
+ try{sweep=ppStartSweep(diag,menuReady,bootNode)}catch(e){log('BOOT_ERROR',{reason:ppErrorKind(e),stage:5})}
+ window.addEventListener('pagehide',()=>{sweep?.stop('pagehide');diag.flush()},{once:true});
+ diag.flush();
+ return {diag,mirror,float,bind:fn=>{action=fn;bootNode.setAttribute('data-state','ready');log('BOOT_READY');diag.flush()},subscribe:fn=>{listener=fn;diag.flush()},fail:e=>{action=null;listener=null;bootNode.setAttribute('data-state','failed');log('BOOT_ERROR',{reason:ppErrorKind(e),stage:6});diag.flush()},stopSweep:()=>sweep?.stop('cancelled')};
 }
 
 // Independently owned Gmail rail adapter. No private Gmail APIs or native event synthesis.
@@ -369,7 +439,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  const root=cell.attachShadow({mode:'open'}),style=document.createElement('style');
  style.textContent='button{box-sizing:border-box;border:0;border-radius:50%;width:40px;height:40px;padding:10px;display:grid;place-items:center;background:transparent;color:var(--pp-rail-ink,#444746);cursor:pointer}button:hover{background:var(--pp-rail-hover,#e9eef6)}button[aria-expanded=true]{background:var(--pp-rail-active,#dde3ea)}button:focus-visible{outline:2px solid var(--gm3-sys-color-primary,#0b57d0);outline-offset:2px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}@media(forced-colors:active){button:focus-visible{outline-color:Highlight}}';
  root.append(style);const button=document.createElement('button');button.type='button';button.title='PayPower Email Extractor';button.setAttribute('aria-label','PayPower Email Extractor');button.setAttribute('aria-expanded','false');
- button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg>';root.append(button);
+ button.append(ppWallet());root.append(button);
  const visible=e=>!!(e?.isConnected&&e.getClientRects().length&&e.getBoundingClientRect().width&&e.getBoundingClientRect().height&&!e.closest('[aria-hidden="true"]'));
  const fits=()=>{if(!visible(cell))return false;const r=cell.getBoundingClientRect(),p=cell.parentElement.getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};
  const place=()=>{
@@ -403,7 +473,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;safeReconcile()},ms)}
  function observe(){
   observer?.disconnect();accountObserver?.disconnect();
-  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!r.target.closest?.('#pp-email-diagnostics,#pp-email-floating')&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
+  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!r.target.closest?.('#pp-email-diagnostics,#pp-email-floating,#pp-email-recovery,#pp-email-probe-status,[data-probe],#pp-email-bootstrap')&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
   // Observe direct children of the rail and its ancestors, not the message subtree.
   clearTimeout(discoveryTimer);discoveryTimer=0;
   const target=anchor?.isConnected?anchor.parentElement:null;
@@ -467,26 +537,87 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
 // Gmail-only entry point. All financial data and configuration are session-memory only.
 if(window===window.top&&location.origin==='https://mail.google.com'&&/^\/mail\/u\/[0-9]\/$/.test(location.pathname)){
  const mount=()=>{
- if(document.getElementById('pp-email-extractor'))return;
- const host=document.createElement('div');host.id='pp-email-extractor';host.hidden=true;document.body.append(host);
+ if(document.getElementById('pp-email-bootstrap')||document.getElementById('pp-email-extractor'))return;
+ const boot=ppBootstrap(),diag=boot.diag,log=diag.log,mirror=boot.mirror;
+ let host=null;
+ try{
+ host=document.createElement('div');host.id='pp-email-extractor';host.hidden=true;document.body.append(host);
  const shadow=host.attachShadow({mode:'open'});
  const style=document.createElement('style');style.textContent=':host{all:initial;position:fixed;left:var(--pp-drawer-left,auto);bottom:var(--pp-drawer-bottom,auto);right:var(--pp-drawer-right,12px);top:var(--pp-drawer-top,12px);z-index:2147483000;font:14px system-ui;color:#202124}:host([hidden]){display:none!important} section{box-sizing:border-box;width:var(--pp-drawer-width,min(344px,calc(100vw - 24px)));max-height:var(--pp-drawer-height,calc(100vh - 24px));overflow:auto;background:#f8fafd;border:1px solid #c5cbd4;border-radius:16px;padding:16px;box-shadow:0 4px 20px #0003} h2{font-size:18px;margin:0 0 8px} p{margin:8px 0;line-height:1.4} label{display:block;margin:9px 0 4px} input,select{box-sizing:border-box;width:100%;padding:8px;border:1px solid #747775;border-radius:8px;font:inherit;background:white;color:#202124} button{font:inherit;padding:8px 12px;border-radius:20px;border:1px solid #747775;background:white;color:#234e83;cursor:pointer;margin:4px 4px 0 0} button.primary{background:#28578d;color:white;border-color:#28578d} button:disabled{opacity:.5;cursor:default} textarea{box-sizing:border-box;width:100%;height:140px;resize:vertical;font:11px monospace} details{margin-top:12px} summary{cursor:pointer;font-weight:600}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #28578d;outline-offset:2px} .muted{font-size:12px;color:#45474b} [hidden]{display:none!important} @media(prefers-color-scheme:dark){section{background:#20252d;color:#e4e8ef;border-color:#505965}.muted{color:#b9c3d0}input,select,button,textarea{background:#303844;color:#e4e8ef;border-color:#8592a3}button.primary{background:#a8c8ff;color:#102a4d}}';shadow.append(style);
  const panel=document.createElement('section');panel.setAttribute('aria-label','PayPower Email Extractor');shadow.append(panel);
- panel.innerHTML='<h2>PayPower Email Extractor</h2><p class="muted">v0.1.3 · On demand · Native compatibility unverified</p><div id="controls"><label for="account">Expected Gmail account</label><input id="account" type="email" autocomplete="off" spellcheck="false"><label for="sender">Expected issuer sender</label><input id="sender" type="email" autocomplete="off" spellcheck="false"><label for="catalog">Canonical PayPower JSON</label><input id="catalog" type="file" accept=".json,application/json"><p id="catalog-status" class="muted">No card catalog loaded.</p><label for="days">Minimum search window</label><select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select><p class="muted">Includes prior coverage overlap where available; maximum 14 days. Sender address is not authentication. Opening mail may mark it read. Use only a verified issuer sender.</p><button id="extract" class="primary">Extract records</button><button id="cancel" disabled>Cancel</button><button id="download" disabled>Download JSON</button><button id="clear">Clear session</button></div><p id="status" role="status" aria-live="polite">Load a canonical export and configure the account.</p><details id="diagnostics"><summary>Diagnostics</summary><p class="muted" id="diag-state"></p><label for="diag-text">Sanitized event log</label><textarea id="diag-text" readonly spellcheck="false"></textarea><button id="diag-copy">Copy</button><button id="diag-json">JSON</button><button id="diag-zip">ZIP</button><button id="diag-clear">Clear</button><button id="diag-enable">Disable</button><p id="diag-result" role="status" class="muted"></p></details><button id="toggle" aria-label="Close PayPower panel">Close panel</button>';
+ panel.append(
+ ppNode("h2",{},
+  "PayPower Email Extractor"),
+ ppNode("p",{"class":"muted"},
+  "v0.1.4 · On demand · Native compatibility unverified"),
+ ppNode("div",{"id":"controls"},
+  ppNode("label",{"for":"account"},
+   "Expected Gmail account"),
+  ppNode("input",{"id":"account","type":"email","autocomplete":"off","spellcheck":"false"}),
+  ppNode("label",{"for":"sender"},
+   "Expected issuer sender"),
+  ppNode("input",{"id":"sender","type":"email","autocomplete":"off","spellcheck":"false"}),
+  ppNode("label",{"for":"catalog"},
+   "Canonical PayPower JSON"),
+  ppNode("input",{"id":"catalog","type":"file","accept":".json,application/json"}),
+  ppNode("p",{"id":"catalog-status","class":"muted"},
+   "No card catalog loaded."),
+  ppNode("label",{"for":"days"},
+   "Minimum search window"),
+  ppNode("select",{"id":"days"},
+   ppNode("option",{"value":"1"},
+    "1 day"),
+   ppNode("option",{"value":"3"},
+    "3 days"),
+   ppNode("option",{"value":"7","selected":""},
+    "7 days"),
+   ppNode("option",{"value":"14"},
+    "14 days")),
+  ppNode("p",{"class":"muted"},
+   "Includes prior coverage overlap where available; maximum 14 days. Sender address is not authentication. Opening mail may mark it read. Use only a verified issuer sender."),
+  ppNode("button",{"id":"extract","class":"primary"},
+   "Extract records"),
+  ppNode("button",{"id":"cancel","disabled":""},
+   "Cancel"),
+  ppNode("button",{"id":"download","disabled":""},
+   "Download JSON"),
+  ppNode("button",{"id":"clear"},
+   "Clear session")),
+ ppNode("p",{"id":"status","role":"status","aria-live":"polite"},
+  "Load a canonical export and configure the account."),
+ ppNode("details",{"id":"diagnostics"},
+  ppNode("summary",{},
+   "Diagnostics"),
+  ppNode("p",{"class":"muted","id":"diag-state"}),
+  ppNode("label",{"for":"diag-text"},
+   "Sanitized event log"),
+  ppNode("textarea",{"id":"diag-text","readonly":"","spellcheck":"false"}),
+  ppNode("button",{"id":"diag-copy"},
+   "Copy"),
+  ppNode("button",{"id":"diag-json"},
+   "JSON"),
+  ppNode("button",{"id":"diag-zip"},
+   "ZIP"),
+  ppNode("button",{"id":"diag-clear"},
+   "Clear"),
+  ppNode("button",{"id":"diag-enable"},
+   "Disable"),
+  ppNode("p",{"id":"diag-result","role":"status","class":"muted"})),
+ ppNode("button",{"id":"toggle","aria-label":"Close PayPower panel"},
+  "Close panel")
+ );
  const el=id=>shadow.getElementById(id),account=el('account'),sender=el('sender'),file=el('catalog'),days=el('days'),status=el('status'),catalogStatus=el('catalog-status');
- let catalog=null,batch=null,active=null,loading=false,epoch=0,rail=null,floating=true,opener=null,float=null,accountObserver=null,accountKey=null,accountInitialized=false;
- const mirror=document.createElement('pre');mirror.id='pp-email-diagnostics';mirror.hidden=true;mirror.setAttribute('aria-hidden','true');document.body.append(mirror);
- const diag=createPPDiagnostics(s=>{const txt=JSON.stringify(s,null,2);mirror.textContent=txt;el('diag-text').value=txt;el('diag-state').textContent=(s.enabled?'Enabled':'Disabled')+' · '+s.events.length+' events · '+(s.persistence==='gm'?'Persistent':'Session only');el('diag-enable').textContent=s.enabled?'Disable':'Enable'});
- const log=diag.log;log('BOOT',{reason:document.readyState,viewportWidth:innerWidth,viewportHeight:innerHeight});
+ let catalog=null,batch=null,active=null,loading=false,epoch=0,rail=null,floating=true,opener=null,float=boot.float,accountObserver=null,accountKey=null,accountInitialized=false;
+ boot.subscribe(s=>{const txt=JSON.stringify(s,null,2);el('diag-text').value=txt;el('diag-state').textContent=(s.enabled?'Enabled':'Disabled')+' · '+s.events.length+' events · '+(s.persistence==='gm'?'Persistent':'Session only');el('diag-enable').textContent=s.enabled?'Disable':'Enable'});
  const setFloating=v=>{if(typeof v==='boolean'){floating=v;if(!v){host.style.removeProperty('--pp-drawer-left');host.style.removeProperty('--pp-drawer-bottom')}}return floating};
  const positionFloat=()=>{host.style.setProperty('--pp-drawer-left','12px');host.style.setProperty('--pp-drawer-bottom','60px');host.style.setProperty('--pp-drawer-right','auto');host.style.setProperty('--pp-drawer-top','auto');host.style.setProperty('--pp-drawer-width','min(344px,calc(100vw - 24px))');host.style.setProperty('--pp-drawer-height','calc(100vh - 72px)')};
  const visibility=next=>{host.hidden=!next;float?.button.setAttribute('aria-expanded',String(next));if(next&&floating)positionFloat();if(next)diag.flush();log('PANEL',{reason:next?'open':'closed'},true)};
  const togglePanel=(button=null)=>{const next=host.hidden;setFloating(true);opener=button||float?.button;positionFloat();if(rail&&!rail.failed()){try{rail.setOpen(next)}catch{log('NATIVE_ERROR',{reason:'native'});try{rail.destroy(false)}catch{}rail=null;visibility(next)}}else visibility(next);if(next)el('toggle').focus();else opener?.focus()};
  const closePanel=()=>{if(rail&&!rail.failed()){try{if(floating)rail.setOpen(false);else rail.close()}catch{log('NATIVE_ERROR',{reason:'native'});try{rail.destroy(false)}catch{}rail=null;visibility(false)}}else visibility(false);if(floating)opener?.focus()};
- float=mountPPFloat(togglePanel);log('FLOAT_MOUNT',{reason:'mounted'});
+
  const diagAction=(id,fn)=>el(id).addEventListener('click',e=>{if(e.isTrusted)fn()});
  const diagResult=s=>el('diag-result').textContent=s;
- diagAction('diag-enable',()=>{diag.enable(!diag.snapshot().enabled);diagResult('Preference saved.')});
+ diagAction('diag-enable',()=>{diag.enable(!diag.snapshot().enabled);if(!diag.snapshot().enabled)boot.stopSweep();diagResult('Preference saved.')});
  diagAction('diag-clear',()=>{diag.clear();diagResult('Diagnostics cleared.')});
  diagAction('diag-copy',async()=>{diag.flush();const text=diag.text();try{await navigator.clipboard.writeText(text);log('COPY',{reason:'ok'});diagResult('Copied.')}catch{const t=el('diag-text');t.focus();t.select();try{if(!document.execCommand('copy'))throw Error();log('COPY',{reason:'ok'});diagResult('Copied.')}catch{log('COPY',{reason:'failed'});diagResult('Copy unavailable; select and copy the log.')}}});
  const diagDownload=format=>{log('DIAG_EXPORT',{reason:format});diag.flush();const text=JSON.stringify(diag.snapshot());try{const blob=new Blob([format==='zip'?ppDiagnosticZip(text):text],{type:format==='zip'?'application/zip':'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='paypower-diagnostics.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);diagResult('Download initiated.')}catch{diagResult('Export failed.')}};
@@ -515,16 +646,17 @@ if(window===window.top&&location.origin==='https://mail.google.com'&&/^\/mail\/u
  el('clear').addEventListener('click',e=>{if(!e.isTrusted||active||loading)return;epoch++;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Session cleared.');sync()});
  const invalidateAccount=()=>{log('ACCOUNT_CHANGE');epoch++;if(active)active.cancelled=true;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Account changed. Session cleared.');sync()};
  refreshIdentity();
- const refreshUI=()=>{refreshIdentity();if(!float.host.isConnected&&document.body){document.body.append(float.host);log('FLOAT_RESTORE',{reason:'mounted'})}if(!mirror.isConnected&&document.body)document.body.append(mirror);if(!host.isConnected&&document.body)document.body.append(host)};
- let refreshTimer=0;accountObserver=new MutationObserver(records=>{if(records.some(r=>(r.type==='attributes'&&r.target.matches?.('[aria-label^="Google Account"]'))||[...r.addedNodes,...r.removedNodes].some(n=>n===float.host||n===host||n===mirror||n.nodeType===1&&(n.matches?.('[aria-label^="Google Account"]')||n.querySelector?.('[aria-label^="Google Account"]'))))&&!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=0;refreshUI()},80)});
+ const refreshUI=()=>{refreshIdentity();if(float&&!float.host.isConnected&&document.body){document.body.append(float.host);log('FLOAT_RESTORE',{reason:'mounted'})}if(mirror&&!mirror.isConnected&&document.body)document.body.append(mirror);if(!host.isConnected&&document.body)document.body.append(host)};
+ let refreshTimer=0;accountObserver=new MutationObserver(records=>{if(records.some(r=>(r.type==='attributes'&&r.target.matches?.('[aria-label^="Google Account"]'))||[...r.addedNodes,...r.removedNodes].some(n=>n===float?.host||n===host||n===mirror||n.nodeType===1&&(n.matches?.('[aria-label^="Google Account"]')||n.querySelector?.('[aria-label^="Google Account"]'))))&&!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=0;refreshUI()},80)});
  accountObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label']});
  window.addEventListener('hashchange',refreshUI);window.addEventListener('focus',refreshUI);
  log('NATIVE_INIT');try{rail=mountExtractorRail(host,panel,{accountChanged:()=>{refreshIdentity()},isBusy:()=>!!active,onVisibility:visibility,log,onFailure:()=>{rail=null;setFloating(true);positionFloat()},preferFloating:setFloating});if(rail.failed())rail=null}catch{log('NATIVE_ERROR',{reason:'init'});rail=null}
  el('toggle').addEventListener('click',e=>{if(e.isTrusted)closePanel()});
  host.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape'&&floating){e.stopImmediatePropagation();closePanel()}},true);
- if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Show or hide PayPower extractor',()=>togglePanel());
+
  window.addEventListener('pagehide',()=>{log('LIFECYCLE',{reason:'pagehide'});invalidateAccount();rail?.destroy();accountObserver.disconnect();clearTimeout(refreshTimer);window.removeEventListener('hashchange',refreshUI);window.removeEventListener('focus',refreshUI);diag.flush()},{once:true});
- sync();
+ sync();boot.bind(togglePanel);
+ }catch(e){if(host)host.hidden=true;boot.fail(e)}
  };
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 }
