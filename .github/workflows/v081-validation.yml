@@ -28,6 +28,7 @@ jobs:
           for f in js/*.js tools/build-pwa.mjs tools/pwa-retire.js; do node --check "$f"; done
           python -m py_compile tests/browser_v081.py
           node --test tests/*.test.js
+          node tests/benchmark_v081.mjs
           node tools/build-pwa.mjs --out "$RUNNER_TEMP/paypower-v081-runtime" --report
           node tools/build-pwa.mjs --out "$RUNNER_TEMP/paypower-v081-repeat"
           diff -r "$RUNNER_TEMP/paypower-v081-runtime" "$RUNNER_TEMP/paypower-v081-repeat"

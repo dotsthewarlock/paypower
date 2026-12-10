@@ -140,6 +140,7 @@ with tempfile.TemporaryDirectory() as tmp:
      for name,section in [('Overview','overview'),('Reload','reload'),('Schedule','planner'),('Activity','records'),('Workspace','workspace')]:
       nav(page,name);assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width,name)
       assert page.locator('#'+section).is_visible()
+      if width!=320 and name in ('Reload','Schedule'):page.screenshot(path=str(OUT/f'v081-{name.lower()}-{width}-{theme}.png'),animations='disabled',full_page=True)
      nav(page,'Overview')
      if width!=320:page.screenshot(path=str(OUT/f'v080-offline-{width}-{theme}.png'),animations='disabled',full_page=True)
    assert workspace(page)==raw
