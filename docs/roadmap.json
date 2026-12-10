@@ -469,5 +469,24 @@
     "publication_authorized": false,
     "native_device_acceptance": "deferred",
     "private_operational_acceptance": "deferred"
+  },
+  "evidence_first_v100": {
+    "version": "1.0.0",
+    "status": "hosted_integrated_acceptance_pass_publication_hold",
+    "candidate_runtime": "96d3b38add1a2280efc72609eeed3490d9bed71e",
+    "protected_main": "d94a7ad11ca7930fa9794fb1a89af84229aa76cd",
+    "protected_pages": "2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430",
+    "acceptance_run": 48627755058,
+    "regression_tests": 232,
+    "runtime_artifact": 16446060926,
+    "runtime_zip_sha256": "fc1dcde4239bb3e1b49de232e93239bd134ebafb6a2399d8a96a351038e5cca6",
+    "publication_authorized_conditionally": true,
+    "published": false,
+    "open_gates": [
+      "independent prior private full workspace and planning settings backup",
+      "actual native cross-producer Gmail identity verification",
+      "guarded promotion and actual publication verification"
+    ],
+    "checkpoint": "docs/v100-checkpoint.md"
   }
 }

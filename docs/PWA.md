@@ -1,3 +1,9 @@
+# v1.0.0 candidate offline delivery
+
+The protected v0.8.3 worker lifecycle and deterministic build contract remain in effect. v1 replaces the asset allowlist with the evidence-first runtime; its storage contract is documented separately. Exact hosted browser and package evidence: [v100-checkpoint.md](v100-checkpoint.md). No live publication or native installation acceptance asserted.
+
+Historical v0.8.0 delivery contract follows.
+
 # PayPower offline delivery contract — v0.8.0 candidate
 
 P1–P8; protected production v0.7.1 source a7f4dd5067120a52670cfcb2508367ef7c69fe3c, Pages e435e4bc8f7a70664ec800499f9f7985c14abbe9. Financial and acquisition modules remain byte-identical. No publication authorized.

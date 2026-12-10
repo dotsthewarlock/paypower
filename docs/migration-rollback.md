@@ -1,3 +1,9 @@
+# v1.0.0 candidate cutover and recovery
+
+Protect source d94a7ad11ca7930fa9794fb1a89af84229aa76cd and Pages 2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430. Clean slate means separate logical namespace, never physical deletion. Obtain and independently retain the prior full private workspace and separate planning settings export before any cutover. Preserve prior runtime and historical keys. New evidence is freshly acquired using the evidence contract; manual registration and explicit review recreate only supported decisions. No implicit import of historical canonical state. Exact static rollback, normal PWA waiting and preservation of both namespaces passed hosted synthetic acceptance; actual private backup remains unverified. Code rollback is not data rollback. Guarded production promotion only after all mandatory gates pass; no forced ref writes over unrelated work. See [checkpoint](v100-checkpoint.md).
+
+Historical recovery records follow.
+
 # Current release recovery — v0.6.1
 
 Use [current release evidence](validation.md) and [roadmap](roadmap.json). The original v0.6.1 source rollback [11530b2](https://github.com/dotsthewarlock/paypower/commit/11530b24b05a0bc59b4b69e5929b166361d99377) restores exact v0.6.0 source tree; the Pages rollback [6e5feea](https://github.com/dotsthewarlock/paypower/commit/6e5feea31236c48424d572ebbe99605060170350) restores exact v0.6.0 static tree. Both parent and target-tree identities were verified. Source documentation successors require a new guarded revert/rollback against the actual expected main head; do not force the old rollback over newer work. Pages rollback is independent and requires explicit authority. For documentation-only recovery, revert the documentation consolidation commit on the then-current expected head, preserving unrelated work; do not change runtime or Pages.

@@ -12,7 +12,7 @@ Use only a trusted browser/profile and trusted owner-controlled sibling applicat
 | --- | --- |
 | Release state, milestones and holds | [docs/roadmap.json](docs/roadmap.json) |
 | Forward planning and optional AI audit semantics | [docs/RECONCILIATION.md](docs/RECONCILIATION.md) |
-| Acceptance, exact revisions and historical evidence | [docs/validation.md](docs/validation.md) |
+| Acceptance, exact revisions and historical evidence | [v1 specification](docs/v100-spec.md), [v1 checkpoint](docs/v100-checkpoint.md), [historical validation](docs/validation.md) |
 | Evidence acquisition | [docs/evidence-contract.md](docs/evidence-contract.md), [schema](docs/evidence-schema.json) |
 | Evidence-first workspace | [docs/workspace-contract.md](docs/workspace-contract.md), [schema](docs/workspace-schema.json) |
 | Historical canonical contract | [docs/data-contract.md](docs/data-contract.md), [schema](docs/transaction-schema.json), [fingerprints](docs/fingerprint-spec.md) |
