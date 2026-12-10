@@ -16,6 +16,7 @@ visual=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);visual.mkdir(parents=True
 fixture=(ROOT/'tests/fixtures/gmail-r7.html').read_text().replace('const search=location.hash;','let search=location.hash;').replace('function render(){','function render(){if(location.hash.startsWith("#search/")&&!/\\/fixture-\\d+$/.test(location.hash))search=location.hash;')
 bundle=(ROOT/'extractor/paypower-email.user.js').read_text()
 with tempfile.TemporaryDirectory() as temp:
+    initial_path=pathlib.Path(temp)/'initial.json';initial_path.write_text(json.dumps(initial))
     server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         time.sleep(.6)
@@ -28,6 +29,7 @@ with tempfile.TemporaryDirectory() as temp:
                 if url.startswith('http://127.0.0.1:8765/'):r.continue_();return
                 if url.startswith('https://mail.google.com/mail/u/0/'):
                     data={'account':'wrong@example.test' if mode['value']=='wrong' else 'owner@example.test','subject':subject,'messages':json.loads(json.dumps(messages))}
+                    if mode['value']=='sender':data['messages'][0]['sender']='other@example.test'
                     if mode['value']=='timestamp':data['messages'][3]['noticeStamp']='2026-12-06T00:30Z'
                     if mode['value']=='stall':data['messages'][0]['sender']='other@example.test'
                     html=fixture.replace('__PAYLOAD__',json.dumps(data,ensure_ascii=False).replace('</','<\\/'))
@@ -40,7 +42,8 @@ with tempfile.TemporaryDirectory() as temp:
                 mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.add_script_tag(content=bundle)
                 page.locator('#pp-email-extractor #account').fill('owner@example.test')
                 page.locator('#pp-email-extractor #sender').fill('issuer@example.test')
-                page.locator('#pp-email-extractor #catalog').set_input_files({'name':'catalog.json','mimeType':'application/json','buffer':json.dumps(initial).encode()})
+                page.locator('#pp-email-extractor #catalog').set_input_files(initial_path)
+                expect(page.locator('#pp-email-extractor #catalog-status')).to_contain_text('1 known cards loaded')
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
             setup('normal');page.screenshot(path=str(visual/'ready.png'))
@@ -56,25 +59,26 @@ with tempfile.TemporaryDirectory() as temp:
             assert result['coverage'][0]['complete'] is False
             for forbidden in ['987654','Synthetic private merchant','owner@example.test','issuer@example.test']:assert forbidden not in text
             assert page.evaluate('()=>localStorage.length===0&&sessionStorage.length===0')
-            for scenario,code in [('wrong','account'),('timestamp','timestamp')]:
+            for scenario,code in [('wrong','account'),('sender','search'),('timestamp','timestamp')]:
                 setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
             setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
             # Actual current RWA manual import and undo, no Gmail script on RWA.
             app=ctx.new_page();app.goto('http://127.0.0.1:8765/')
             app.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click()
-            initial_path=pathlib.Path(temp)/'initial.json';initial_path.write_text(json.dumps(initial))
-            app.locator('#file').set_input_files(initial_path);expect(app.locator('#notice')).to_contain_text('Imported',timeout=10000)
+            app.locator('#file').set_input_files(initial_path);expect(app.locator('#import-result')).to_contain_text('Imported',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
             before=app.evaluate("localStorage.getItem('paypower.workspace.v2')")
-            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('Imported 4 new records',timeout=10000)
+            app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('Imported 4 new records',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
+            expect(app.locator('#undo-import')).to_be_enabled()
             app.locator('#undo-import').click();expect(app.locator('#undo-dialog')).to_be_visible()
             # Use actual confirmation control, defined by the current protected HTML.
             app.locator('#undo-confirm').click()
+            expect(app.locator('#import-result')).to_contain_text('Last import reversed')
             app.wait_for_function("(before)=>localStorage.getItem('paypower.workspace.v2')===before",arg=before)
-            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('Imported 4 new records',timeout=10000)
+            app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('Imported 4 new records',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
-            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('0 new records',timeout=10000)
+            app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('0 new records',timeout=10000)
             assert not errors,errors;assert not outbound,outbound
             browser.close()
     finally:server.terminate();server.wait(timeout=10)
