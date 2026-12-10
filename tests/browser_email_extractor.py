@@ -70,8 +70,7 @@ with tempfile.TemporaryDirectory() as temp:
             expect(app.locator('#file')).to_be_enabled()
             app.locator('#undo-import').click();expect(app.locator('#undo-dialog')).to_be_visible()
             # Use actual confirmation control, defined by the current protected HTML.
-            app.locator('#undo-dialog button[value="confirm"]').click()
-            expect.poll if False else None
+            app.locator('#undo-confirm').click()
             app.wait_for_function("(before)=>localStorage.getItem('paypower.workspace.v2')===before",arg=before)
             app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('Imported 4 new records',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
