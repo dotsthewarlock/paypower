@@ -23,8 +23,8 @@ const safe=d=>{
  const r=d.recommendation;
  assert.equal(d.accountScope,d.report.card.account_id);
  assert.ok(d.exposure.lower===null||d.exposure.lower>=0);
- if(r.at!==null){assert.equal(r.payment.funded,true);assert.equal(r.at,Date.parse(d.rows.find(x=>x.kind==='projection'&&x.funded).at));assert.ok(r.windows.every(w=>w.used<=w.cap&&w.count<=w.countCap));assert.ok(r.loads.every(l=>Date.parse(l.at)<Date.parse(l.deadline)&&l.deadline===r.payment.at))}
- for(const l of d.loads)assert.ok(d.rows.some(r=>r.at===l.deadline&&r.funded));
+ if(r.at!==null){assert.equal(r.payment.funded,true);assert.equal(r.at,Date.parse(d.rows.find(x=>x.kind==='projection'&&x.funded).at));assert.ok(r.windows.every(w=>w.used<=w.cap&&w.count<=w.countCap));assert.ok(r.loads.every(l=>Date.parse(l.at)<r.at&&!('paymentFingerprint' in l)&&!('paymentKind' in l)&&!('deadline' in l)))}
+ for(const l of d.loads)assert.ok(d.rows.some(r=>r.at>l.at&&r.funded)&&!('paymentFingerprint' in l)&&!('paymentKind' in l)&&!('deadline' in l));
 };
 const arows=[rec(A,'reload',205000,t('2026-12-05T20:00:00'),205000),notice(A,t('2026-12-05T23:00:00'),t('2026-12-07T06:35:00')),notice(A,t('2026-12-06T22:00:00'),t('2026-12-09T05:35:00'))];
 const bposts=[['2026-11-13T05:35:00',99000],['2026-11-15T09:35:00',99000],['2026-11-28T14:49:00',P],['2026-12-02T17:08:00',P],['2026-12-06T05:35:00',P]];

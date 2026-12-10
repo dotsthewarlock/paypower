@@ -646,7 +646,7 @@ export const FORWARD_MODEL=freeze({
 export const PROSPECTIVE_MODEL=freeze({
   "schema_version": "1.0.0",
   "model_id": "paypower.prospective_execution",
-  "model_revision": "0.7.1-prospective.1",
+  "model_revision": "0.8.1-prospective.1",
   "authority": "owner_confirmed_operating_premises_not_issuer_verification",
   "premises": {
     "terminal_nsf": true,
@@ -676,6 +676,7 @@ export const PROSPECTIVE_MODEL=freeze({
     "bounded_modeled_schedule"
   ],
   "output": "one_account_scoped_funded_prefix_with_limit_only_tail_separately_labeled",
+  "funding": "fungible_physical_card_pool_with_independent_cumulative_liquidity_checkpoints",
   "budget": {
     "transition_evaluations_per_account": 100000
   },

@@ -6,6 +6,10 @@ Decision-first local browser dashboard: payment opportunities and Schedule, relo
 
 Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve RC2 storage. Verify issuer evidence and primary load card before acting.
 
+## v0.8.1 isolated candidate
+
+Fungible funding reduction on candidate branch; [specification](docs/v081-spec.md). Exact hosted acceptance pending. No publication authority. The previous v0.8.0 source/static identity is verified by run 48414806848; documentation below is retained as historical release context pending deployment confirmation.
+
 ## Living documentation
 
 | Responsibility | Authority |

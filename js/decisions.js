@@ -151,7 +151,7 @@ export function replayFunding(events,rows,loads,now,initial,settings,method,rese
   const t=Date.parse(row.at);
   while(li<ordered.length&&ordered[li].at<=row.at){
    const l=ordered[li++],at=Date.parse(l.at),deadline=Date.parse(l.deadline);
-   if(!Number.isSafeInteger(at)||at<now||at>deadline||(advanceOnly&&(at>=deadline||paymentTimes.has(l.at)))||!Number.isSafeInteger(l.count)||l.count<=0||l.amount!==l.count*LOAD_UNIT||l.fee!==l.count*LOAD_FEES[method])return null;
+   if(!Number.isSafeInteger(at)||at<now||(l.deadline!=null&&(at>deadline||advanceOnly&&at>=deadline))||(advanceOnly&&paymentTimes.has(l.at))||!Number.isSafeInteger(l.count)||l.count<=0||l.amount!==l.count*LOAD_UNIT||l.fee!==l.count*LOAD_FEES[method])return null;
    held=held.filter(x=>x.release>=at);
    const upper=cash+sum(held,x=>x.debit)+headroomOffset;
    const fixed=usageAt(at);let daily=fixed.daily,monthly=fixed.monthly,rolling=fixed.rolling;
@@ -204,14 +204,47 @@ function deferFunding(events,rows,loads,now,initial,settings,method,reserve,adva
  plan.sort((a,b)=>a.at.localeCompare(b.at)||a.deadline.localeCompare(b.deadline));
  let j=0;return {rows:rows.map(r=>r.funded?safe[j++]:r),loads:plan};
 }
+// Active prospective funding uses fungible cash. A reload has no payment owner.
+// Move units only when the same conservative replay proves the entire prefix safe.
+function pooledFunding(events,rows,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,requiredUnits){
+ const prefix=rows.filter(r=>r.funded);
+ const tailReserve=prefundedCommitments?sum(rows.filter(r=>!r.funded&&r.kind==='commitment'),r=>r.amount+r.fee):0;
+ const usageAt=replayContext(events);
+ let replays=0;
+ const group=units=>{
+  const byTime=new Map();
+  for(const at of units)byTime.set(at,(byTime.get(at)??0)+1);
+  return [...byTime].sort((a,b)=>a[0]-b[0]).map(([at,count])=>({at:new Date(at).toISOString(),count,amount:count*LOAD_UNIT,fee:count*LOAD_FEES[method],method}));
+ };
+ const replay=units=>{replays++;return replayFunding(events,prefix,group(units),now,initial,settings,method,reserve+tailReserve,advanceOnly,prefundedCommitments,headroomOffset,usageAt)};
+ let units=[];
+ for(const l of loads){for(let i=0;i<l.count&&units.length<requiredUnits;i++)units.push(Date.parse(l.at));if(units.length===requiredUnits)break}
+ if(units.length!==requiredUnits)return null;
+ let safe=replay(units);if(!safe)return null;
+ const preferred=[...new Set(prefix.map(r=>Math.max(now,localMidnight(dayKey(Date.parse(r.at)),-1))))].sort((a,b)=>b-a);
+ // Every move is a pooled feasibility trial, never a reload/payment association.
+ // Bound work by number of whole units times number of funded checkpoints.
+ for(let i=units.length-1;i>=0;i--){
+  const original=units[i];
+  for(const t of preferred){
+   if(t<=original)break;
+   units[i]=t;
+   const checked=replay(units);
+   if(checked){safe=checked;break}
+   units[i]=original;
+  }
+ }
+ let j=0;
+ return {rows:rows.map(r=>r.funded?safe[j++]:r),loads:group(units),fundingReplays:replays};
+}
 // Pre-fund the fixed earliest limit-only timeline using the fewest whole reloads
 // implied by its debit total. Early slots are permitted, but are not instructions
 // to park money unnecessarily. Deadline attribution is cumulative, never double-counted.
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
-export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false,headroomOffset=0){
+export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false,headroomOffset=0,pooled=false){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
   if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||physical+headroomOffset>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
-  const initial=physical,history=events.slice(),loads=[],result=[];
+  const initial=physical,history=events.slice(),loads=[],result=[],fundingCheckpoints=[];
   const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0,initialReserve=reserve+committed;
   let futureReserve=initialReserve,hypotheticalDebit=0;
   if(prefundedCommitments&&initial<initialReserve)return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Reported balance does not cover scheduled principal and fees; reconcile evidence, not reload recommendations'};
@@ -237,10 +270,18 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
       const protectedReserve=prefundedCommitments?futureReserve:reserve;
       if(physical<debit+protectedReserve){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:fixed?null:debit+protectedReserve-physical,projectedBalance:null,loadDeadline:fixed?null:r.at});break}
       physical-=debit;previous=needed;done++;
+       if(pooled)fundingCheckpoints.push({at:r.at,requiredCents:positive(basis-initial),requiredUnits:needed});
       result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:fixed?0:positive(basis-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
     }
   }
   for(;idx<rows.length;idx++)result.push({...rows[idx],funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null});
+  if(pooled){
+   const clean=result.map(({standard_reload_count,minimum_additional_funds,loadDeadline,...r})=>r);
+   const optimized=pooledFunding(events,clean,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,previous);
+   if(!optimized)return {rows:clean.map(r=>({...r,funded:false,projectedBalance:null})),loads:[],fundingCheckpoints:[],complete:false,reason:'Funding replay could not establish a safe timeline'};
+   return {...optimized,fundingCheckpoints,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
+  }
+  // Explicit historical diagnostic compatibility only.
   // Allocate only reloads needed by the feasible prefix; keep any partial/blocked
   // future funding out of the recommended plan. Split groups by payment deadline.
   const allocated=[];let li=0,offset=0;
@@ -397,17 +438,22 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(balanceOverride!==null)warnings.push('Illustrative balance override');
   const fixedConflict=fixedCommitmentConflict(evidence,now,end);
   const usable=otherCard||exposure.reason||fixedConflict?null:exposure.lower;
-  let funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,evidence.prospective||mode==='hybrid',true,exposure.headroomOffset);
+  let funded=fundTimeline(loads,rows,now,usable,settings,method,outside+exposure.reserve,evidence.prospective||mode==='hybrid',true,exposure.headroomOffset,evidence.prospective===true);
   if(evidence.prospective&&usable!==null&&schedule.dates.length&&!funded.rows.some(r=>r.kind==='projection'&&r.funded)){
    let cursor=Date.parse(schedule.dates[0].at)+1;
    for(let i=0;i<30&&cursor<=end;i++){
     const trial=prospectiveSchedule(exposure.events,commitments,now,amount,end,mode,cursor);
     if(!trial.dates.length)break;
     const rr=[...trial.dates,...commitments.filter(r=>Date.parse(r.at)<=end)].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind===b.kind?0:a.kind==='commitment'?-1:1));
-    const ff=fundTimeline(loads,rr,now,usable,settings,method,outside+exposure.reserve,true,true,exposure.headroomOffset);
+    const ff=fundTimeline(loads,rr,now,usable,settings,method,outside+exposure.reserve,true,true,exposure.headroomOffset,true);
     if(ff.rows.some(r=>r.kind==='projection'&&r.funded)){Object.assign(schedule,trial);funded=ff;break}
     const next=Date.parse(trial.dates[0].at);if(next<cursor)break;cursor=localMidnight(dayKey(next),1);
    }
+  }
+  if(evidence.prospective){
+   // Failure paths expose the same attribution-free shape as a successful plan.
+   funded.rows=funded.rows.map(({standard_reload_count,minimum_additional_funds,loadDeadline,...r})=>r);
+   funded.fundingCheckpoints??=[];funded.fundingReplays??=0;
   }
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
@@ -415,7 +461,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
-  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
+  return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,...(evidence.prospective?{fundingCheckpoints:funded.fundingCheckpoints,fundingReplays:funded.fundingReplays}:{}),capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
 }
 export function cobaltBudget(settings,now,plans=[]){
   const m=monthBounds(now),r=settings.cobalt;
@@ -423,7 +469,7 @@ export function cobaltBudget(settings,now,plans=[]){
   const used=r.posted+r.pending,remaining=positive(COBALT_CAP-used);let available=remaining;
   const allocations=[];
   // Reward allocation is secondary: never postpone a bill payment to earn points.
-  if(settings.cobaltAssumed)for(const p of plans.filter(p=>Date.parse(p.at)<m.end&&Date.parse(p.at)>=now).sort((a,b)=>a.deadline.localeCompare(b.deadline)||a.at.localeCompare(b.at)||a.profile.localeCompare(b.profile))){
+  if(settings.cobaltAssumed)for(const p of plans.filter(p=>Date.parse(p.at)<m.end&&Date.parse(p.at)>=now).sort((a,b)=>a.at.localeCompare(b.at)||a.profile.localeCompare(b.profile))){
     const unit=LOAD_UNIT+p.fee/p.count,n=Math.min(p.count,Math.floor(available/unit));
     if(n>0){allocations.push({...p,count:n,charge:n*unit});available-=n*unit}
   }
@@ -569,13 +615,26 @@ function prospectiveSchedule(events,commitments,now,amount,end,mode,notBefore=no
  for(const row of s.dates)if(row.earliest)row.preferredAt=new Date(localMidnight(dayKey(Date.parse(row.at)))+95*60000).toISOString();
  s.overnight=nextOvernight(events,Math.max(now+1,start),amount,end);return s;
 }
+// Minimal near-term funding is a prefix of the same feasible pooled reload
+// timeline; optional advance liquidity is not promoted to a current requirement.
+function requiredReloads(loads,checkpoint){
+ if(!checkpoint)return [];
+ let remaining=checkpoint.requiredUnits;const out=[];
+ for(const l of loads){
+  if(l.at>=checkpoint.at||remaining<=0)break;
+  const count=Math.min(remaining,l.count);out.push({...l,count,amount:count*LOAD_UNIT,fee:count*l.fee/l.count});remaining-=count;
+ }
+ if(remaining)throw Error('Validated funding prefix lacks required liquidity');
+ return out;
+}
 function prospectiveRecommendation(d,now){
  const p=d.rows.find(r=>r.kind==='projection'&&r.funded);
  const fixed=d.rows.filter(r=>r.kind==='commitment');
  const r={at:null,reason:d.exposure.reason??(fixed.some(r=>!r.funded)?'Existing scheduled payments require funding review':'No fundable eligible payment within modeled horizon'),loads:[],commitments:d.commitments,rows:d.rows,windows:[],commitmentsFunded:fixed.every(r=>r.funded)&&!d.exposure.reason,conditional:true,exposure:d.exposure};
  if(!p)return r;
  const at=Date.parse(p.at),lo=Date.parse(p.earliest??p.at),hi=Date.parse(p.latest??p.at);
- return {...r,at,reason:null,payment:p,loads:d.loads.filter(l=>l.deadline===p.at&&l.paymentKind!=='commitment'),windows:paymentProgress(d.exposure.events,lo,{lo,hi,amount:p.amount,kind:'suggestion'})};
+ const checkpoint=d.fundingCheckpoints.find(c=>c.at===p.at);
+ return {...r,at,reason:null,payment:p,requiredLiquidity:checkpoint?.requiredCents??null,loads:requiredReloads(d.loads,checkpoint),windows:paymentProgress(d.exposure.events,lo,{lo,hi,amount:p.amount,kind:'suggestion'})};
 }
 export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
