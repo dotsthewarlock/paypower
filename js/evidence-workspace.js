@@ -79,7 +79,7 @@ export function normalizeDecision(d){
  shape(d,['id','at','stream','kind','authority','parents','value']);
  const id=uuid(d.id),at=stamp(d.at),{target}=streamOf(d.stream);
  if(d.authority!=='user'||d.kind!=='reverse'&&decisionStream(d.kind,target)!==d.stream)fail('Invalid decision authority or stream');
- const parents=list(d.parents,64).map(uuid).sort(cmp);if(new Set(parents).size!==parents.length||parents.includes(id))fail('Invalid decision parents');
+ const parents=list(d.parents,64).map(uuid).sort(cmp);if(new Set(parents).size!==parents.length||parents.includes(id)||d.kind==='reverse'&&!parents.length)fail('Invalid decision parents');
  return {id,at,stream:d.stream,kind:d.kind,authority:'user',parents,value:decisionValue(d.kind,target,d.value,at)};
 }
 function unionById(a,b){
@@ -175,12 +175,17 @@ export async function mergeEvidenceWorkspaces(a,b){
  const workspace=await validateEvidenceWorkspace({format:WORKSPACE_FORMAT,evidence:mergeEvidence(x.evidence,y.evidence),decisions:unionById(x.decisions,y.decisions),imports:unionById(x.imports,y.imports)});
  return {workspace,sourceConflicts:evidenceConflicts(workspace.evidence),decisionConflicts:decisionGraph(workspace.decisions).conflicts};
 }
-export async function appendEvidenceDecision(w,{kind,target,stream,value,expectedHeads=[],id=crypto.randomUUID(),at=new Date().toISOString()}){
- const current=await validateEvidenceWorkspace(w),graph=decisionGraph(current.decisions);
- const key=kind==='reverse'?stream:decisionStream(kind,target);
- const parents=(graph.heads.get(key)??[]).map(d=>d.id).sort(cmp);
- if(!same(parents,[...expectedHeads].sort(cmp)))fail('Decision heads changed; review conflicts before saving');
- if(kind==='reverse'&&!parents.length)fail('No decision to reverse');
- const decision=normalizeDecision({id,at,stream:key,kind,authority:'user',parents,value});
- return validateEvidenceWorkspace({...current,decisions:[...current.decisions,decision]});
+export async function appendEvidenceDecisions(w,actions){
+ const current=await validateEvidenceWorkspace(w),graph=decisionGraph(current.decisions),added=[],streams=new Set();
+ if(!Array.isArray(actions)||actions.length>20000)fail('Invalid decision batch');
+ for(const {kind,target,stream,value,expectedHeads=[],id=crypto.randomUUID(),at=new Date().toISOString()} of actions){
+  const key=kind==='reverse'?stream:decisionStream(kind,target);
+  if(streams.has(key))fail('Repeated decision stream in one batch');streams.add(key);
+  const parents=(graph.heads.get(key)??[]).map(d=>d.id).sort(cmp);
+  if(!same(parents,[...expectedHeads].sort(cmp)))fail('Decision heads changed; review conflicts before saving');
+  if(kind==='reverse'&&!parents.length)fail('No decision to reverse');
+  added.push(normalizeDecision({id,at,stream:key,kind,authority:'user',parents,value}));
+ }
+ return validateEvidenceWorkspace({...current,decisions:[...current.decisions,...added]});
 }
+export const appendEvidenceDecision=(w,action)=>appendEvidenceDecisions(w,[action]);

@@ -3,7 +3,8 @@ import {
 } from './engine.js';
 import {simulate,LOAD_FEES} from './planning.js';
 import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress,reloadEvents,prospectiveForecast as forwardForecast} from './decisions.js';
-import {eligible,activeChanges} from './workspace.js';
+import {decisionGraph} from './evidence-workspace.js';
+const eligible=c=>c.status==='active'&&c.reloadable===true&&!c.replacement_card_id;
 import {DURABLE_POLICY} from './policy.js';
 
 const moneyFormat = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
@@ -688,8 +689,8 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
   }));
   item.append(node('h4','Detailed display options'),toggles(settings,handlers.onSave,true),node('p','Overview meters always show remaining principal capacity. These settings affect detailed meters only.','muted'));
   // Restore settings through the unified Workspace importer.
-  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset));
-  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restore via the unified importer. Cobalt snapshots replace only current-month eligible posted and pending totals.','muted'),actions);root.append(item);
+  const actions=node('div',undefined,'actions');actions.append(button('Reset planning settings',handlers.onReset));
+  item.append(node('p','Planning settings are part of the full mergeable workspace backup. Cobalt totals are explicit user decisions.','muted'),actions);root.append(item);
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
   const state=view.data,cards=profileCards(view);
@@ -793,12 +794,12 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
     historical.append(details);
   }
   root.append(historical);
-  const history=disclosure('Correction history','corrections'),active=new Set(activeChanges(bundle.changes).map(x=>x.id));
-  if(!bundle.changes.length)history.append(node('p','No local corrections.','muted'));
-  for(const x of bundle.changes.slice().reverse()){
+  const history=disclosure('Decision history','corrections'),graph=decisionGraph(bundle.decisions),heads=new Set([...graph.heads.values()].flat().map(x=>x.id));
+  if(!bundle.decisions.length)history.append(node('p','No durable user decisions.','muted'));
+  for(const x of bundle.decisions.slice().sort((a,b)=>b.at.localeCompare(a.at)||b.id.localeCompare(a.id))){
     const item=node('div',undefined,'notice-item');
-    item.append(node('p',correctionLabel(x)),node('p',date(x.at)+(x.kind==='undo'?' · reversal':active.has(x.id)?' · active':' · reversed'),'muted'));
-    if(active.has(x.id))item.append(button('Reverse correction',()=>handlers.onUndo(x.id)));
+    item.append(node('p',x.kind.replaceAll('_',' ')+' · '+x.stream.split(':')[0]),node('p',date(x.at)+(heads.has(x.id)?' · current revision':' · superseded'),'muted'));
+    if(heads.has(x.id))item.append(button('Reverse decision',()=>handlers.onUndo(x.id)));
     history.append(item);
   }
   root.append(history);

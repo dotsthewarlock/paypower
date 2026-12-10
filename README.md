@@ -1,10 +1,10 @@
 # PayPower RWA — personal Labs workspace
 
-Current production release: **v0.7.1** (source a7f4dd5067120a52670cfcb2508367ef7c69fe3c, Pages e435e4bc). Isolated **v0.8.0** offline PWA candidate; hosted acceptance pending; publication HOLD. [Open PayPower](https://dotsthewarlock.github.io/paypower/). [Offline lifecycle](docs/PWA.md). Private operational and native-device acceptance remain deferred.
+Current protected production: **v0.8.3** (source d94a7ad11ca7930fa9794fb1a89af84229aa76cd, Pages 2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430). Isolated **v1.0.0** evidence-first candidate; publication conditional on full acceptance. [Open PayPower](https://dotsthewarlock.github.io/paypower/).
 
-Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, optional historical diagnostics, activity and reversible corrections, local profiles/cards, canonical JSON acquisition and private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
+Decision-first local browser dashboard: payment opportunities and Schedule, reload funding, optional historical diagnostics, activity and reversible corrections, local profiles/cards, immutable evidence JSON/ZIP acquisition and mergeable private full workspace backup. PayPower is the RWA, not a separate consumer. No runtime dependencies, backend, Gmail, payment execution, sync or telemetry. All calculations run in the browser; forecasts are conditional planning, not issuer guarantees.
 
-Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve RC2 storage. Verify issuer evidence and primary load card before acting.
+Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve all historical storage namespaces. Verify issuer evidence and primary load card before acting.
 
 ## Living documentation
 
@@ -13,7 +13,9 @@ Use only a trusted browser/profile and trusted owner-controlled sibling applicat
 | Release state, milestones and holds | [docs/roadmap.json](docs/roadmap.json) |
 | Forward planning and optional AI audit semantics | [docs/RECONCILIATION.md](docs/RECONCILIATION.md) |
 | Acceptance, exact revisions and historical evidence | [docs/validation.md](docs/validation.md) |
-| Canonical transaction format | [docs/data-contract.md](docs/data-contract.md), [schema](docs/transaction-schema.json), [fingerprints](docs/fingerprint-spec.md) |
+| Evidence acquisition | [docs/evidence-contract.md](docs/evidence-contract.md), [schema](docs/evidence-schema.json) |
+| Evidence-first workspace | [docs/workspace-contract.md](docs/workspace-contract.md), [schema](docs/workspace-schema.json) |
+| Historical canonical contract | [docs/data-contract.md](docs/data-contract.md), [schema](docs/transaction-schema.json), [fingerprints](docs/fingerprint-spec.md) |
 | Acquisition, storage and privacy | [docs/import-export-policy.md](docs/import-export-policy.md) |
 | Compatibility and recovery | [docs/migration-rollback.md](docs/migration-rollback.md) |
 | Release-pinned financial/model contracts | [contract directory](docs/v060-contracts/), interpreted by the runtime |
