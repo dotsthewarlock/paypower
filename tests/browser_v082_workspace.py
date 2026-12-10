@@ -199,7 +199,8 @@ with tempfile.TemporaryDirectory() as tmp:
    dialog_mode['accept']=True;page.get_by_role('button',name='Reset planning settings',exact=True).click()
    expect(page.locator('#notice')).to_contain_text('Planning settings saved')
    assert workspace(page)==raw and snap(page).get('paypower.settings.v1') is None
-   for group in page.locator('#workspace > details[open]').all():group.locator(':scope > summary').click()
+   for group in page.locator('#workspace > details').all():
+    if group.get_attribute('open') is not None:group.locator(':scope > summary').click()
    print('WORKSPACE_G1_G4_PASS import, ZIP, cancellation, target-specific undo, exact checkpoint race, export/restore, clear/reset isolation',flush=True)
    nav(page,'Overview');expect(page.locator('#overview .profile-card')).to_have_count(2)
    for theme in ('light','dark'):
