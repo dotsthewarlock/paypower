@@ -1,0 +1,37 @@
+// Gmail-only entry point. All financial data and configuration are session-memory only.
+if(window===window.top&&location.origin==='https://mail.google.com'&&/^\/mail\/u\/[0-9]\/$/.test(location.pathname)){
+ const mount=()=>{
+ const host=document.createElement('div');host.id='pp-email-extractor';document.body.append(host);
+ const shadow=host.attachShadow({mode:'open'});
+ const style=document.createElement('style');style.textContent=':host{all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483000;font:14px system-ui;color:#202124} section{box-sizing:border-box;width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#f8fafd;border:1px solid #c5cbd4;border-radius:20px;padding:16px;box-shadow:0 4px 20px #0003} h2{font-size:18px;margin:0 0 8px} p{margin:8px 0;line-height:1.4} label{display:block;margin:9px 0 4px} input,select{box-sizing:border-box;width:100%;padding:8px;border:1px solid #747775;border-radius:8px;font:inherit;background:white;color:#202124} button{font:inherit;padding:8px 12px;border-radius:20px;border:1px solid #747775;background:white;color:#234e83;cursor:pointer;margin:4px 4px 0 0} button.primary{background:#28578d;color:white;border-color:#28578d} button:disabled{opacity:.5;cursor:default} button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #28578d;outline-offset:2px} .muted{font-size:12px;color:#45474b} [hidden]{display:none!important} @media(prefers-color-scheme:dark){section{background:#20252d;color:#e4e8ef;border-color:#505965}.muted{color:#b9c3d0}input,select,button{background:#303844;color:#e4e8ef;border-color:#8592a3}button.primary{background:#a8c8ff;color:#102a4d}}';shadow.append(style);
+ const panel=document.createElement('section');panel.setAttribute('aria-label','PayPower Email Extractor');shadow.append(panel);
+ panel.innerHTML='<h2>PayPower Email Extractor</h2><p class="muted">v0.1.0 · On demand · Native compatibility unverified</p><div id="controls"><label for="account">Expected Gmail account</label><input id="account" type="email" autocomplete="off" spellcheck="false"><label for="sender">Expected issuer sender</label><input id="sender" type="email" autocomplete="off" spellcheck="false"><label for="catalog">Canonical PayPower JSON</label><input id="catalog" type="file" accept=".json,application/json"><p id="catalog-status" class="muted">No card catalog loaded.</p><label for="days">Minimum search window</label><select id="days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select><p class="muted">Includes prior coverage overlap where available; maximum 14 days. Sender address is not authentication. Opening mail may mark it read. Use only a verified issuer sender.</p><button id="extract" class="primary">Extract records</button><button id="cancel" disabled>Cancel</button><button id="download" disabled>Download JSON</button><button id="clear">Clear session</button></div><p id="status" role="status" aria-live="polite">Load a canonical export and configure the account.</p><button id="toggle" aria-expanded="true">Minimize</button>';
+ const el=id=>shadow.getElementById(id),account=el('account'),sender=el('sender'),file=el('catalog'),days=el('days'),status=el('status'),catalogStatus=el('catalog-status');
+ let catalog=null,batch=null,active=null,loading=false,epoch=0,collapsed=false;
+ const show=s=>status.textContent=s;
+ const sync=()=>{const busy=!!active||loading;for(const e of [account,sender,file,days,el('clear')])e.disabled=busy;el('extract').disabled=busy||!catalog||!validEmail(account.value.trim())||!validEmail(sender.value.trim());el('cancel').disabled=!active||active.cancelled;el('download').disabled=busy||!batch};
+ const invalidate=()=>{batch=null;sync()};
+ for(const e of [account,sender,days])e.addEventListener('input',invalidate);
+ file.addEventListener('change',async e=>{if(!e.isTrusted||active||loading)return;const selected=file.files[0];file.value='';catalog=null;batch=null;loading=true;const ticket=++epoch;sync();try{if(!selected||selected.size>MAX_BYTES)parseFail('limit');const next=await readCatalog(await selected.text());if(ticket!==epoch)return;catalog=next;catalogStatus.textContent=next.cards.length+' known cards loaded · '+(next.through===null?'no email baseline':'prior email query coverage');show('Ready for bounded extraction.')}catch{catalogStatus.textContent='No valid card catalog loaded.';show('Catalog rejected. Use a canonical PayPower JSON export (not a workspace backup).')}finally{loading=false;sync()}});
+ el('extract').addEventListener('click',async e=>{if(!e.isTrusted||el('extract').disabled)return;batch=null;const job={cancelled:false,expires:Date.now()+ACQ_TTL,path:location.pathname};active=job;sync();show('Extracting bounded search…');
+ try{
+ const config={account:account.value.trim().toLowerCase(),sender:sender.value.trim().toLowerCase()};
+ const request=standaloneWindow(catalog,Number(days.value));
+ if(!navigator.locks)parseFail('transport');
+ const guard=async()=>{if(job.cancelled||active!==job||Date.now()>=job.expires||location.origin!=='https://mail.google.com'||location.pathname!==job.path)parseFail('expired')};
+ await navigator.locks.request('paypower.email-extractor.v1',{ifAvailable:true},async lock=>{if(!lock)parseFail('transport');await guard();const result=await collectGmail(request,config,guard);await guard();const next=await validateExport(result,request);await guard();batch=next;});
+ show(batch.records+' records · '+batch.excluded+' excluded · '+batch.outside+' outside window · '+batch.threads+' threads. Coverage not certified. Download does not mark imported.');
+ }catch(error){batch=null;const code=['account','config','search','timestamp','identity','template','limit','expired','transport'].includes(error?.code)?error.code:'validation';show(job.cancelled?'Cancelled. No export.':'Stopped ('+code+'). No export; use manual acquisition.')}
+ finally{if(active===job)active=null;sync()}
+ });
+ el('cancel').addEventListener('click',e=>{if(e.isTrusted&&active){active.cancelled=true;batch=null;show('Cancelling…');sync()}});
+ el('download').addEventListener('click',e=>{if(!e.isTrusted||el('download').disabled)return;const url=URL.createObjectURL(new Blob([batch.text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='paypower-acquisition.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);show('Download initiated. Import privately into PayPower; no coverage checkpoint changed.')});
+ el('clear').addEventListener('click',e=>{if(!e.isTrusted||active||loading)return;epoch++;catalog=null;batch=null;account.value='';sender.value='';file.value='';catalogStatus.textContent='No card catalog loaded.';show('Session cleared.');sync()});
+ const toggle=()=>{collapsed=!collapsed;el('controls').hidden=collapsed;el('toggle').textContent=collapsed?'Open extractor':'Minimize';el('toggle').setAttribute('aria-expanded',String(!collapsed))};
+ el('toggle').addEventListener('click',e=>{if(e.isTrusted)toggle()});
+ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Show or hide PayPower extractor',toggle);
+ window.addEventListener('pagehide',()=>{epoch++;if(active)active.cancelled=true;catalog=null;batch=null;account.value='';sender.value='';file.value='';sync()});
+ sync();
+ };
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
+}

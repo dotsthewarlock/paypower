@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {normalize,merge,fingerprint} from '../js/model.js';
+import {fresh,mergeSource} from '../js/workspace.js';
+const bundle=readFileSync(new URL('../extractor/paypower-email.user.js',import.meta.url),'utf8');
+const load=new Function('window','location',bundle.replace('(()=>{','return (()=>{').replace(/\}\)\(\);\s*$/,'return {readCatalog,standaloneWindow,validateExport,buildAcquisition};})();'));
+const {readCatalog,standaloneWindow,validateExport,buildAcquisition}=load({top:null},{});
+const now=Date.now(),iso=t=>new Date(t).toISOString();
+const card={card_id:'Demo-A',card_last4:'0123',account_id:'Demo',status:'active',reloadable:true,evidence_status:'confirmed'};
+const initial={schema_version:'1.0.0',cards:[card],records:[],coverage:[{source:'email',complete:false,from:iso(now-3*86400000),through:iso(now-3600000)}]};
+const subject='Cardholder Alert / Alerte pour le titulaire de la carte';
+const stamp=iso(now-1800000).replace(/\.\d{3}Z$/,'.000Z');
+const msg={subject,noticeStamp:stamp,body:'PayPower has successfully created the following bill on your card ending in *0123: $100.00.'};
+test('standalone window, semantic export, identity and duplicate merge',async()=>{
+ const c=await readCatalog(JSON.stringify(initial)),r=standaloneWindow(c,1,now);
+ assert.equal(r.from,iso(now-49*3600000));assert.equal('target' in r,false);
+ const result=buildAcquisition([msg],r,1),out=await validateExport(result,r),parsed=JSON.parse(out.text);
+ assert.equal(out.records,1);assert.equal(parsed.coverage[0].complete,false);assert.equal(parsed.records[0].fingerprint,await fingerprint({...parsed.records[0]}));
+ const n=await normalize(initial),a=merge(n,parsed);assert.equal(a.added,1);assert.equal(merge(a.state,parsed).duplicates,1);
+ assert.throws(()=>buildAcquisition([msg,msg],r,2),/identity/);
+ assert.throws(()=>buildAcquisition([{...msg,noticeStamp:'2026-12-06T00:30Z'}],r,1),/timestamp/);
+ assert.throws(()=>standaloneWindow({...c,through:now-15*86400000},1,now),/config/);
+ const old={...msg,noticeStamp:iso(now-7*86400000).replace(/\.\d{3}Z$/,'.000Z')};
+ const filtered=await validateExport(buildAcquisition([old],r,1),r);assert.equal(filtered.records,0);assert.equal(filtered.outside,1);
+ await assert.rejects(readCatalog(JSON.stringify({...initial,cards:[{...card,card_last4:'x'}]})));
+});

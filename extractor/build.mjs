@@ -1,0 +1,10 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const strip=s=>s.replace(/^import .*?;\n/gm,'').replace(/^export \{.*?\};\n/gm,'').replace(/^export /gm,'');
+const parser=read('companion/parser.js').replaceAll('acqRequest(request)','standaloneContext(request)');
+const original="acqShape(c,['account','sender','index','secret'])&&validEmail(c.account)&&validEmail(c.sender)&&/^[0-9]$/.test(c.index)&&acqIsSecret(c.secret)";
+const gmail=read('companion/gmail.js').replaceAll('acqRequest(request)','standaloneContext(request)').replace(original,"acqShape(c,['account','sender'])&&validEmail(c.account)&&validEmail(c.sender)");
+if(gmail.includes(original)||!gmail.includes("acqShape(c,['account','sender'])"))throw Error('Gmail adapter contract changed');
+const out=read('extractor/metadata.txt').trimEnd()+"\n\n(()=>{\n'use strict';\n"+[read('lib/validation.js'),read('js/model.js'),read('js/acquisition-protocol.js'),parser,gmail,read('extractor/core.js'),read('extractor/ui.js')].map(strip).join("\n")+"\n})();\n";
+const path=new URL('./paypower-email.user.js',import.meta.url);
+if(process.argv.includes('--check')){if(readFileSync(path,'utf8')!==out)throw Error('Standalone bundle mismatch')}else writeFileSync(path,out);

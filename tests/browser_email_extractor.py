@@ -1,0 +1,82 @@
+"""Controlled Gmail DOM fixture; actual userscript manager and Gmail not tested."""
+import datetime as dt,hashlib,json,os,pathlib,subprocess,tempfile,time
+from playwright.sync_api import sync_playwright,expect
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+NOW=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+def stamp(t):return t.isoformat(timespec='milliseconds').replace('+00:00','Z')
+subject='Cardholder Alert / Alerte pour le titulaire de la carte'
+event=(NOW-dt.timedelta(minutes=20)).replace(second=0)
+notice=NOW-dt.timedelta(minutes=10)
+card=dict(card_id='test-A',card_last4='0123',account_id='Demo',status='active',reloadable=True,evidence_status='confirmed')
+initial=dict(schema_version='1.0.0',cards=[card],records=[],coverage=[dict(source='email',complete=False,**{'from':stamp(NOW-dt.timedelta(days=3)),'through':stamp(NOW-dt.timedelta(hours=2))})])
+def money(direction,amount,desc,balance):
+    return dict(sender='issuer@example.test',body=f"The following {direction} transaction on your PayPower Prepaid Mastercard ® ending in *0123 is CAD {amount}.\nTransaction Amount / Montant de l’opération CAD {amount}\nTransaction Description / Description de l’opération {desc}\nTransaction Date and Time / Date et heure de l’opération {event.strftime('%m-%d-%Y %I:%M %p')} (GMT)\nCurrent Balance / Solde actuel CAD {balance}\nMerchant / Commerçant Synthetic private merchant")
+messages=[money('credit','500.00','Retail Agent Load','2,000.00'),money('debit','-1,000.00','Bill Payment','998.05'),money('debit','-1.95','Bill Payment','998.05'),dict(sender='issuer@example.test',noticeStamp=stamp(notice),body='PayPower has successfully created the following bill on your card ending in *0123: $1,000.00.'),dict(sender='issuer@example.test',body='Your One Time Passcode: 987654. Test only.')]
+visual=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);visual.mkdir(parents=True,exist_ok=True)
+fixture=(ROOT/'tests/fixtures/gmail-r7.html').read_text().replace('const search=location.hash;','let search=location.hash;').replace('function render(){','function render(){if(location.hash.startsWith("#search/")&&!/\\/fixture-\\d+$/.test(location.hash))search=location.hash;')
+bundle=(ROOT/'extractor/paypower-email.user.js').read_text()
+with tempfile.TemporaryDirectory() as temp:
+    server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(.6)
+        with sync_playwright() as p:
+            browser=p.chromium.launch(executable_path=os.environ['CHROMIUM'],headless=True)
+            ctx=browser.new_context(viewport={'width':1280,'height':800},accept_downloads=True,service_workers='block')
+            mode={'value':'normal'};outbound=[];errors=[]
+            def route(r):
+                url=r.request.url
+                if url.startswith('http://127.0.0.1:8765/'):r.continue_();return
+                if url.startswith('https://mail.google.com/mail/u/0/'):
+                    data={'account':'wrong@example.test' if mode['value']=='wrong' else 'owner@example.test','subject':subject,'messages':json.loads(json.dumps(messages))}
+                    if mode['value']=='timestamp':data['messages'][3]['noticeStamp']='2026-12-06T00:30Z'
+                    if mode['value']=='stall':data['messages'][0]['sender']='other@example.test'
+                    html=fixture.replace('__PAYLOAD__',json.dumps(data,ensure_ascii=False).replace('</','<\\/'))
+                    if mode['value']=='stall':html=html.replace('window.addEventListener(\'hashchange\',render);render();','')
+                    r.fulfill(status=200,content_type='text/html; charset=utf-8',body=html);return
+                outbound.append(url);r.abort()
+            ctx.route('**/*',route)
+            page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
+            def setup(scenario):
+                mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.add_script_tag(content=bundle)
+                page.locator('#pp-email-extractor #account').fill('owner@example.test')
+                page.locator('#pp-email-extractor #sender').fill('issuer@example.test')
+                page.locator('#pp-email-extractor #catalog').set_input_files({'name':'catalog.json','mimeType':'application/json','buffer':json.dumps(initial).encode()})
+                expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
+            def loc(id):return page.locator('#pp-email-extractor #'+id)
+            setup('normal');page.screenshot(path=str(visual/'ready.png'))
+            loc('extract').click();expect(loc('status')).to_contain_text('4 records',timeout=30000);expect(loc('status')).to_contain_text('1 excluded')
+            page.screenshot(path=str(visual/'success.png'))
+            with page.expect_download() as info:loc('download').click()
+            path=pathlib.Path(temp)/'result.json';info.value.save_as(path)
+            text=path.read_text();result=json.loads(text)
+            expected=[('reload',50000,200000,stamp(event),'minute'),('bill_payment',-100000,99805,stamp(event),'minute'),('bill_fee',-195,99805,stamp(event),'minute'),('bill_created',100000,None,stamp(notice),'second')]
+            for row,(kind,amount,balance,at,precision) in zip(result['records'],expected,strict=True):
+                payload=json.dumps(['pp-fp-v1','0123',kind,at,precision,amount,balance,None],separators=(',',':'))
+                assert row['fingerprint']==hashlib.sha256(payload.encode()).hexdigest(),row
+            assert result['coverage'][0]['complete'] is False
+            for forbidden in ['987654','Synthetic private merchant','owner@example.test','issuer@example.test']:assert forbidden not in text
+            assert page.evaluate('()=>localStorage.length===0&&sessionStorage.length===0')
+            for scenario,code in [('wrong','account'),('timestamp','timestamp')]:
+                setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
+            setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
+            # Actual current RWA manual import and undo, no Gmail script on RWA.
+            app=ctx.new_page();app.goto('http://127.0.0.1:8765/')
+            app.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click()
+            initial_path=pathlib.Path(temp)/'initial.json';initial_path.write_text(json.dumps(initial))
+            app.locator('#file').set_input_files(initial_path);expect(app.locator('#notice')).to_contain_text('Imported',timeout=10000)
+            expect(app.locator('#file')).to_be_enabled()
+            before=app.evaluate("localStorage.getItem('paypower.workspace.v2')")
+            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('Imported 4 new records',timeout=10000)
+            expect(app.locator('#file')).to_be_enabled()
+            app.locator('#undo-import').click();expect(app.locator('#undo-dialog')).to_be_visible()
+            # Use actual confirmation control, defined by the current protected HTML.
+            app.locator('#undo-dialog button[value="confirm"]').click()
+            expect.poll if False else None
+            app.wait_for_function("(before)=>localStorage.getItem('paypower.workspace.v2')===before",arg=before)
+            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('Imported 4 new records',timeout=10000)
+            expect(app.locator('#file')).to_be_enabled()
+            app.locator('#file').set_input_files(path);expect(app.locator('#notice')).to_contain_text('0 new records',timeout=10000)
+            assert not errors,errors;assert not outbound,outbound
+            browser.close()
+    finally:server.terminate();server.wait(timeout=10)
+print('PASS: synthetic Gmail extraction, exact fingerprints, privacy, failure, cancel, current RWA import/undo/dedup')
