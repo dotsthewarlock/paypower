@@ -13,7 +13,7 @@ import {RECOVERY_KEY,recoveryState,settleRecovery,withRecoveryLocks,transition,c
 const byId=id=>document.getElementById(id);
 const file=byId('file'),undoImportButton=byId('undo-import'),clearButton=byId('clear-workspace');
 let bundle=fresh(),view={data:empty(),profiles:[]},snapV2=null,snapV1=null;
-let recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview',upcomingCard=null;
+let reviewedUndo=null,undoReviewProbe=0,recoveryProbe=0,recoveryCleanupPending=false,busy=false,stale=false,storageFault=false,selected='all',section='overview',upcomingCard=null;
 let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'hybrid',method:'in_store',overrideCard:'',balanceOverride:null};
 function loadPlanningSettings(){try{return readSettings(localStorage)}catch(e){return {...readSettings({getItem:()=>null}),error:e.message}}}
 let settings=loadPlanningSettings(),settingsBusy=false;
@@ -99,6 +99,13 @@ function restoreInteraction(root,m){
   const target=m.focus?[...root.querySelectorAll('[data-focus-key]')].find(x=>x.dataset.focusKey===m.focus):m.summary?[...root.querySelectorAll('details[data-disclosure]')].find(x=>x.dataset.disclosure===m.summary)?.querySelector('summary'):null;
   if(target)target.focus({preventScroll:true});if(decisionPage())window.scrollTo(m.x,m.y);
 }
+function importFeedback(message,kind){
+  const el=byId('import-result');el.textContent=message;el.hidden=false;el.dataset.kind=kind??noticeKind(message);
+  notify(message,kind);
+}
+function recoveryScope(active){
+  return active.key===KEY?'Workspace records, profiles, plans and corrections will return to their state before the last import. Planning settings and protected RC2 remain unchanged.':'Planning settings, including Cobalt totals if changed by the import, will return to their previous state. Transaction records and protected RC2 remain unchanged.';
+}
 function syncControls(){
   acquisitionUI?.sync();
   const blocked=busy||settingsBusy||storageFault||stale||!navigator.locks;
@@ -110,7 +117,7 @@ function syncControls(){
   recoveryState(localStorage).then(({active})=>{
     if(token!==recoveryProbe)return;
     undoImportButton.disabled=!active;
-    byId('recovery-status').textContent=active?'Last import can be reversed once.':'No safely reversible import.';
+    byId('recovery-status').textContent=active?(active.key===KEY?'Workspace import · reversible once.':'Planning settings import · reversible once.'):'No safely reversible import.';
   }).catch(()=>{if(token===recoveryProbe)byId('recovery-status').textContent='Recovery checkpoint unreadable; export data before clearing workspace.'});
 }
 function resetPreview(){file.value='';syncControls()}
@@ -185,7 +192,7 @@ async function persist(next){
 async function mutate(operation,prefix){
   if(busy||settingsBusy||storageFault||stale)return;
   busy=true;syncControls();
-  try{await operation()}catch(e){notify(prefix+e.message)}finally{busy=false;syncControls()}
+  try{await operation()}catch(e){if(prefix==='Import not saved: '||prefix==='Undo import not saved: ')importFeedback(prefix+e.message,'warning');else notify(prefix+e.message)}finally{busy=false;syncControls()}
 }
 function performChange(kind,data,success,confirmation=null){
   if(busy||storageFault||stale)return;
@@ -252,7 +259,7 @@ acquisitionUI=createAcquisitionUI({
       const source=await prepareCompanionSource(result,request,bundle.source);
       const counts=await mergeAcquisition(source,expires);
       // Acknowledgement reflects the committed state, not a later rendering error.
-      try{notify('Imported '+counts.added+' new records; '+counts.duplicates+' duplicates skipped.');render()}catch{notify('Records imported. Reload to refresh the display.')}
+      try{importFeedback('Imported '+counts.added+' new records; '+counts.duplicates+' duplicates skipped.');render()}catch{notify('Records imported. Reload to refresh the display.')}
       return counts;
     }finally{busy=false;syncControls()}
   }
@@ -261,29 +268,53 @@ file.addEventListener('change',()=>{
   const chosen=file.files[0];if(!chosen)return;
   if(busy||settingsBusy||storageFault||stale){file.value='';return}
   mutate(async()=>{
-    notify('Validating import…','info');
+    importFeedback('Validating import…','info');
     const text=await readImportText(chosen),raw=JSON.parse(text);
     if(raw?.format==='paypower.cobalt.v1'){
       const next=cobaltSnapshot(raw,settings.value);
-      await importSettings(next,true);notify('Cobalt snapshot reconciled; ledger unchanged.');render();return;
+      await importSettings(next,true);importFeedback('Cobalt snapshot reconciled; ledger unchanged.');render();return;
     }
     if(raw?.format===SETTINGS_KEY){
       const next=validateSettings(raw);
-      if(!window.confirm('Replace only planning settings with this backup? Transaction data stays unchanged.')){notify('Settings restore cancelled.','info');return}
-      await importSettings(next);notify('Planning settings restored; ledger unchanged.');render();return;
+      if(!window.confirm('Replace only planning settings with this backup? Transaction data stays unchanged.')){importFeedback('Settings restore cancelled.','info');return}
+      await importSettings(next);importFeedback('Planning settings restored; ledger unchanged.');render();return;
     }
     const parsed=await parseWorkspace(text);
     if(parsed.kind==='backup'){
-      if(!window.confirm('Replace the current v2 workspace with this backup? Export the current workspace first. RC2 remains untouched.')){notify('Workspace restore cancelled.','info');return}
-      await importWorkspace(parsed.workspace);notify('Full workspace restored.');render();return;
+      if(!window.confirm('Replace the current v2 workspace with this backup? Export the current workspace first. RC2 remains untouched.')){importFeedback('Workspace restore cancelled.','info');return}
+      await importWorkspace(parsed.workspace);importFeedback('Full workspace restored.');render();return;
     }
     const result=await mergeAcquisition(parsed.source);
-    notify('Imported '+result.added+' new records; '+result.duplicates+' duplicates skipped.');render();
+    importFeedback('Imported '+result.added+' new records; '+result.duplicates+' duplicates skipped.');render();
   },'Import not saved: ').finally(()=>{file.value='';syncControls()});
 });
-undoImportButton.addEventListener('click',()=>mutate(async()=>{
+const undoDialog=byId('undo-dialog');
+undoImportButton.addEventListener('click',async()=>{
+  if(undoImportButton.disabled||undoDialog.open)return;
+  const token=++undoReviewProbe;
+  try{
+    const state=await recoveryState(localStorage);
+    if(token!==undoReviewProbe||undoImportButton.disabled||undoDialog.open)return;
+    if(!state.active)throw Error('No safely reversible import');
+    reviewedUndo=state;
+    byId('undo-scope').textContent=recoveryScope(state.active);
+    undoDialog.showModal();
+    byId('undo-cancel').focus();
+  }catch(e){importFeedback('Undo import not saved: '+e.message,'warning')}
+});
+byId('undo-cancel').addEventListener('click',()=>undoDialog.close());
+undoDialog.addEventListener('close',()=>{reviewedUndo=null;if(!undoImportButton.disabled)undoImportButton.focus();else if(!file.disabled)file.focus()});
+byId('undo-confirm').addEventListener('click',()=>{
+  const reviewed=reviewedUndo;reviewedUndo=null;undoDialog.close();
+  if(reviewed)void commitReviewedUndo(reviewed);
+});
+async function commitReviewedUndo(reviewed){
+  if(busy||settingsBusy||storageFault||stale){importFeedback('Undo import not saved: workspace changed or unavailable. Reload and review again.','warning');return}
+  return mutate(async()=>{
   await withRecoveryLocks(navigator.locks,async()=>{
-    assertSnapshots();const {active}=await settleRecovery(localStorage);
+    assertSnapshots();const current=await recoveryState(localStorage);
+    if(!current.active||current.raw!==reviewed.raw||JSON.stringify(current.active)!==JSON.stringify(reviewed.active))throw Error('Recovery checkpoint changed; review again');
+    const {active}=await settleRecovery(localStorage);
     if(!active)throw Error('No safely reversible import; subsequent changes may have invalidated it');
     if(active.key===KEY){
       const prepared=await preparedWorkspace(active.before,snapV1);
@@ -296,11 +327,13 @@ undoImportButton.addEventListener('click',()=>mutate(async()=>{
       settings=readSettings(localStorage);settingsStale=false;
     }
   });
-  notify('Last import reversed.');render();
-},'Undo import not saved: '));
+  importFeedback('Last import reversed.');render();
+},'Undo import not saved: ');
+}
+
 clearButton.addEventListener('click',()=>{
   if(busy||settingsBusy||storageFault||stale)return;
-  if(!window.confirm('Clear current PayPower workspace? This removes current records, profiles, plans, corrections and import undo. Use Private backups first if needed. Planning settings and protected RC2 data remain. This cannot be undone.'))return;
+  if(!window.confirm('Clear current PayPower workspace? This removes current records, profiles, plans, corrections and import undo. Use Backup and restore first if needed. Planning settings and protected RC2 data remain. This cannot be undone.'))return;
   mutate(async()=>{
     const payload=JSON.stringify(fresh()),prepared=await preparedWorkspace(payload,snapV1);
     await withRecoveryLocks(navigator.locks,async()=>{

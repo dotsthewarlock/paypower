@@ -804,7 +804,7 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
   root.append(history);
 }
 export function renderManagement(root,view,handlers){
-  root.replaceChildren(node('h2','Profiles and cards'),freshness(view.data,Date.now()),node('p','Local organizational profiles only. Use non-sensitive labels and last four digits; do not enter card numbers, account names or credentials.','muted'));
+  root.replaceChildren(freshness(view.data,Date.now()),node('p','Local organizational profiles only. Use non-sensitive labels and last four digits; do not enter card numbers, account names or credentials.','muted'));
   const create=card('Create local profile'),newLabel=textInput('','New profile label');
   create.append(submitForm([field('Profile label',newLabel)],'Create profile',()=>handlers.onProfile({account:'profile-'+crypto.randomUUID().slice(0,28),label:newLabel.value,archived:false,current:null})));
   root.append(create);
