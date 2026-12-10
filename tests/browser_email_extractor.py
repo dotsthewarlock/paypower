@@ -138,11 +138,14 @@ with tempfile.TemporaryDirectory() as temp:
             # Native adapter startup failure must not block floating access or diagnostics.
             page.goto('https://mail.google.com/mail/u/0/')
             page.evaluate("()=>document.querySelector('#synthetic-rail').remove()")
-            broken=bundle.replace('function mountExtractorRail(host,dialog,','function mountExtractorRail(host,dialog,').replace('const marker=\'pp-email-rail\',','throw Error(\'synthetic adapter failure\');const marker=\'pp-email-rail\',',1)
+            broken=bundle.replace('const marker=\'pp-email-rail\',','throw Error(\'synthetic adapter failure\');const marker=\'pp-email-rail\',',1)
             page.add_script_tag(content=broken)
             floating=page.locator('#pp-email-floating button');expect(floating).to_be_visible()
             assert floating.bounding_box()['x']<30
             floating.click();expect(loc('account')).to_be_visible()
+            loc('account').fill('owner@example.test');loc('sender').fill('issuer@example.test');loc('catalog').set_input_files(initial_path);expect(loc('extract')).to_be_enabled()
+            page.evaluate("()=>document.querySelector('[aria-label^=\"Google Account\"]').setAttribute('aria-label','Google Account: Synthetic (changed@example.test)')")
+            expect(page.locator('#pp-email-extractor')).to_be_hidden();floating.click();expect(loc('account')).to_have_value('');expect(loc('extract')).to_be_disabled()
             page.locator('#pp-email-extractor summary').click()
             expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
             page.screenshot(path=str(visual/'floating-diagnostics.png'))

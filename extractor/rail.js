@@ -43,7 +43,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  function defer(ms=SETTLE_MS){if(!settleTimer&&(anchor||Date.now()<discoveryUntil))settleTimer=setTimeout(()=>{settleTimer=0;safeReconcile()},ms)}
  function observe(){
   observer?.disconnect();accountObserver?.disconnect();
-  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
+  observer=new MutationObserver(records=>{if(records.some(r=>r.target!==cell&&!cell.contains(r.target)&&r.target!==host&&!host.contains(r.target)&&!r.target.closest?.('#pp-email-diagnostics,#pp-email-floating')&&!(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n===cell)))){log('MUTATION',{mutations:records.length,attributes:records.filter(r=>r.type==='attributes').length,children:records.filter(r=>r.type==='childList').length},true);fitRejected=false;schedule()}});accountObserver=new MutationObserver(schedule);
   // Observe direct children of the rail and its ancestors, not the message subtree.
   clearTimeout(discoveryTimer);discoveryTimer=0;
   const target=anchor?.isConnected?anchor.parentElement:null;
@@ -65,7 +65,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
   const candidates=[...document.querySelectorAll(selector)].filter(e=>e.parentElement.querySelector(':scope > [role="tab"][aria-label]'));
   const shown=candidates.filter(visible);log('DISCOVERY',{matches:candidates.length,shown:shown.length,reason:candidates.length?'ready':'missing'},true);
   const next=shown.length===1?shown[0]:shown.length===0&&candidates.length===1?candidates[0]:null;
-  if(next!==anchor){if(anchor&&!next)discoveryUntil=Date.now()+DISCOVERY_MS;anchor=next;cell.remove();nativeSelected=null;resetReadiness()}
+  if(next!==anchor){if(anchor&&!next)discoveryUntil=Date.now()+DISCOVERY_MS;anchor=next;if(cell.isConnected)log('REMOVE',{reason:'detached'});cell.remove();nativeSelected=null;resetReadiness()}
   if(anchor){
    const loaders=[...anchor.parentElement.querySelectorAll(':scope > '+loaderSelector)];
    const loader=loaders.length===1?loaders[0]:null;
@@ -76,7 +76,7 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
    log('READINESS',{loaders:loaders.length,ready:Number(loaderReady&&railReady),reason:loaderReady?(railReady?'ready':'geometry'):'waiting',nativeCount:anchor.parentElement.querySelectorAll(':scope > [role=tab]').length},true);
    log('GEOMETRY',{width:r.width,height:r.height,x:r.left,y:r.top,viewportWidth:innerWidth,viewportHeight:innerHeight},true);
    // Readiness is optional-loader aware; never require the temporary Gmail ID.
-   if(!loaderReady||!railReady){cell.remove();resetReadiness()}
+   if(!loaderReady||!railReady){if(cell.isConnected)log('REMOVE',{reason:'waiting'});cell.remove();resetReadiness()}
    else{
     const geometry=[r.left,r.top,r.width,r.height].map(n=>Math.round(n)).join(',');
     if(readyAnchor!==anchor||readyAfter!==after||readyGeometry!==geometry){resetReadiness();readyAnchor=anchor;readyAfter=after;readyGeometry=geometry;readySince=Date.now()}
@@ -98,8 +98,8 @@ function mountExtractorRail(host,dialog,{accountChanged,isBusy,onVisibility,log,
  button.addEventListener('click',e=>{e.stopPropagation();if(e.isTrusted){preferFloating(false);toggle()}});
  document.addEventListener('click',nativeClick,true);window.addEventListener('hashchange',restart);window.addEventListener('resize',restart);window.addEventListener('focus',restart);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.isTrusted){e.stopPropagation();setOpen(false,{restore:true})}});
- function destroy(){stopped=true;clearTimeout(scheduled);clearTimeout(discoveryTimer);clearTimeout(settleTimer);observer?.disconnect();accountObserver?.disconnect();railResize?.disconnect();document.removeEventListener('click',nativeClick,true);window.removeEventListener('hashchange',restart);window.removeEventListener('resize',restart);window.removeEventListener('focus',restart);cell.remove();setOpen(false)}
- function safeReconcile(){try{reconcile()}catch{log('NATIVE_ERROR',{reason:'observer'});try{destroy()}catch{}onFailure()}}
+ function destroy(close=true){stopped=true;clearTimeout(scheduled);clearTimeout(discoveryTimer);clearTimeout(settleTimer);observer?.disconnect();accountObserver?.disconnect();railResize?.disconnect();document.removeEventListener('click',nativeClick,true);window.removeEventListener('hashchange',restart);window.removeEventListener('resize',restart);window.removeEventListener('focus',restart);cell.remove();if(close)setOpen(false)}
+ function safeReconcile(){try{reconcile()}catch{log('NATIVE_ERROR',{reason:'observer'});try{destroy(false)}catch{}onFailure()}}
  safeReconcile();
  return {toggle,close:()=>setOpen(false,{restore:true}),setOpen,refresh:refreshAccount,destroy,failed:()=>stopped};
 }
