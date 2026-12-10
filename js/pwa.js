@@ -50,7 +50,8 @@ async function start(){
   if(s.waiting){
    label+=' · Update waiting';
    hint='Finish work, close all PayPower windows (including the installed app), then reopen normally.';
-  }else if(failed&&ready){label+=' · Update not verified';if(!hint)hint='Current saved release is still available.'}
+  }else if(s.installing&&ready){label+=' · Preparing update';if(!hint)hint='Current saved release remains available.'}
+  else if(failed&&ready){label+=' · Update not verified';if(!hint)hint='Current saved release is still available.'}
   describe(label,hint);
   const values={
    scope:reg?.scope===base.href?base.pathname:'Not verified',
