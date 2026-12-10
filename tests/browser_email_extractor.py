@@ -18,7 +18,7 @@ bundle=(ROOT/'extractor/paypower-email.user.js').read_text()
 shell=(ROOT/'tests/fixtures/gmail-email-rail.html').read_text()
 with tempfile.TemporaryDirectory() as temp:
     initial_path=pathlib.Path(temp)/'initial.json';initial_path.write_text(json.dumps(initial))
-    server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    server=subprocess.Popen(['python3','-m','http.server','8765','--bind','127.0.0.1'],cwd=pathlib.Path(os.environ['PAYPOWER_PWA_ROOT']),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         time.sleep(.6)
         with sync_playwright() as p:
@@ -49,6 +49,10 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator('#pp-email-extractor #catalog').set_input_files(initial_path)
                 expect(page.locator('#pp-email-extractor #catalog-status')).to_contain_text('1 known cards loaded')
                 expect(page.locator('#pp-email-extractor #extract')).to_be_enabled()
+                expect(loc('days')).to_have_value('7')
+                expect(loc('settings')).not_to_have_attribute('open','')
+                expect(loc('extract')).to_have_text('Extract PayPower records')
+                expect(loc('download-zip')).to_be_disabled()
             def loc(id):return page.locator('#pp-email-extractor #'+id)
             # Strict CSP is real: raw HTML sink must throw, not silently pass.
             sweep_page=ctx.new_page();sweep_page.on('pageerror',lambda e:errors.append(str(e)))
@@ -151,6 +155,16 @@ with tempfile.TemporaryDirectory() as temp:
             with page.expect_download() as info:loc('download').click()
             path=pathlib.Path(temp)/'result.json';info.value.save_as(path)
             text=path.read_text();result=json.loads(text)
+            with page.expect_download() as info:loc('download-zip').click()
+            financial_zip=pathlib.Path(temp)/'result.zip';info.value.save_as(financial_zip)
+            with zipfile.ZipFile(financial_zip) as z:
+                assert z.namelist()==['records.json'] and z.testzip() is None
+                assert z.read('records.json')==path.read_bytes()
+            coverage=result['coverage'][0]
+            parse=lambda v:dt.datetime.fromisoformat(v.replace('Z','+00:00'))
+            assert parse(coverage['through'])-parse(coverage['from'])==dt.timedelta(days=7)
+            events=json.loads(page.locator('#pp-email-diagnostics').text_content())['events']
+            assert any(e['code']=='ACQUIRE_PROGRESS' and e['data'].get('processed')==e['data'].get('threads') for e in events)
             expected=[('reload',50000,200000,stamp(event),'minute'),('bill_payment',-100000,99805,stamp(event),'minute'),('bill_fee',-195,99805,stamp(event),'minute'),('bill_created',100000,None,stamp(notice),'second')]
             for row,(kind,amount,balance,at,precision) in zip(result['records'],expected,strict=True):
                 payload=json.dumps(['pp-fp-v1','0123',kind,at,precision,amount,balance,None],separators=(',',':'))
@@ -159,8 +173,8 @@ with tempfile.TemporaryDirectory() as temp:
             for forbidden in ['987654','Synthetic private merchant','owner@example.test','issuer@example.test']:assert forbidden not in text
             assert page.evaluate("()=>localStorage.length===0&&Object.keys(sessionStorage).every(k=>k==='mock-gm:pp.email.diagnostics.v1')")
             for scenario,code in [('wrong','account'),('sender','search'),('timestamp','timestamp')]:
-                setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled()
-            setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden();launcher.click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled()
+                setup(scenario);loc('extract').click();expect(loc('status')).to_contain_text('Stopped ('+code+')',timeout=30000);expect(loc('download')).to_be_disabled();expect(loc('download-zip')).to_be_disabled()
+            setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();launcher.click();expect(page.locator('#pp-email-extractor')).to_be_hidden();launcher.click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Cancelled',timeout=10000);expect(loc('download')).to_be_disabled();expect(loc('download-zip')).to_be_disabled()
             setup('normal')
             page.evaluate("()=>document.querySelector('[aria-label^=\"Google Account\"]').setAttribute('aria-label','Google Account: Synthetic (changed@example.test)')")
             expect(page.locator('#pp-email-extractor')).to_be_hidden()
@@ -181,7 +195,7 @@ with tempfile.TemporaryDirectory() as temp:
             loc('account').fill('owner@example.test');loc('sender').fill('issuer@example.test');loc('catalog').set_input_files(initial_path);expect(loc('extract')).to_be_enabled()
             page.evaluate("()=>document.querySelector('[aria-label^=\"Google Account\"]').setAttribute('aria-label','Google Account: Synthetic (changed@example.test)')")
             expect(page.locator('#pp-email-extractor')).to_be_hidden();floating.click();expect(loc('account')).to_have_value('');expect(loc('extract')).to_be_disabled()
-            page.locator('#pp-email-extractor summary').click()
+            page.locator('#pp-email-extractor #diagnostics summary').click()
             expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
             page.screenshot(path=str(visual/'floating-diagnostics.png'))
             loc('diag-copy').click();expect(loc('diag-result')).to_have_text('Copied.')
@@ -192,11 +206,11 @@ with tempfile.TemporaryDirectory() as temp:
             with page.expect_download() as d:loc('diag-zip').click()
             zpath=pathlib.Path(temp)/'diagnostics.zip';d.value.save_as(zpath)
             with zipfile.ZipFile(zpath) as z:assert z.namelist()==['diagnostics.json'];assert json.loads(z.read('diagnostics.json'))['schema']==1;assert z.testzip() is None
-            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor #diagnostics summary').click()
             expect(loc('diag-text')).to_have_value(__import__('re').compile('NATIVE_ERROR'))
             loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Enable')
             loc('diag-clear').click();assert json.loads(loc('diag-text').input_value())['events']==[]
-            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor summary').click()
+            page.reload();page.evaluate(bundle);floating.click();page.locator('#pp-email-extractor #diagnostics summary').click()
             expect(loc('diag-enable')).to_have_text('Enable');assert json.loads(loc('diag-text').input_value())['events']==[]
             loc('diag-enable').click();expect(loc('diag-enable')).to_have_text('Disable')
             print('PASS: independent floating access, native failure isolation, diagnostic clipboard, JSON, ZIP, reload persistence, disable and clear')
@@ -214,9 +228,10 @@ with tempfile.TemporaryDirectory() as temp:
             app.locator('#undo-confirm').click()
             expect(app.locator('#import-result')).to_contain_text('Last import reversed')
             app.wait_for_function("(before)=>localStorage.getItem('paypower.workspace.v2')===before",arg=before)
-            app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('Imported 4 new records',timeout=10000)
+            app.locator('#file').set_input_files(financial_zip);expect(app.locator('#import-result')).to_contain_text('Imported 4 new records',timeout=10000)
             expect(app.locator('#file')).to_be_enabled()
             app.locator('#file').set_input_files(path);expect(app.locator('#import-result')).to_contain_text('0 new records',timeout=10000)
+            print('PASS: exact v0.8.3 PWA JSON/ZIP handoff, undo and cross-format deduplication')
             # Wait only in hosted CI for the actual bounded sweep deadline.
             expect(sweep_page.locator('#pp-email-probe-status')).to_have_attribute('data-complete','true',timeout=70000)
             sweep=sweep_page.locator('#pp-email-diagnostics').text_content()

@@ -1,7 +1,7 @@
-name: Email extractor v0.1.4 synthetic acceptance (no deployment)
+name: Email extractor v0.1.5 synthetic acceptance (no deployment)
 on:
   push:
-    branches: ['candidate/email-extractor-v014']
+    branches: ['candidate/email-extractor-v015']
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
       - name: Protected scope and deterministic packaging preflight
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --name-only a6bc02847d76f20a95c41ce55df775475e5de039 HEAD | python -c 'import sys; p=sys.stdin.read().splitlines(); assert p and set(p)<=set(["extractor/ui.js","extractor/rail.js","extractor/dom.js","extractor/probes.js","extractor/bootstrap.js","extractor/diagnostics.js","extractor/floating.js","tests/email-diagnostics.test.js","extractor/build.mjs","extractor/metadata.txt","extractor/paypower-email.user.js","extractor/README.md","tests/browser_email_extractor.py","tests/fixtures/gmail-email-rail.html",".github/workflows/email-extractor-validation.yml"]),p'
+          git diff --name-only d75af3a847e0681a813aa483e8611eb0c974e3ed HEAD | python -c 'import sys; p=sys.stdin.read().splitlines(); assert p and set(p)<=set(["extractor/ui.js","extractor/rail.js","extractor/dom.js","extractor/probes.js","extractor/bootstrap.js","extractor/diagnostics.js","extractor/floating.js","tests/email-diagnostics.test.js","extractor/build.mjs","extractor/metadata.txt","extractor/paypower-email.user.js","extractor/README.md","tests/browser_email_extractor.py","tests/fixtures/gmail-email-rail.html",".github/workflows/email-extractor-validation.yml"]),p'
           node companion/build.mjs --check
           node extractor/build.mjs --check
           node --check extractor/paypower-email.user.js
@@ -144,10 +144,14 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/paypower-browsers
         run: |
           export PAYPOWER_VISUAL_OUT="$RUNNER_TEMP/paypower-email-visual"
+          export PAYPOWER_PWA_ROOT="$RUNNER_TEMP/paypower-v083"
+          mkdir -p "$PAYPOWER_PWA_ROOT"
+          git archive d94a7ad11ca7930fa9794fb1a89af84229aa76cd | tar -x -C "$PAYPOWER_PWA_ROOT"
+          echo "PWA import fixture exact revision d94a7ad11ca7930fa9794fb1a89af84229aa76cd"
           python tests/browser_email_extractor.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: paypower-email-v014-evidence
+          name: paypower-email-v015-evidence
           path: |
             extractor/paypower-email.user.js
             ${{ runner.temp }}/paypower-email-visual
