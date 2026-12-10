@@ -360,3 +360,16 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 #undo-dialog .dialog-actions{justify-content:flex-end;margin-top:20px}
 #undo-dialog .destructive{color:var(--error-ink);border-color:var(--error-ink)}
 @media(max-width:360px){#undo-dialog{padding:18px}.import-recovery>button{width:100%}}
+
+/* Offline lifecycle presentation: retain existing theme and touch tokens. */
+.pwa-guidance{font-size:.75rem;line-height:1.4;overflow-wrap:anywhere}
+.pwa-details{width:100%;max-width:24rem;text-align:left;font-size:.75rem;line-height:1.45;min-width:0}
+.pwa-details>summary{min-height:48px;display:flex;align-items:center;justify-content:flex-end;gap:6px;cursor:pointer;font-weight:600;text-align:right}
+.pwa-details>summary::before{content:"+";font-size:1rem}
+.pwa-details[open]>summary::before{content:"−"}
+.pwa-details dl{margin:0;padding:10px;border-radius:12px;background:var(--surface);color:var(--ink);border:1px solid var(--divider)}
+.pwa-details dt{font-weight:600;color:var(--muted)}
+.pwa-details dd{margin:0 0 8px;overflow-wrap:anywhere}
+.pwa-details dd:last-child{margin-bottom:0}
+header.shell:has(.pwa-details[open]){align-items:flex-start}
+@media(max-width:599px){header.shell{flex-wrap:wrap;align-items:flex-start}.release-meta{flex:1 1 8rem;max-width:100%}.brand{min-width:0;overflow-wrap:anywhere}}
