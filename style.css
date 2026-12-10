@@ -360,17 +360,3 @@ main:focus{outline:3px solid var(--focus);outline-offset:-3px}
 #undo-dialog .dialog-actions{justify-content:flex-end;margin-top:20px}
 #undo-dialog .destructive{color:var(--error-ink);border-color:var(--error-ink)}
 @media(max-width:360px){#undo-dialog{padding:18px}.import-recovery>button{width:100%}}
-
-/* Offline lifecycle presentation: retain existing theme and touch tokens. */
-.pwa-guidance{font-size:.75rem;line-height:1.4;overflow-wrap:anywhere}
-header.shell:has(#pwa-details:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:4px 12px}
-header.shell:has(#pwa-details:not([hidden])) .release-meta{max-width:100%;min-width:0}
-.pwa-details[hidden]{display:none}
-.pwa-details{grid-column:1/-1;justify-self:end;width:100%;max-width:38rem;text-align:left;font-size:.75rem;line-height:1.45;min-width:0}
-.pwa-details>summary{min-height:44px;display:flex;align-items:center;justify-content:flex-end;gap:6px;cursor:pointer;font-weight:600;text-align:right}
-.pwa-details>summary::before{content:"+";font-size:1rem}
-.pwa-details[open]>summary::before{content:"−"}
-.pwa-details dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px;margin:0;padding:10px;border-radius:12px;background:var(--surface);color:var(--ink);border:1px solid var(--divider)}
-.pwa-details dt{font-weight:600;color:var(--muted);overflow-wrap:anywhere}
-.pwa-details dd{margin:0;overflow-wrap:anywhere}
-header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:anywhere}
