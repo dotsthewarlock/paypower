@@ -111,11 +111,13 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_text('Profiles and cards',exact=True).click()
    page.get_by_role('textbox',name='New profile label').fill('Synthetic profile')
    page.get_by_role('button',name='Create profile',exact=True).click()
-   expect(page.get_by_role('textbox',name='Last four digits')).to_be_visible()
+   expect(page.get_by_role('button',name='Register card',exact=True)).to_be_enabled()
+   expect(page.locator('#notice')).to_contain_text('Decision saved')
    page.get_by_role('textbox',name='Last four digits').fill('0001')
    page.get_by_role('combobox',name='Registration status').select_option('active')
    page.get_by_role('combobox',name='Registration reloadability').select_option('true')
    page.get_by_role('button',name='Register card',exact=True).click()
+   page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.some(d=>d.kind==='register_card')",arg=KEY,timeout=10000)
    page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
    expect(page.locator('#evidence-review')).to_contain_text('possible duplicate')
    page.get_by_role('button',name='Select all 1 exact-copy candidates').click()
@@ -136,7 +138,7 @@ with tempfile.TemporaryDirectory() as tmp:
    p2=second.new_page();p2.on('dialog',lambda d:d.accept());p2.goto(URL,wait_until='load')
    p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
    upload(p2,backup)
-   expect(p2.locator('#import-result')).to_contain_text('Merged')
+   expect(p2.locator('#import-result')).to_contain_text('Workspace merged')
    assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
    p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
    second.close()
@@ -154,7 +156,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for(const [label,count] of [['120d',272],['1y',828],['3y',2482],['5y',4140]]){
      const start=performance.now(),prior=await store.load();
      try{
-      const observations=Array.from({length:count},(_,i)=>({source:{provider:'gmail',mailbox_key:'synthetic-mailbox-a',message_id:'synthetic-message-'+i},facts:{...Object.fromEntries(E.FACT_KEYS.map(k=>[k,null])),sender:'issuer@example.invalid',subject:'Synthetic issuer transaction',email_timestamp:new Date(Date.UTC(2026,0,1)+i*3600000).toISOString(),cardholder_text:'Synthetic Cardholder',card_last4:'0001',transaction_amount_text:'CAD 10.00',transaction_description_text:'Retail Agent Load',transaction_datetime_text:'01-01-2026 05:00 AM (GMT)',current_balance_text:'CAD '+(i+1)*10+'.00'}}));
+      const observations=Array.from({length:count},(_,i)=>({source:{provider:'gmail',mailbox_key:'synthetic-mailbox-a',message_id:'synthetic-message-'+i},facts:{...Object.fromEntries(E.FACT_KEYS.map(k=>[k,null])),sender:'issuer@example.invalid',subject:'Synthetic issuer transaction',email_timestamp:new Date(Date.UTC(2026,0,1)+i*3600000).toISOString(),cardholder_text:'Synthetic Cardholder',card_last4:'0001',transaction_amount_text:'CAD 10.00',transaction_description_text:'Retail Agent Load',transaction_datetime_text:new Date(Date.UTC(2026,0,1)+i*3600000).toLocaleString('en-US',{timeZone:'UTC',month:'2-digit',day:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replaceAll('/','-').replace(',','')+' (GMT)',current_balance_text:'CAD '+(i+1)*10+'.00'}}));
       let w=(await W.importEvidencePackage(W.freshEvidenceWorkspace(),{format:'paypower.evidence.v1',coverage:[],observations})).workspace;
       w=await W.appendEvidenceDecision(w,{kind:'register_card',target:'card-A',value:{card_id:'card-A',card_last4:'0001',account_id:'account-A',status:'active',reloadable:true,status_effective_at:null,evidence_status:'user',replacement_card_id:null}});
       const bytes=new TextEncoder().encode(W.encodeEvidenceWorkspace(w)).length;
