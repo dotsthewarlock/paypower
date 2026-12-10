@@ -130,9 +130,9 @@ with tempfile.TemporaryDirectory() as tmp:
    exported=tmp/'backup.json';dl.value.save_as(exported)
    assert len(json.loads(exported.read_text())['source']['records'])==count
    nav(page,'Overview');expect(page.locator('#overview .profile-card')).to_have_count(2)
-    nav(page,'Reload');expect(page.locator('#reload')).to_contain_text('Cumulative liquidity checkpoints')
-    nav(page,'Schedule');expect(page.locator('#planner')).not_to_contain_text('Reload deadline')
-    nav(page,'Overview')
+   nav(page,'Reload');expect(page.locator('#reload')).to_contain_text('Cumulative liquidity checkpoints')
+   nav(page,'Schedule');expect(page.locator('#planner')).not_to_contain_text('Reload deadline')
+   nav(page,'Overview')
    for theme in ('light','dark'):
     page.emulate_media(color_scheme=theme)
     for width in (320,390,1280):
