@@ -23,10 +23,24 @@
       <p class="muted">Bill Pay & reload planner</p>
     </div>
     <div class="release-meta">
-      <span class="version">0.8.2</span>
+      <span class="version">0.8.3</span>
       <span id="pwa-status" class="pwa-status" role="status" aria-live="polite" aria-atomic="true" hidden></span>
+      <p id="pwa-guidance" class="pwa-guidance" hidden></p>
       <button id="pwa-check" class="pwa-check" type="button" hidden>Check update</button>
     </div>
+    <details id="pwa-details" class="pwa-details" hidden>
+        <summary>Offline details</summary>
+        <dl>
+          <dt>Registration scope</dt><dd id="pwa-scope">Not verified</dd>
+          <dt>Active worker</dt><dd id="pwa-active">Not verified</dd>
+          <dt>Document control</dt><dd id="pwa-control">Not verified</dd>
+          <dt>Installing worker</dt><dd id="pwa-installing">Not verified</dd>
+          <dt>Waiting worker</dt><dd id="pwa-waiting">Not verified</dd>
+          <dt>Cache report</dt><dd id="pwa-cache">Not verified</dd>
+          <dt>Reporting worker</dt><dd id="pwa-reporter">Not verified</dd>
+          <dt>Reported release</dt><dd id="pwa-release">Not verified</dd>
+        </dl>
+    </details>
   </header>
   <nav class="shell" aria-label="Workspace sections">
     <button type="button" data-view="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M6 15h5"/></svg><span>Overview</span></button>
