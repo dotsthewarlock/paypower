@@ -243,11 +243,12 @@ function pooledFunding(events,rows,loads,now,initial,settings,method,reserve,adv
 // If the fixed dates cannot be funded, return a feasible prefix, NOT a joint optimum.
 export function fundTimeline(events,rows,now,physical,settings,method='in_store',reserve=0,advanceOnly=false,prefundedCommitments=false,headroomOffset=0,pooled=false){
   if(!Object.hasOwn(LOAD_FEES,method))throw Error('Invalid reload method');
-  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||physical+headroomOffset>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Unknown balance or future-dated reload evidence'};
+  const failure=reason=>({rows:rows.map(r=>({...r,funded:false,...(!pooled?{standard_reload_count:null,minimum_additional_funds:null}:{}),projectedBalance:null})),loads:[],...(pooled?{fundingCheckpoints:[],fundingReplays:0}:{}),complete:false,reason});
+  if(physical===null||!Number.isSafeInteger(physical)||physical<0||physical>BALANCE_CAP||!Number.isSafeInteger(headroomOffset)||headroomOffset<0||physical+headroomOffset>BALANCE_CAP||reserve<0||events.some(e=>e.hi>now&&e.lo>now))return failure('Unknown balance or future-dated reload evidence');
   const initial=physical,history=events.slice(),loads=[],result=[],fundingCheckpoints=[];
   const committed=prefundedCommitments?sum(rows.filter(r=>r.kind==='commitment'),r=>r.amount+r.fee):0,initialReserve=reserve+committed;
   let futureReserve=initialReserve,hypotheticalDebit=0;
-  if(prefundedCommitments&&initial<initialReserve)return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Reported balance does not cover scheduled principal and fees; reconcile evidence, not reload recommendations'};
+  if(prefundedCommitments&&initial<initialReserve)return failure('Reported balance does not cover scheduled principal and fees; reconcile evidence, not reload recommendations');
   const total=sum(rows,r=>r.amount+r.fee),target=Math.ceil(positive(total+reserve-initial)/LOAD_UNIT);
   let left=target,done=0,previous=0,cumulative=0,idx=0,blocked=false;
   const end=rows.length?Date.parse(rows.at(-1).at):now;
@@ -266,19 +267,18 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
       const fixed=prefundedCommitments&&r.kind==='commitment';
       if(fixed)futureReserve-=debit;else hypotheticalDebit+=debit;
       const basis=prefundedCommitments?hypotheticalDebit+initialReserve:cumulative+reserve;
-      const needed=Math.ceil(positive(basis-initial)/LOAD_UNIT),quantity=fixed?0:positive(needed-previous);
+      const needed=Math.ceil(positive(basis-initial)/LOAD_UNIT),quantity=pooled||fixed?0:positive(needed-previous);
       const protectedReserve=prefundedCommitments?futureReserve:reserve;
-      if(physical<debit+protectedReserve){blocked=true;result.push({...r,funded:false,standard_reload_count:quantity,minimum_additional_funds:fixed?null:debit+protectedReserve-physical,projectedBalance:null,loadDeadline:fixed?null:r.at});break}
+      if(physical<debit+protectedReserve){blocked=true;result.push({...r,funded:false,...(!pooled?{standard_reload_count:quantity,minimum_additional_funds:fixed?null:debit+protectedReserve-physical,loadDeadline:fixed?null:r.at}:{}),projectedBalance:null});break}
       physical-=debit;previous=needed;done++;
        if(pooled)fundingCheckpoints.push({at:r.at,requiredCents:positive(basis-initial),requiredUnits:needed});
-      result.push({...r,funded:true,standard_reload_count:quantity,minimum_additional_funds:fixed?0:positive(basis-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null,projectedBalance:initial+needed*LOAD_UNIT-cumulative});
+      result.push({...r,funded:true,...(!pooled?{standard_reload_count:quantity,minimum_additional_funds:fixed?0:positive(basis-initial-(needed-quantity)*LOAD_UNIT),loadDeadline:quantity?r.at:null}:{}),projectedBalance:pooled?physical:initial+needed*LOAD_UNIT-cumulative});
     }
   }
-  for(;idx<rows.length;idx++)result.push({...rows[idx],funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null});
+  for(;idx<rows.length;idx++)result.push({...rows[idx],funded:false,...(!pooled?{standard_reload_count:null,minimum_additional_funds:null}:{}),projectedBalance:null});
   if(pooled){
-   const clean=result.map(({standard_reload_count,minimum_additional_funds,loadDeadline,...r})=>r);
-   const optimized=pooledFunding(events,clean,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,previous);
-   if(!optimized)return {rows:clean.map(r=>({...r,funded:false,projectedBalance:null})),loads:[],fundingCheckpoints:[],complete:false,reason:'Funding replay could not establish a safe timeline'};
+   const optimized=pooledFunding(events,result,loads,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset,previous);
+   if(!optimized)return failure('Funding replay could not establish a safe timeline');
    return {...optimized,fundingCheckpoints,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
   }
   // Explicit historical diagnostic compatibility only.
@@ -294,7 +294,7 @@ export function fundTimeline(events,rows,now,physical,settings,method='in_store'
     }
   }
   const optimized=deferFunding(events,result,allocated,now,initial,settings,method,reserve,advanceOnly,prefundedCommitments,headroomOffset);
-  if(!optimized)return {rows:rows.map(r=>({...r,funded:false,standard_reload_count:null,minimum_additional_funds:null,projectedBalance:null})),loads:[],complete:false,reason:'Funding replay could not establish a safe timeline'};
+  if(!optimized)return failure('Funding replay could not establish a safe timeline');
   return {...optimized,complete:done===rows.length,reason:blocked?'Fixed payment timeline cannot be fully funded under selected assumptions':null};
 }
 export function monthCapacity(events,now,balance,settings,rows=[],headroomOffset=0){
@@ -449,11 +449,6 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
     if(ff.rows.some(r=>r.kind==='projection'&&r.funded)){Object.assign(schedule,trial);funded=ff;break}
     const next=Date.parse(trial.dates[0].at);if(next<cursor)break;cursor=localMidnight(dayKey(next),1);
    }
-  }
-  if(evidence.prospective){
-   // Failure paths expose the same attribution-free shape as a successful plan.
-   funded.rows=funded.rows.map(({standard_reload_count,minimum_additional_funds,loadDeadline,...r})=>r);
-   funded.fundingCheckpoints??=[];funded.fundingReplays??=0;
   }
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
@@ -628,12 +623,12 @@ function requiredReloads(loads,checkpoint){
  return out;
 }
 function prospectiveRecommendation(d,now){
- const p=d.rows.find(r=>r.kind==='projection'&&r.funded);
+ const index=d.rows.findIndex(r=>r.kind==='projection'&&r.funded),p=d.rows[index];
  const fixed=d.rows.filter(r=>r.kind==='commitment');
  const r={at:null,reason:d.exposure.reason??(fixed.some(r=>!r.funded)?'Existing scheduled payments require funding review':'No fundable eligible payment within modeled horizon'),loads:[],commitments:d.commitments,rows:d.rows,windows:[],commitmentsFunded:fixed.every(r=>r.funded)&&!d.exposure.reason,conditional:true,exposure:d.exposure};
  if(!p)return r;
  const at=Date.parse(p.at),lo=Date.parse(p.earliest??p.at),hi=Date.parse(p.latest??p.at);
- const checkpoint=d.fundingCheckpoints.find(c=>c.at===p.at);
+ const checkpoint=d.fundingCheckpoints[index];
  return {...r,at,reason:null,payment:p,requiredLiquidity:checkpoint?.requiredCents??null,loads:requiredReloads(d.loads,checkpoint),windows:paymentProgress(d.exposure.events,lo,{lo,hi,amount:p.amount,kind:'suggestion'})};
 }
 export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){

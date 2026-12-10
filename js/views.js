@@ -435,11 +435,11 @@ export function billPayPreview(d,now){
   const posted=d.recent?.[0],past=posted?[{state:'completed',at:Date.parse(posted.occurred_at),amount:-posted.amount_cents}]:[];
   const modeled=d.modeledExecutions.filter(e=>e.hi<now).sort((a,b)=>b.hi-a.hi)[0];
   if(modeled&&(!past.length||modeled.hi>past[0].at))past.push({state:'modeled',at:modeled.hi,amount:modeled.amount,outcome:modeled.outcome});
-  const rows=d.rows.filter(r=>Date.parse(r.at)>=now).slice(0,4).map(r=>{
-   const checkpoint=d.fundingCheckpoints.find(c=>c.at===r.at);
+  const rows=d.rows.map((r,i)=>{
+   const checkpoint=d.fundingCheckpoints[i];
    const needs=checkpoint?.requiredCents>0,deadline=needs?Date.parse(r.at):null;
    return {state:r.kind==='commitment'?'scheduled':r.funded&&!needs?'ready':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,deadline,urgency:deadline===null?null:urgencyStage(deadline,now)};
-  });
+  }).filter(r=>r.at>=now).slice(0,4);
   return [...past.slice(-1),...rows];
  }
  const principal=DURABLE_POLICY.preferred_payment_principal;
@@ -866,7 +866,7 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  if(r.at!==null){const amount=r.loads.reduce((n,l)=>n+l.amount,0);summary.append(node('p',(shown?.kind==='commitment'?'Next additional opportunity '+shortDate(r.at)+' · ':'')+money(r.payment.amount)+' payment · '+(amount?'Additional liquidity '+money(amount):'No additional reload'),'action-date'));
  const prefix=d.rows.filter(x=>x.funded).slice(0,3),through=prefix.at(-1)?.at;
  const list=node('ol',undefined,'action-list');list.setAttribute('aria-label','Chronological pooled cash plan');
- const events=[...d.loads.filter(l=>through&&l.at<=through).map(l=>({...l,kind:'load'})),...prefix].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='load'?-1:1));
+ const events=[...d.loads.filter(l=>through&&l.at<=through).map(l=>({...l,kind:'load'})),...prefix].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind===b.kind?0:a.kind==='load'?-1:b.kind==='load'?1:a.kind==='commitment'?-1:1));
  for(const event of events){const line=node('li',undefined,'action-line');line.append(node('span',(event.kind==='load'?'Reload ':event.kind==='commitment'?'Scheduled ':'Available ')+money(event.amount)),node('span',shortDate(Date.parse(event.at))));list.append(line)}summary.append(list);
  }else if(action.kind!=='scheduled')summary.append(node('p',action.title+' · '+(r.reason??'Funding not established'),'action-date'));
  const failed=d.exposure.provenance.modeledOutcomes.filter(x=>x.status==='modeled_nsf').length;
