@@ -333,7 +333,7 @@ async function commitReviewedUndo(reviewed){
 
 clearButton.addEventListener('click',()=>{
   if(busy||settingsBusy||storageFault||stale)return;
-  if(!window.confirm('Clear current PayPower workspace? This removes current records, profiles, plans, corrections and import undo. Use Private backups first if needed. Planning settings and protected RC2 data remain. This cannot be undone.'))return;
+  if(!window.confirm('Clear current PayPower workspace? This removes current records, profiles, plans, corrections and import undo. Use Backup and restore first if needed. Planning settings and protected RC2 data remain. This cannot be undone.'))return;
   mutate(async()=>{
     const payload=JSON.stringify(fresh()),prepared=await preparedWorkspace(payload,snapV1);
     await withRecoveryLocks(navigator.locks,async()=>{

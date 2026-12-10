@@ -78,10 +78,10 @@ with tempfile.TemporaryDirectory() as tmp:
   with sync_playwright() as p:
    browser=p.chromium.launch(executable_path=os.environ['CHROMIUM'],headless=True)
    ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True,reduced_motion='reduce',service_workers='allow')
-   errors=[];requests=[]
+   errors=[];requests=[];dialog_mode={'accept':True}
    ctx.on('request',lambda req:requests.append(req.url))
    def new_page(url=URL):
-    page=ctx.new_page();page.clock.set_fixed_time(NOW);page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.goto(url,wait_until='load');return page
+    page=ctx.new_page();page.clock.set_fixed_time(NOW);page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept() if dialog_mode['accept'] else d.dismiss());page.goto(url,wait_until='load');return page
    def nav(page,name):
     page.get_by_role('navigation',name='Workspace sections').get_by_role('button',name=name,exact=True).click()
    def workspace(page):return page.evaluate('(k)=>localStorage.getItem(k)',KEY)
@@ -126,7 +126,11 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(dialog).to_be_visible();expect(dialog).to_contain_text('Workspace records')
    expect(page.locator('#undo-cancel')).to_be_focused()
    page.screenshot(path=str(OUT/'v082-undo-390-light.png'),animations='disabled')
+   page.keyboard.press('Tab');expect(page.locator('#undo-confirm')).to_be_focused()
+   page.keyboard.press('Shift+Tab');expect(page.locator('#undo-cancel')).to_be_focused()
+   page.emulate_media(color_scheme='dark');page.screenshot(path=str(OUT/'v082-undo-390-dark.png'),animations='disabled');page.emulate_media(color_scheme='light')
    page.keyboard.press('Escape');expect(dialog).not_to_be_visible();assert snap(page)==before
+   expect(page.locator('#undo-import')).to_be_focused()
    page.locator('#undo-import').click();page.locator('#undo-cancel').click();assert snap(page)==before
    page.locator('#undo-import').click();page.locator('#undo-confirm').click()
    expect(page.locator('#notice')).to_contain_text('Last import reversed')
@@ -167,10 +171,36 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(page.locator('#acq-status')).to_contain_text('Companion unavailable')
    assert page.locator('#acq-refresh').is_disabled()
    backup=page.locator('details[data-disclosure="backup"]')
-   backup.locator('summary').click()
+   backup.locator(':scope > summary').click()
    with page.expect_download() as dl:page.locator('#export').click()
    exported=tmp/'backup.json';dl.value.save_as(exported)
    assert len(json.loads(exported.read_text())['source']['records'])==count
+   backup.locator('details > summary',has_text='Compatibility exports').click()
+   expect(page.locator('#export-canonical')).to_be_visible();expect(page.locator('#export-rollback')).to_be_visible()
+   # The relocated destructive action must still require confirmation and retain separate settings.
+   danger=page.locator('details[data-disclosure="destructive"]')
+   danger.locator(':scope > summary').click()
+   before=snap(page);dialog_mode['accept']=False;page.locator('#clear-workspace').click();assert snap(page)==before
+   dialog_mode['accept']=True;page.locator('#clear-workspace').click()
+   expect(page.locator('#notice')).to_contain_text('Current workspace cleared')
+   assert len(json.loads(workspace(page))['source']['records'])==0
+   assert snap(page).get('paypower.settings.v1')==before.get('paypower.settings.v1')
+   expect(page.locator('#undo-import')).to_be_disabled()
+   # Restoring a full backup retains confirmation and exact ledger.
+   cleared=snap(page);dialog_mode['accept']=False
+   page.locator('#file').set_input_files(exported);expect(page.locator('#import-result')).to_contain_text('Workspace restore cancelled')
+   assert snap(page)==cleared
+   dialog_mode['accept']=True;page.locator('#file').set_input_files(exported)
+   expect(page.locator('#import-result')).to_contain_text('Full workspace restored')
+   assert workspace(page)==raw
+   # Settings reset is separate, confirmed, and leaves workspace bytes untouched.
+   plan=page.locator('details[data-disclosure="planning"]');plan.locator(':scope > summary').click()
+   before=snap(page);dialog_mode['accept']=False;page.get_by_role('button',name='Reset planning settings',exact=True).click();assert snap(page)==before
+   dialog_mode['accept']=True;page.get_by_role('button',name='Reset planning settings',exact=True).click()
+   expect(page.locator('#notice')).to_contain_text('Planning settings saved')
+   assert workspace(page)==raw and snap(page).get('paypower.settings.v1') is None
+   for group in page.locator('#workspace > details[open]').all():group.locator(':scope > summary').click()
+   print('WORKSPACE_G1_G4_PASS import, ZIP, cancellation, target-specific undo, exact checkpoint race, export/restore, clear/reset isolation',flush=True)
    nav(page,'Overview');expect(page.locator('#overview .profile-card')).to_have_count(2)
    for theme in ('light','dark'):
     page.emulate_media(color_scheme=theme)
