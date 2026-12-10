@@ -634,7 +634,7 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now(),
   pageStart(root,'Overview',view,settings,onSettings,now,true);
   const profiles=groupPlans(view,settings,now,evaluation),grid=node('div',undefined,'grid decision-grid');
   const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0,projected:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funds available'],['scheduled','Await posting'],['projected','No funding window'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
-  if(!profiles.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
+  if(!profiles.length)root.append(node('p','Import source evidence or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d,true);
     recommendationBlock(item,p,d,go,now);item.dataset.resetAt=String(d.capacity.reset);evidenceState(item,d,true);
@@ -646,7 +646,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
   pageStart(root,'Reload',view,settings,onSettings,now,false);
   const grid=node('div',undefined,'grid decision-grid'),plans=groupPlans(view,settings,now,evaluation),combined=[];
   root.append(batchSummary(plans));
-  if(!plans.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
+  if(!plans.length)root.append(node('p','Import source evidence or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of plans.filter(x=>x.data)){
     const item=profileHeader(p,d),c=d.capacity,used=c.monthly,cap=1000000,amber=c.rolling>800000;
     recommendationBlock(item,p,d,go);item.dataset.resetAt=String(c.reset);evidenceState(item,d);
@@ -794,15 +794,6 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
     historical.append(details);
   }
   root.append(historical);
-  const history=disclosure('Decision history','corrections'),graph=decisionGraph(bundle.decisions),heads=new Set([...graph.heads.values()].flat().map(x=>x.id));
-  if(!bundle.decisions.length)history.append(node('p','No durable user decisions.','muted'));
-  for(const x of bundle.decisions.slice().sort((a,b)=>b.at.localeCompare(a.at)||b.id.localeCompare(a.id))){
-    const item=node('div',undefined,'notice-item');
-    item.append(node('p',x.kind.replaceAll('_',' ')+' · '+x.stream.split(':')[0]),node('p',date(x.at)+(heads.has(x.id)?' · current revision':' · superseded'),'muted'));
-    if(heads.has(x.id))item.append(button('Reverse decision',()=>handlers.onUndo(x.id)));
-    history.append(item);
-  }
-  root.append(history);
 }
 export function renderManagement(root,view,handlers){
   root.replaceChildren(freshness(view.data,Date.now()),node('p','Local organizational profiles only. Use non-sensitive labels and last four digits; do not enter card numbers, account names or credentials.','muted'));

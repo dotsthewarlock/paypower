@@ -12,8 +12,9 @@ function sourceSummary(o){
 }
 function classifyControl(eventId,choices,handlers){
  const select=node('select');select.setAttribute('aria-label','Financial classification');
+ const placeholder=node('option','Choose reviewed classification');placeholder.value='';placeholder.disabled=true;placeholder.selected=true;select.append(placeholder);
  for(const t of choices){const o=node('option',t.replaceAll('_',' '));o.value=t;select.append(o)}
- const actions=node('div',undefined,'actions');actions.append(select,button('Save classification',()=>handlers.onDecision('classify',eventId,select.value,'Confirm the reviewed financial classification?')));return actions;
+ const actions=node('div',undefined,'actions');actions.append(select,button('Save classification',()=>{if(select.value)handlers.onDecision('classify',eventId,select.value,'Confirm the reviewed financial classification?')}));return actions;
 }
 export function evidenceReview(bundle,view,handlers,page=0){
  const outer=node('div',undefined,'card evidence-review'),graph=decisionGraph(bundle.decisions),blocking=view.issues.filter(x=>x.blocking),groups=new Map(view.review.map(r=>[r.event_id,r]));
@@ -40,6 +41,8 @@ export function evidenceReview(bundle,view,handlers,page=0){
    }
   }else if(issue.code==='unknown_card'){
    for(const c of view.data.cards.filter(c=>issue.related.includes(c.card_id)))d.append(button('Assign •'+c.card_last4+' · '+c.account_id,()=>handlers.onDecision('assign_card',issue.target,c.card_id,'Confirm physical card identity?')));
+   d.append(button('Configure cards',()=>handlers.onConfigure()));
+  }else if(issue.code==='card_identity_review'){
    d.append(button('Configure cards',()=>handlers.onConfigure()));
   }else if(['ambiguous_bill_type','ambiguous_acquirer_charge','unclassified','invalid_projection'].includes(issue.code)){
    const choices=issue.code==='ambiguous_bill_type'?['bill_payment','bill_fee']:issue.code==='ambiguous_acquirer_charge'?['reissue_fee','other_debit']:types;
@@ -69,5 +72,14 @@ export function evidenceReview(bundle,view,handlers,page=0){
   register.append(d);
  }
  if(sorted.length>pageSize){const actions=node('div',undefined,'actions'),prev=button('Previous',()=>handlers.onPage(Math.max(0,page-1))),next=button('Next',()=>handlers.onPage(page+1));prev.disabled=offset===0;next.disabled=offset+pageSize>=sorted.length;actions.append(prev,node('span',(offset+1)+'–'+Math.min(offset+pageSize,sorted.length)+' of '+sorted.length),next);register.append(actions)}
- outer.append(register);return outer;
+ outer.append(register);
+ const history=detail('Decision history · '+bundle.decisions.length),heads=new Set([...graph.heads.values()].flat().map(x=>x.id));
+ history.dataset.disclosure='decision-history';
+ history.addEventListener('toggle',()=>{if(!history.open||history.dataset.loaded)return;history.dataset.loaded='true';
+ const filter=node('input');filter.type='search';filter.placeholder='Filter kind, stream or ID';filter.setAttribute('aria-label','Filter decision history');
+ const entries=node('div'),render=()=>{entries.replaceChildren();const query=filter.value.toLowerCase(),found=bundle.decisions.slice().sort((a,b)=>b.at.localeCompare(a.at)||b.id.localeCompare(a.id)).filter(x=>(x.kind+' '+x.stream+' '+x.id).toLowerCase().includes(query));
+ entries.append(node('p',Math.min(200,found.length)+' of '+found.length+' matching revisions','muted'));
+ for(const x of found.slice(0,200)){const item=detail(x.kind+' · '+short(x.id)+' · '+(heads.has(x.id)?'current head':'superseded'));item.append(node('p',x.at+' · '+x.stream,'muted'),pre(x.value));if(heads.has(x.id))item.append(button('Reverse decision',()=>handlers.onUndo(x.id)));entries.append(item)}};
+ filter.addEventListener('input',render);history.append(filter,entries);render();});
+ outer.append(history);return outer;
 }

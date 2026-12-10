@@ -13,3 +13,7 @@ First hosted run 48623999777: evidence tests 6/6 passed; baseline failures were 
 Workspace foundation hosted validation run 48624637403: 6/6 targeted, 227/227 full regression passed. The next candidate adds pure financial projection and stateless producer core with synthetic equivalence, duplicates, ambiguous fee, notice and extraction tests. Native Gmail DOM source identity, UI integration and full release gates remain unverified.
 
 Projection and stateless producer core hosted validation 48625307983 succeeded: 232/232 full regression. Integration candidate replaces the active controller, removes canonical pairing, recovery and legacy runtime paths from the PWA allowlist, adds evidence review and mergeable backup UI. Legacy source remains for historical regression only. Full browser acceptance, capacity, privacy/native producer verification, schema consistency and exact release packaging remain pending.
+
+## Integrated candidate and active dependency retirement
+
+1775e97a894ba65b45f46a2a8d84a9a45c6ac736 passed 232/232 hosted regression (48626013477). 0d46db88ae9d687b514d39a482be0367c2dfd2de passed 232/232 (48626935655); active canonical/settings modules removed, engine import paths only changed. Native Gmail source equivalence and independent private old-workspace backup remain unverified; production remains protected. Browser, capacity, schema and exact static packaging workflow added in successor; do not infer pass before results.

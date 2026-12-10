@@ -1,0 +1,239 @@
+"""Hosted-only loopback lifecycle fixture; all records are invented.
+No real Gmail, network provider, installation or production access."""
+import datetime as dt, hashlib, http.server, json, os, pathlib, re, shutil, struct, subprocess, tempfile, threading, time, urllib.parse
+from playwright.sync_api import sync_playwright, expect
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+BUILD=pathlib.Path(os.environ['PAYPOWER_RUNTIME'])
+A=BUILD/'runtime'
+MANIFEST=json.loads((BUILD/'manifest.json').read_text())
+BASE='2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430'
+SOURCE='d94a7ad11ca7930fa9794fb1a89af84229aa76cd'
+PREFIX='paypower:/paypower/:release:'
+KEY='paypower.evidence-workspace.v1'
+ORIGIN='http://127.0.0.1:8765'
+URL=ORIGIN+'/paypower/'
+NOW=dt.datetime(2026,12,9,15,0,tzinfo=dt.timezone.utc)
+OUT=pathlib.Path(os.environ['PAYPOWER_VISUAL_OUT']);OUT.mkdir(parents=True,exist_ok=True)
+def until(fn,label,seconds=12):
+ end=time.monotonic()+seconds
+ while time.monotonic()<end:
+  if fn():return
+  time.sleep(.1)
+ raise AssertionError(label)
+def check_build():
+ expected=json.loads((ROOT/'tools/pwa-assets.json').read_text())
+ assert set(expected)==set(MANIFEST['assets'])
+ assert set(expected)=={str(x.relative_to(A)) for x in A.rglob('*') if x.is_file()}
+ for path,info in MANIFEST['assets'].items():
+  body=(A/path).read_bytes()
+  assert hashlib.sha256(body).hexdigest()==info['sha256']
+  assert hashlib.sha1(b'blob '+str(len(body)).encode()+bytes(1)+body).hexdigest()==info['gitSha']
+ assert "connect-src 'none'" in (A/'index.html').read_text()
+check_build()
+with tempfile.TemporaryDirectory() as tmp:
+ tmp=pathlib.Path(tmp)
+ prev=tmp/'previous';prev.mkdir()
+ subprocess.run(['tar','-xf','-','-C',str(prev)],input=subprocess.check_output(['git','archive',BASE],cwd=ROOT),check=True)
+ B=prev
+ assert (B/'service-worker.js').is_file()
+ print('Exact protected Pages tree extracted for rollback',flush=True)
+ state={'root':A,'fault':None,'hits':[]}
+ class Handler(http.server.BaseHTTPRequestHandler):
+  def log_message(self,*args):pass
+  def do_GET(self):
+   path=urllib.parse.urlsplit(self.path).path
+   state['hits'].append(path)
+   if path=='/sibling/':
+    data=b'<!doctype html><title>Sibling</title>';typ='text/html';code=200
+   elif path.startswith('/paypower/'):
+    rel=path[len('/paypower/'):] or 'index.html'
+    if rel=='style.css' and state['fault']=='corrupt':data=b'/* corrupt release */';typ='text/css';code=200
+    elif rel=='style.css' and state['fault']=='missing':data=b'not available';typ='text/plain';code=503
+    elif rel in MANIFEST['assets'] or (state['root']==B and (B/rel).is_file() and (B/rel).resolve().is_relative_to(B.resolve())):
+     file=state['root']/rel
+     if file.is_file():
+      data=file.read_bytes();code=200
+      typ={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'}.get(file.suffix,'application/octet-stream')
+     else:data=b'not available';typ='text/plain';code=404
+    else:data=b'unlisted';typ='text/plain';code=200
+   else:data=b'not found';typ='text/plain';code=404
+   self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers()
+   try:self.wfile.write(data)
+   except (BrokenPipeError,ConnectionResetError):pass
+ server=http.server.ThreadingHTTPServer(('127.0.0.1',8765),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
+ try:
+  with sync_playwright() as p:
+   browser=p.chromium.launch(executable_path=os.environ['CHROMIUM'],headless=True)
+   ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True,reduced_motion='reduce',service_workers='allow')
+   errors=[];requests=[]
+   ctx.add_init_script("for(const k of ['paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'])if(localStorage.getItem(k)===null)localStorage.setItem(k,'{}')")
+   ctx.on('request',lambda req:requests.append(req.url))
+   def new_page(url=URL):
+    page=ctx.new_page();page.clock.set_fixed_time(NOW);page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.goto(url,wait_until='load');return page
+   def diag(page):
+    details=page.locator('#pwa-details')
+    expect(details).to_be_visible()
+    if details.get_attribute('open') is None:details.locator('summary').click()
+    return details
+   def read(page,id):return page.locator('#pwa-'+id)
+   def ready(page):
+    expect(read(page,'status')).to_contain_text('Offline ready',timeout=15000)
+    assert page.evaluate('navigator.serviceWorker.controller !== null')
+   def snap(page):return page.evaluate("()=>Object.fromEntries(Object.entries(localStorage))")
+   page=new_page()
+   expect(page.locator('.version')).to_have_text('1.0.0')
+   expect(read(page,'status')).to_contain_text('Cache saved',timeout=15000)
+   assert page.evaluate('navigator.serviceWorker.controller===null')
+   page.wait_for_function("async()=> (await navigator.serviceWorker.getRegistration())?.active?.state==='activated'")
+   diag(page)
+   expect(read(page,'status')).to_contain_text('page not controlled')
+   expect(read(page,'control')).to_have_text('Not controlled')
+   expect(read(page,'cache')).to_have_text('Complete')
+   expect(read(page,'active')).to_have_text('activated')
+   expect(read(page,'release')).to_have_text(MANIFEST['release'])
+   expect(read(page,'guidance')).to_contain_text('Avoid a forced reload')
+   assert page.evaluate("async()=> (await navigator.serviceWorker.getRegistration()).scope")==URL
+   page.screenshot(path=str(OUT/'100-uncontrolled-390.png'),animations='disabled')
+   # Normal reload acquires control without forced activation.
+   page.reload(wait_until='load');ready(page);diag(page)
+   expect(read(page,'control')).to_have_text('Controlled · activated')
+   expect(read(page,'reporter')).to_have_text('Document controller')
+   # Import a trusted fixture once to ensure presentation and update are nonmutating.
+   page.get_by_role('navigation',name='Workspace sections').get_by_role('button',name='Workspace',exact=True).click()
+   def upload(page,obj):
+    page.locator('#file').set_input_files({'name':'synthetic.json','mimeType':'application/json','buffer':json.dumps(obj).encode()})
+   def obs(mid,mail,description,amount,balance,stamp):
+    return {'source':{'provider':'gmail','mailbox_key':mail,'message_id':mid},'facts':{'sender':'issuer@example.invalid','subject':'Synthetic transaction','email_timestamp':'2026-12-08T13:00:00.000Z','cardholder_text':None,'card_last4':'0001','transaction_amount_text':amount,'transaction_description_text':description,'transaction_datetime_text':stamp,'current_balance_text':balance,'merchant_text':None,'notice_text':None}}
+   reload=obs('r','synthetic-a','Retail Agent Load','CAD 500.00','CAD 500.00','12-07-2026 04:00 PM (GMT)')
+   packet={'format':'paypower.evidence.v1','coverage':[],'observations':[reload,obs('r2','synthetic-b','Retail Agent Load','CAD 500.00','CAD 500.00','12-07-2026 04:00 PM (GMT)'),obs('p','synthetic-a','Bill Payment','CAD -100.00','CAD 398.05','12-08-2026 05:35 AM (GMT)'),obs('f','synthetic-a','Bill Payment','CAD -1.95','CAD 398.05','12-08-2026 05:35 AM (GMT)')]}
+   upload(page,packet)
+   expect(page.locator('#import-result')).to_contain_text('Imported 4')
+   page.get_by_text('Profiles and cards',exact=True).click()
+   page.get_by_role('textbox',name='New profile label').fill('Synthetic profile')
+   page.get_by_role('button',name='Create profile',exact=True).click()
+   expect(page.get_by_role('textbox',name='Last four digits')).to_be_visible()
+   page.get_by_role('textbox',name='Last four digits').fill('0001')
+   page.get_by_role('combobox',name='Registration status').select_option('active')
+   page.get_by_role('combobox',name='Registration reloadability').select_option('true')
+   page.get_by_role('button',name='Register card',exact=True).click()
+   page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
+   expect(page.locator('#evidence-review')).to_contain_text('possible duplicate')
+   page.get_by_role('button',name='Select all 1 exact-copy candidates').click()
+   page.get_by_role('button',name='Confirm selected reviewed copies').click()
+   expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
+   page.screenshot(path=str(OUT/'100-evidence-mobile.png'),animations='disabled')
+   page.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+   upload(page,packet)
+   expect(page.locator('#import-result')).to_contain_text('Imported 0')
+   actual=json.loads(page.evaluate('(key)=>localStorage.getItem(key)',KEY))
+   assert len(actual['evidence']['observations'])==4
+   assert len(actual['decisions'])>=3
+   page.locator('#export').evaluate("(el)=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+   with page.expect_download() as dl: page.locator('#export').click()
+   backup=json.loads(pathlib.Path(dl.value.path()).read_text())
+   assert backup==actual
+   second=browser.new_context(viewport={'width':1280,'height':844})
+   p2=second.new_page();p2.on('dialog',lambda d:d.accept());p2.goto(URL,wait_until='load')
+   p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+   upload(p2,backup)
+   expect(p2.locator('#import-result')).to_contain_text('Merged')
+   assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
+   p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
+   second.close()
+   assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
+   print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
+   before=snap(page)
+   # Capacity probe uses an isolated context and synthetic records only.
+   cap=browser.new_context()
+   cp=cap.new_page();cp.goto(URL,wait_until='load')
+   metrics=cp.evaluate("""async key=>{
+    const W=await import('/paypower/js/evidence-workspace.js'),P=await import('/paypower/js/evidence-persistence.js');
+    const E=await import('/paypower/js/evidence.js'),J=await import('/paypower/js/evidence-projection.js');
+    const store=P.createWorkspaceStore(localStorage,navigator.locks),results=[];
+    for(const k of ['paypower.workspace.v2','unrelated.sibling'])localStorage.setItem(k,'x'.repeat(262144));
+    for(const [label,count] of [['120d',272],['1y',828],['3y',2482],['5y',4140]]){
+     const start=performance.now(),prior=await store.load();
+     try{
+      const observations=Array.from({length:count},(_,i)=>({source:{provider:'gmail',mailbox_key:'synthetic-mailbox-a',message_id:'synthetic-message-'+i},facts:{...Object.fromEntries(E.FACT_KEYS.map(k=>[k,null])),sender:'issuer@example.invalid',subject:'Synthetic issuer transaction',email_timestamp:new Date(Date.UTC(2026,0,1)+i*3600000).toISOString(),cardholder_text:'Synthetic Cardholder',card_last4:'0001',transaction_amount_text:'CAD 10.00',transaction_description_text:'Retail Agent Load',transaction_datetime_text:'01-01-2026 05:00 AM (GMT)',current_balance_text:'CAD '+(i+1)*10+'.00'}}));
+      let w=(await W.importEvidencePackage(W.freshEvidenceWorkspace(),{format:'paypower.evidence.v1',coverage:[],observations})).workspace;
+      w=await W.appendEvidenceDecision(w,{kind:'register_card',target:'card-A',value:{card_id:'card-A',card_last4:'0001',account_id:'account-A',status:'active',reloadable:true,status_effective_at:null,evidence_status:'user',replacement_card_id:null}});
+      const bytes=new TextEncoder().encode(W.encodeEvidenceWorkspace(w)).length;
+      const committed=await store.commit(prior.raw,()=>w),load=await store.load(),view=await J.projectEvidenceWorkspace(load.workspace);
+      if(committed.raw!==load.raw||view.data.records.length!==count)throw Error('roundtrip mismatch');
+      results.push({label,count,bytes,ms:Math.round(performance.now()-start),ok:true});
+     }catch(e){results.push({label,count,ok:false,error:String(e),priorPreserved:localStorage.getItem(key)===prior.raw});break}
+    }
+    return results;
+   }""",KEY)
+   print('CAPACITY',json.dumps(metrics),flush=True)
+   (OUT/'capacity.json').write_text(json.dumps(metrics,indent=2))
+   cap.close()
+   assert len(metrics)==4 and all(x['ok'] for x in metrics),metrics
+   # Chromium hard reload is a real browser bypass, not a production override.
+   cdp=ctx.new_cdp_session(page)
+   with page.expect_navigation(wait_until='load'):cdp.send('Page.reload',{'ignoreCache':True})
+   cdp.detach()
+   expect(read(page,'status')).to_contain_text('Cache saved',timeout=15000)
+   assert page.evaluate('navigator.serviceWorker.controller===null')
+   diag(page);expect(read(page,'control')).to_have_text('Not controlled')
+   page.reload(wait_until='load');ready(page)
+   assert snap(page)==before
+   # Restored document / focus events coalesce and cause no update or navigation.
+   diag(page)
+   hits=len(state['hits']);url=page.url
+   page.evaluate("()=>{for(let i=0;i<30;i++){window.dispatchEvent(new Event('focus'));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))}}")
+   expect(read(page,'status')).to_have_text('Offline ready')
+   assert page.url==url and snap(page)==before
+   assert len(state['hits'])==hits
+   print('G1_G2_PASS actual uncontrolled navigation, activated worker, normal reload, hard reload bypass, event refresh',flush=True)
+   for theme in ('light','dark'):
+    page.emulate_media(color_scheme=theme)
+    for width in (320,390,1280):
+     page.set_viewport_size({'width':width,'height':844})
+     expect(read(page,'cache')).to_have_text('Complete')
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width)
+     assert page.locator('#pwa-details').bounding_box()['width']>=min(width-48,608),(theme,width,'diagnostic width')
+     page.screenshot(path=str(OUT/f'100-ready-{width}-{theme}.png'),animations='disabled')
+     page.locator('#pwa-details > summary').click()
+     page.screenshot(path=str(OUT/f'100-collapsed-{width}-{theme}.png'),animations='disabled')
+     page.locator('#pwa-details > summary').click()
+     page.evaluate("document.documentElement.style.fontSize='200%'")
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width,'200%')
+     page.evaluate("document.documentElement.style.fontSize=''")
+   summary=page.locator('#pwa-details > summary');summary.focus()
+   page.keyboard.press('Enter');assert page.locator('#pwa-details').get_attribute('open') is None
+   page.keyboard.press('Enter');assert page.locator('#pwa-details').get_attribute('open') is not None
+   assert page.locator('#pwa-status').get_attribute('role')=='status'
+   assert read(page,'release').inner_text()==MANIFEST['release']
+   assert snap(page)==before
+   print('G3_PASS responsive diagnostic disclosure, keyboard and both themes',flush=True)
+   # Cold offline navigation is genuinely controlled.
+   page.close();ctx.set_offline(True);page=new_page(URL+'?offline=1')
+   expect(read(page,'status')).to_have_text('Offline · saved release ready',timeout=15000)
+   assert page.evaluate('navigator.serviceWorker.controller!==null')
+   assert snap(page)==before
+   ctx.set_offline(False);ready(page)
+   # Test update waiting while another controlled tab remains open, using exact baseline rollback.
+   state.update(root=B)
+   other=new_page(URL+'?other=1');ready(other)
+   expect(read(page,'check')).to_be_enabled();read(page,'check').click()
+   page.wait_for_function("async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)",timeout=15000)
+   expect(read(page,'status')).to_contain_text('Offline ready · Update waiting')
+   expect(read(page,'guidance')).to_contain_text('close all PayPower windows')
+   diag(page);expect(read(page,'waiting')).to_have_text('installed')
+   expect(read(page,'release')).to_have_text(MANIFEST['release'])
+   page.emulate_media(color_scheme='dark')
+   page.set_viewport_size({'width':1280,'height':844})
+   page.screenshot(path=str(OUT/'100-waiting-1280-dark.png'),animations='disabled')
+   assert snap(page)==before and snap(other)==before
+   sibling=new_page(ORIGIN+'/sibling/')
+   page.close();assert other.locator('.version').inner_text()=='1.0.0';other.close()
+   until(lambda:sibling.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration('/paypower/');return r?.active?.state==='activated'&&!r.waiting&&!r.installing}"),'rollback activation')
+   page=new_page();expect(page.locator('.version')).to_have_text('0.8.3')
+   expect(read(page,'status')).to_contain_text('Offline ready')
+   assert snap(page)==before
+   assert not errors,errors
+   assert not [url for url in requests if not url.startswith(ORIGIN+'/') and not url.startswith('blob:')],requests
+   print('G4_RUNTIME_PASS exact rollback, offline and storage preserved; natural waiting unchanged',flush=True)
+   browser.close()
+ finally:server.shutdown();server.server_close()

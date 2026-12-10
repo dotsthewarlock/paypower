@@ -193,7 +193,7 @@ function resolve(record,status,postedFingerprint,approveSuggested=false){
 function reopen(r){
  if(!window.confirm('Reopen this reviewed notice?'))return;
  return mutate(async()=>{
-  await persist(w=>{const g=decisionGraph(w.decisions),stream='resolution:'+r.pending_fingerprint,heads=g.heads.get(stream)??[];if(heads.length!==1)throw Error('Review the relationship revision first');return appendEvidenceDecisions(w,[{kind:'reverse',stream,value:{restore:null},expectedHeads:[heads[0].id]}])});notify('Notice reopened.','success')
+  await persist(w=>{const g=decisionGraph(w.decisions),actions=[];for(const [stream,heads] of g.heads){if(!stream.startsWith('resolution:'))continue;const id=stream.slice(11);if((view.alias.get(id)??id)!==r.pending_fingerprint)continue;if(heads.length!==1)throw Error('Review the relationship revision first');actions.push({kind:'reverse',stream,value:{restore:null},expectedHeads:[heads[0].id]})}if(!actions.length)throw Error('Review the relationship revision first');return appendEvidenceDecisions(w,actions)});notify('Notice reopened.','success')
  },'Reopen not saved: ');
 }
 function saveUpcoming(card,rows){
