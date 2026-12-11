@@ -5,7 +5,7 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('AI-first orientation and active runtime inventory',()=>{
  const roadmap=JSON.parse(read('docs/roadmap.json')), inventory=read('docs/architecture.md'), agents=read('AGENTS.md'), history=read('docs/history.md');
  assert.equal(roadmap.persistence.technology,'localStorage');assert.equal(roadmap.persistence.storage_technology_refactor_planned,false);
- assert.equal(roadmap.current_release,'0.8.3');assert.equal(roadmap.acquisition_lifecycle.core.producer_runtime_dependency,false);
+ assert.match(roadmap.current_release,/^\d+\.\d+\.\d+$/);assert.equal(roadmap.evidence_first_v100.published,roadmap.current_release===roadmap.evidence_first_v100.version);assert.equal(roadmap.acquisition_lifecycle.core.producer_runtime_dependency,false);
  for(const p of ['docs/roadmap.json','docs/architecture.md','docs/v100-checkpoint.md','docs/history.md'])assert.ok(agents.includes(p),p);
  assert.match(history,/non-normative/);assert.match(history,/Historical source/);
  const assets=JSON.parse(read('tools/pwa-assets.json'));

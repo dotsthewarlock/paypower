@@ -1,6 +1,6 @@
 # PayPower evidence acquisition — v1 clean-slate contract
 
-Status: authorized v1.0 implementation contract; candidate only until hosted acceptance and publication. This document and evidence-schema.json are the acquisition authority after acceptance. Independent of RWA, extractor, canonical workspace and financial-policy versions.
+Status: authorized v1.0 implementation contract; see roadmap and checkpoint for current release and acceptance. This document and evidence-schema.json are the acquisition authority after acceptance. Independent of RWA, extractor, canonical workspace and financial-policy versions.
 
 ## Producer independence and lifecycle
 

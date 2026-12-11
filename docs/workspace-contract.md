@@ -1,6 +1,6 @@
 # PayPower workspace v1 — clean-slate candidate
 
-Status: authorized candidate implementation; not an accepted production format. The acquisition contract is evidence-schema.json / evidence-contract.md. Workspace semantic authority is js/evidence-workspace.js, and one-key persistence is js/evidence-persistence.js. Financial projection and UI integration are implemented and hosted-tested on the isolated candidate. See v100-checkpoint.md for acceptance and outstanding cutover gates.
+Status: v1 logical workspace contract; current release and acceptance are recorded in roadmap and checkpoint. The acquisition contract is evidence-schema.json / evidence-contract.md. Workspace semantic authority is js/evidence-workspace.js, and one-key persistence is js/evidence-persistence.js. Financial projection and UI integration are implemented and hosted-tested on the isolated candidate. See v100-checkpoint.md for acceptance and outstanding cutover gates.
 
 ## Lean persistent envelope
 

@@ -23,18 +23,18 @@
   },
   "evidence_first_v100": {
     "version": "1.0.0",
-    "status": "foundational_consolidation_candidate_pending_hosted_acceptance",
-    "candidate_runtime": "96d3b38add1a2280efc72609eeed3490d9bed71e",
+    "status": "foundation_runtime_accepted_final_documentation_check_pending",
+    "candidate_runtime": "6cfdefa0a87a979ad159c6acc49138a93eac65a0",
     "protected_main": "d94a7ad11ca7930fa9794fb1a89af84229aa76cd",
     "protected_pages": "2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430",
-    "acceptance_run": 48627755058,
-    "regression_tests": 232,
-    "runtime_artifact": 16446060926,
-    "runtime_zip_sha256": "fc1dcde4239bb3e1b49de232e93239bd134ebafb6a2399d8a96a351038e5cca6",
+    "acceptance_run": 48719146426,
+    "regression_tests": 235,
+    "runtime_artifact": 16490175371,
+    "runtime_zip_sha256": "bc2e736adcb8e086cbb160864ecb27eca2600ef204ad396d3475ea4c298451ad",
     "publication_authorized_conditionally": true,
     "published": false,
     "open_gates": [
-      "F0–F9/T01–T16/G1–G8 exact candidate acceptance and review",
+      "final documentation/test consistency",
       "guarded promotion and deployment verification"
     ],
     "checkpoint": "docs/v100-checkpoint.md",
@@ -47,7 +47,9 @@
       "native_companion_acceptance_core_gate": false,
       "new_workspace_backup_merge_required": true
     },
-    "native_producer_identity": "unverified_separate_companion_acceptance"
+    "native_producer_identity": "unverified_separate_companion_acceptance",
+    "runtime_release": "e3b7517fa458f5ebd92b011dd85236c37db21a0e0e49bfd3a416c07e8459fdb9",
+    "visual_artifact": 16489052660
   },
   "acquisition_lifecycle": {
     "authority": "docs/evidence-contract.md#producer-independence-and-lifecycle",

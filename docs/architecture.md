@@ -1,6 +1,6 @@
 # PayPower core architecture — active module inventory
 
-Status: foundational candidate; see roadmap and checkpoint for actual release/acceptance. This is a module map, not a second financial/data contract. Runtime delivery authority: `tools/pwa-assets.json`; generated icons and worker are build outputs. All runtime modules use local deterministic inputs; only the persistence boundary mutates the financial workspace. The independent producer reference is not shipped. No runtime external dependencies, backend or acquisition permissions.
+Release status: see roadmap and checkpoint; this inventory describes the v1 runtime. This is a module map, not a second financial/data contract. Runtime delivery authority: `tools/pwa-assets.json`; generated icons and worker are build outputs. All runtime modules use local deterministic inputs; only the persistence boundary mutates the financial workspace. The independent producer reference is not shipped. No runtime external dependencies, backend or acquisition permissions.
 
 ## Ownership and interfaces
 
@@ -35,7 +35,7 @@ Status: foundational candidate; see roadmap and checkpoint for actual release/ac
 
 ## Non-runtime modules
 
-`js/evidence-extractor.js`: transitional pure producer reference, empirical extraction and secret exclusion; input native message identity and authorized scope; no financial reasoning or storage. Tests: evidence-projection-v1.test.js. Real Gmail acquisition is separately authorized and accepted; this source is not a core dependency.
+`js/evidence-extractor.js`: transitional pure producer reference, empirical extraction and secret exclusion; input native message identity and authorized scope; no financial reasoning or storage. Tests: evidence-projection-v1.test.js. Real Gmail acquisition requires separate authorization and functional acceptance; neither is granted here. This source is not a core dependency.
 
 `tools/build-pwa.mjs`, `tools/pwa-assets.json`, `tools/pwa-retire.js` and validation workflows: build/delivery or test-only tools, not financial authority. Hosted-only synthetic validation. Historical source and docs not in active inventory are classified by [history index](history.md), with historical regression tests retained. Never infer active runtime use from test imports.
 
