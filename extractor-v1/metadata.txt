@@ -1,0 +1,13 @@
+// ==UserScript==
+// @name         PayPower Evidence Extractor
+// @namespace    https://github.com/dotsthewarlock/paypower
+// @version      1.0.0
+// @description  On-demand private evidence JSON/ZIP; synthetic candidate, native acceptance pending
+// @match        https://mail.google.com/mail/*
+// @noframes
+// @run-at       document-idle
+// @sandbox      DOM
+// @grant        GM_registerMenuCommand
+// @updateURL    none
+// @downloadURL  none
+// ==/UserScript==

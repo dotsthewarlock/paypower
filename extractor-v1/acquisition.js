@@ -1,0 +1,67 @@
+// Pure orchestration. No Gmail credentials, financial state or browser IO.
+import {buildEvidencePackage} from '../js/evidence-extractor.js';
+import {normalizeEvidence,EVIDENCE_MAX_BYTES} from '../js/evidence.js';
+export const R7_SUBJECT='Cardholder Alert / Alerte pour le titulaire de la carte';
+export const R7_SENDER='no-reply@paypower.ca';
+export const R7_LIMITS=Object.freeze({days:120,queries:128,messages:2000,threads:1000,deadline:600000});
+export const r7Fail=code=>{const e=Error(code);e.code=code;throw e};
+const validMail=v=>typeof v==='string'&&/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(v)&&v.length<=254;
+const r7Stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+export function r7Config(v,now=Date.now()){
+ if(!v||!validMail(v.account)||!validMail(v.sender)||!/^[a-zA-Z0-9_-]{3,100}$/.test(v.mailbox)||!r7Stamp(v.from)||!r7Stamp(v.through)||v.from>=v.through||Date.parse(v.through)>now+5000||Date.parse(v.through)-Date.parse(v.from)>R7_LIMITS.days*86400000)r7Fail('config');
+ return {account:v.account.toLowerCase(),sender:v.sender.toLowerCase(),mailbox_key:'dom:'+v.mailbox,from:v.from,through:v.through};
+}
+// Keep unverified DOM identifier namespace distinct from bridge/API identifiers.
+// Native G8 must verify equivalence or explicitly preserve ambiguity before activation.
+export function r7Identity(raw){
+ if(typeof raw!=='string'||!/^[a-f0-9]{16}$/i.test(raw))r7Fail('identity');
+ return 'dom-legacy:'+raw.toLowerCase();
+}
+export function r7Query(from,through,sender){
+ if(!r7Stamp(from)||!r7Stamp(through)||from>=through||!validMail(sender))r7Fail('config');
+ return 'in:anywhere from:"'+sender+'" subject:"'+R7_SUBJECT+'" after:'+Math.max(0,Math.floor(Date.parse(from)/1000)-1)+' before:'+(Math.ceil(Date.parse(through)/1000)+1);
+}
+export async function acquireEvidence({config,scan,guard=async()=>{},progress=()=>{},now=Date.now()}){
+ const c=r7Config(config,now),coverage=[],observations=[],seen=new Map();let queries=0,threads=0,matched=0,outside=0,unresolved=0;
+ async function visit(from,through){
+  await guard();
+  if(++queries>R7_LIMITS.queries)r7Fail('limit');
+  const query=r7Query(from,through,c.sender),result=await scan(query,guard);
+  if(result.overflow){
+   const a=Date.parse(from),b=Date.parse(through),mid=Math.floor((a+b)/2000)*1000;
+   if(mid<=a||mid>=b||b-a<=2000){
+    // A real attempted query, no claimed enumeration or invented match count.
+    coverage.push({provider:'gmail',mailbox_key:c.mailbox_key,from,through,folders:['mail','spam','trash'],query,search_complete:false,counts:{matched:0,retained:0,excluded:0,inaccessible:0,parse_failed:0}});unresolved++;return;
+   }
+   const split=new Date(mid).toISOString();await visit(from,split);await visit(split,through);return;
+  }
+  if(!Array.isArray(result.messages)||!Number.isSafeInteger(result.threads)||result.threads<0||typeof result.complete!=='boolean')r7Fail('search');
+  threads+=result.threads;if(threads>R7_LIMITS.threads)r7Fail('limit');
+  const input=[];
+  for(const m of result.messages){
+   await guard();
+   if(m.sender?.toLowerCase()!==c.sender||m.subject!==R7_SUBJECT)continue;
+   const id=r7Identity(m.raw_id);
+   // Only verified delivery timestamps may establish half-open membership.
+   // Unknown timestamp fails the parse instead of inventing an interval.
+   const stamp=r7Stamp(m.email_timestamp)?m.email_timestamp:null;
+   if(stamp&&(stamp<from||stamp>=through)){outside++;continue}
+   const msg={provider:'gmail',mailbox_key:c.mailbox_key,message_id:id,sender:m.sender,subject:m.subject,email_timestamp:stamp,body:stamp?m.body:null,inaccessible:m.inaccessible===true};
+   const signature=JSON.stringify(msg);
+   if(seen.has(id)){if(seen.get(id)!==signature)r7Fail('identity');continue}
+   seen.set(id,signature);input.push(msg);
+   if(++matched>R7_LIMITS.messages)r7Fail('limit');
+  }
+  const resultPackage=await buildEvidencePackage({messages:input,coverage:{provider:'gmail',mailbox_key:c.mailbox_key,from,through,folders:['mail','spam','trash'],query,search_complete:result.complete}});
+  coverage.push(...resultPackage.packet.coverage);observations.push(...resultPackage.packet.observations);
+  if(!resultPackage.packet.coverage[0].search_complete)unresolved++;
+  progress({queries,threads,matched,retained:observations.length,unresolved});
+ }
+ await visit(c.from,c.through);await guard();
+ const packet={format:'paypower.evidence.v1',producer:'paypower-gmail-dom/1.0.0',exported_at:new Date(now).toISOString(),coverage,observations};
+ await normalizeEvidence(packet);
+ const text=JSON.stringify(packet);
+ // Reserve stored-ZIP overhead so both advertised transports are valid.
+ if(new TextEncoder().encode(text).length>EVIDENCE_MAX_BYTES-256)r7Fail('limit');
+ return {packet,text,stats:{queries,threads,matched,retained:observations.length,outside,unresolved}};
+}
