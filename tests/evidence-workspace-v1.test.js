@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FACT_KEYS} from '../js/evidence.js';
 import {freshEvidenceWorkspace,importEvidencePackage,mergeEvidenceWorkspaces,appendEvidenceDecision,decisionGraph,eventAnchor,validateEvidenceWorkspace,parseEvidenceWorkspace,WORKSPACE_KEY} from '../js/evidence-workspace.js';
-import {createWorkspaceStore} from '../js/evidence-persistence.js';
+import {createWorkspaceStore,openBrowserWorkspaceStore} from '../js/evidence-persistence.js';
 const uid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const at='2026-01-01T00:00:00.000Z';
 const packet=(msg='message-1')=>({format:'paypower.evidence.v1',coverage:[],observations:[{source:{provider:'gmail',mailbox_key:'synthetic',message_id:msg},facts:{...Object.fromEntries(FACT_KEYS.map(k=>[k,null])),card_last4:'0001',transaction_description_text:'Bill Payment'}}]});
@@ -54,4 +54,21 @@ test('one locked namespace; stale/invalid/quota writes preserve prior bytes',asy
  await assert.rejects(s.commit(first.raw,()=>({...w,extra:true})),/fields/);
  quota=true;await assert.rejects(s.commit(first.raw,()=>freshEvidenceWorkspace()),/quota/);assert.equal(data.get(WORKSPACE_KEY),first.raw);
  await assert.rejects(createWorkspaceStore(storage,null).commit(first.raw,()=>w),/locking unavailable/);
+});
+
+test('browser persistence owns write capability and scoped change notification',async()=>{
+ const data=new Map(),listeners=new Map();
+ const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+ const host={localStorage:storage,navigator:{},addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
+ const readonly=openBrowserWorkspaceStore(host);assert.equal(readonly.canWrite(),false);await assert.rejects(readonly.commit(null,()=>freshEvidenceWorkspace()),/locking unavailable/);
+ host.navigator.locks={request:async(k,o,fn)=>fn()};const store=openBrowserWorkspaceStore(host);assert.equal(store.canWrite(),true);
+ let changes=0;const off=store.subscribe(()=>changes++),fire=e=>listeners.get('storage')?.(e);
+ fire({storageArea:storage,key:'unrelated.sibling'});fire({storageArea:{},key:WORKSPACE_KEY});assert.equal(changes,0);
+ fire({storageArea:storage,key:WORKSPACE_KEY});fire({storageArea:storage,key:null});assert.equal(changes,2);
+ off();fire({storageArea:storage,key:WORKSPACE_KEY});assert.equal(changes,2);
+ const w=await initial();const saved=await store.commit(null,()=>w);assert.deepEqual((await store.load()).workspace,saved.workspace);
+});
+test('portable backup bytes round trip without transport overhead',async()=>{
+ const w=await initial();const {encodeEvidenceWorkspace}=await import('../js/evidence-workspace.js');
+ assert.deepEqual((await parseEvidenceWorkspace(encodeEvidenceWorkspace(w))).workspace,w);
 });

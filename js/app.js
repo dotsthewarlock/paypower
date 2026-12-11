@@ -1,6 +1,6 @@
 import {empty} from './financial-model.js';
-import {freshEvidenceWorkspace,parseEvidenceWorkspace,importEvidencePackage,mergeEvidenceWorkspaces,appendEvidenceDecisions,decisionGraph,decisionStream,WORKSPACE_KEY,encodeEvidenceWorkspace} from './evidence-workspace.js';
-import {createWorkspaceStore} from './evidence-persistence.js';
+import {freshEvidenceWorkspace,parseEvidenceWorkspace,importEvidencePackage,mergeEvidenceWorkspaces,appendEvidenceDecisions,decisionGraph,decisionStream,encodeEvidenceWorkspace} from './evidence-workspace.js';
+import {openBrowserWorkspaceStore} from './evidence-persistence.js';
 import {projectEvidenceWorkspace,projectionBasis} from './evidence-projection.js';
 import {evidenceReview} from './evidence-review.js';
 import {download} from '../lib/storage.js';
@@ -71,9 +71,9 @@ function notify(message,kind='info'){
 }
 function importFeedback(message,kind='info'){const el=byId('import-result');el.textContent=message;el.dataset.kind=kind;el.hidden=false;notify(message,kind)}
 function syncControls(){
- const blocked=busy||storageFault||stale||!navigator.locks;
+ const blocked=busy||storageFault||stale||!store?.canWrite();
  file.disabled=blocked;byId('export').disabled=busy||storageFault;
- byId('evidence-summary').textContent=bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+view.issues.filter(x=>x.blocking).length+' review items'+(!navigator.locks?' · read/export only: exclusive locking unavailable':'');
+ byId('evidence-summary').textContent=bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+view.issues.filter(x=>x.blocking).length+' review items'+(!store?.canWrite()?' · read/export only: exclusive locking unavailable':'');
 }
 function decisionPage(){return section==='overview'||section==='reload'}
 function queueRefresh(){
@@ -141,17 +141,17 @@ function reviewedAction(w,kind,target,value){
  if(heads.length>1)throw Error('Competing decision revisions require explicit review');
  return {kind,target,value,expectedHeads:heads};
 }
-async function persist(transform){
+async function persist(transform,checkProjection=()=>{}){
  if(!store||storageFault||stale)throw Error('Workspace unavailable or stale; reload before editing');
  let nextView;
- const result=await store.commit(snapshot,async w=>{const next=await transform(w);nextView=await projectEvidenceWorkspace(next);return next});
+ const result=await store.commit(snapshot,async w=>{const next=await transform(w);nextView=await projectEvidenceWorkspace(next);checkProjection(nextView);return next});
  bundle=result.workspace;snapshot=result.raw;view=nextView;
  if(selected!=='all'&&!view.data.cards.some(c=>c.card_id===selected))selected='all';
  render();
 }
 async function mutate(operation,prefix){
  if(busy)return;
- if(storageFault||stale||!navigator.locks){notify('Workspace unavailable for writes; reload or export the current backup.','warning');return}
+ if(storageFault||stale||!store?.canWrite()){notify('Workspace unavailable for writes; reload or export the current backup.','warning');return}
  busy=true;syncControls();
  try{await operation()}catch(e){if(/Workspace changed/.test(e.message))stale=true;if(prefix.startsWith('Import'))importFeedback(prefix+e.message,'warning');else notify(prefix+e.message,'error');if(stale)render()}
  finally{busy=false;syncControls()}
@@ -167,9 +167,9 @@ function associateGroups(groups,distinct){
   await persist(async w=>{
    const actions=[];
    for(const ids of groups){const root=[...ids].sort()[0];for(const id of ids){if(distinct)actions.push(reviewedAction(w,'distinct',id,true));else if(id!==root)actions.push(reviewedAction(w,'associate',id,root))}}
-   const next=await appendEvidenceDecisions(w,actions),p=await projectEvidenceWorkspace(next);
+   return appendEvidenceDecisions(w,actions);
+  },p=>{
    if(!distinct&&p.issues.some(x=>['association_cycle','association_incompatible','association_incomplete'].includes(x.code)&&!view.issues.some(y=>y.code===x.code&&y.target===x.target)))throw Error('Associated observations have incompatible material facts');
-   return next;
   });notify(distinct?'Distinct events confirmed.':'Reviewed evidence copies associated.','success');
  },'Association not saved: ');
 }
@@ -231,12 +231,11 @@ file.addEventListener('change',()=>{
  },'Import not saved: ').finally(()=>{file.value='';syncControls()});
 });
 byId('export').addEventListener('click',()=>{
- try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-evidence-workspace-v1.json',encodeEvidenceWorkspace(bundle)+'\n');notify('Full private backup download initiated.','success')}
+ try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-evidence-workspace-v1.json',encodeEvidenceWorkspace(bundle));notify('Full private backup download initiated.','success')}
  catch(e){notify(e.message,'error')}
 });
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
-window.addEventListener('storage',e=>{if(e.key!==WORKSPACE_KEY&&e.key!==null)return;stale=true;render();notify('Workspace changed in another tab. Reload before editing.','warning')});
-try{store=createWorkspaceStore(localStorage,navigator.locks);const loaded=await store.load();bundle=loaded.workspace;snapshot=loaded.raw;view=await projectEvidenceWorkspace(bundle)}
+try{store=openBrowserWorkspaceStore();store.subscribe(()=>{stale=true;render();notify('Workspace changed in another tab. Reload before editing.','warning')});const loaded=await store.load();bundle=loaded.workspace;snapshot=loaded.raw;view=await projectEvidenceWorkspace(bundle)}
 catch(e){storageFault=true;notify('Stored workspace could not be opened. No changes will be saved: '+e.message,'error')}
 initialized=true;render();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(refreshTimer);else refreshDecision()});

@@ -20,5 +20,16 @@ export function createWorkspaceStore(storage,locks){
    return {raw,workspace};
   });
  }
- return {load,commit};
+ return {load,commit,canWrite:()=>typeof locks?.request==='function'};
+}
+
+// Browser integration is owned here, not by financial or presentation code.
+// Snapshot token is opaque to callers; a storage event is a notification, not a lock.
+export function openBrowserWorkspaceStore(host=globalThis){
+ const storage=host.localStorage,store=createWorkspaceStore(storage,host.navigator?.locks);
+ return {...store,subscribe(onChange){
+  const handler=e=>{if(e.storageArea!==null&&e.storageArea!==storage)return;if(e.key===WORKSPACE_KEY||e.key===null)onChange()};
+  host.addEventListener('storage',handler);
+  return ()=>host.removeEventListener('storage',handler);
+ }};
 }

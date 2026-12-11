@@ -1,0 +1,44 @@
+# PayPower core architecture — active module inventory
+
+Status: foundational candidate; see roadmap and checkpoint for actual release/acceptance. This is a module map, not a second financial/data contract. Runtime delivery authority: `tools/pwa-assets.json`; generated icons and worker are build outputs. All runtime modules use local deterministic inputs; only the persistence boundary mutates the financial workspace. The independent producer reference is not shipped. No runtime external dependencies, backend or acquisition permissions.
+
+## Ownership and interfaces
+
+| Path | Responsibility / interface | Dependencies and boundaries | Invariants / failure | Verification |
+|---|---|---|---|---|
+| js/evidence.js | normalize/parse/merge evidence, source and representation hashes | Web Crypto; evidence contract/schema | Strict facts, immutable union; reject invalid fields/hashes | evidence-v1.test.js |
+| js/evidence-workspace.js | validate/encode/parse workspace, import/merge, append decisions, event anchors | evidence, financial-model, settings-model | Typed DAG and references, limits, no IO; reject invalid state | evidence-workspace-v1.test.js |
+| js/evidence-persistence.js | createWorkspaceStore, openBrowserWorkspaceStore; load/commit/canWrite/subscribe | workspace, localStorage, Web Locks, browser storage events | One key, opaque snapshot, exclusive atomic write; stale/quota fail closed; no financial interpretation | evidence-workspace-v1.test.js; browser_v100_pwa.py |
+| js/evidence-projection.js | projectEvidenceWorkspace, projectionBasis, literal issuer parsing | workspace, evidence, financial-model, settings, contracts | Derived engine inputs; ambiguity blocks; no persisted projections | evidence-projection-v1.test.js |
+| js/evidence-review.js | evidence review DOM and user callbacks | view helpers, workspace/evidence review data | No independent mutation or financial inference; explicit review | browser_v100_pwa.py |
+| js/app.js | controller, user intents, shared snapshot/projection, rendering | persistence, workspace, projection, views, engine, policy, ZIP, download | Single mutation path; no direct physical storage coordination; suppress material-blocked advice | browser_v100_pwa.py; foundational architecture test |
+| js/financial-model.js | shared financial shape/record/card validation | validation, domain contract | Integer cents, explicit identities; reject invalid records | existing financial/model regression; evidence-projection-v1.test.js |
+| js/settings-model.js | defaults and typed planning configuration validation | domain contracts | Settings are workspace decisions, no separate writes | existing settings regression; workspace tests |
+| js/contracts.js | expose pinned domain/model definitions | contracts-data | No independent policy changes | protected regression suite |
+| js/contracts-data.js | release-pinned financial/model data | static contract data | Reference exact pinned contract; no mutation | contract regression/preflight |
+| js/policy.js | durable policy and bounded temporary comparison parser | policy-data, contracts | No silent persistent policy overrides | protected policy tests |
+| js/policy-data.js | pinned velocity policy data | static data | Match durable policy asset | protected policy tests |
+| js/engine.js | reconciliation, balances, velocity, account evaluation, time windows | financial-model, policy, contracts, adaptive modules | Preserve account isolation, cents and timing; distinct historical/forward/prospective APIs not presumed equivalent | protected engine regression; projection equivalence |
+| js/adaptive-alignment.js | bounded adaptive alignment calculations | domain financial inputs | Preserve existing proof limits and uncertainty | protected adaptive regression |
+| js/adaptive-fifo-proof.js | bounded historical execution feasibility proof | domain inputs | No unverified proof promoted to observed evidence | protected proof regression |
+| js/planning.js | load/payment planning and constraints | financial engine/contracts | No payment execution; preserve modeled constraints | protected planning regression |
+| js/decisions.js | recommendation/funding/forecast consumers | engine, policy, planning, contracts | Account-scoped evaluation; shared context; distinct methods retained | protected decision regression |
+| js/views.js | presentation, forms, callbacks, operational diagnostics | engine, planning, decisions, workspace, policy | No persistence; accessible responsive views; no separate financial authority | protected view tests; browser_v100_pwa.py |
+| js/zip-import.js | bounded single JSON/ZIP decoding | financial-model limits | Reject malformed, oversized, unexpected archives | ZIP regression; hosted import |
+| js/pwa.js | worker registration and update diagnostics | browser service worker | Native waiting, no forced reload, no private data | browser_v100_pwa.py |
+| lib/storage.js | file download helper; retained generic helpers | browser Blob/URL | Active caller uses download only; no extra financial store | browser backup/policy export |
+| lib/validation.js | primitive validation helpers | none | Strict domain value checks | protected regression |
+| index.html / style.css | semantic shell and styling | controller and PWA | CSP and existing responsive UX preserved | hosted visual and keyboard/reflow |
+| manifest.webmanifest | installation identity | generated icons | Relative scope/start and static assets | hosted PWA |
+| service-worker.js / icons/* / .nojekyll | generated/static delivery assets | build-pwa.mjs; allowlist | Exact cache inventory, native waiting, static only | hosted deterministic packaging/offline/rollback |
+| docs/bill-pay-velocity-rules.json | durable policy download asset | pinned policy-data | Financial contract unchanged | policy preflight |
+
+## Non-runtime modules
+
+`js/evidence-extractor.js`: transitional pure producer reference, empirical extraction and secret exclusion; input native message identity and authorized scope; no financial reasoning or storage. Tests: evidence-projection-v1.test.js. Real Gmail acquisition is separately authorized and accepted; this source is not a core dependency.
+
+`tools/build-pwa.mjs`, `tools/pwa-assets.json`, `tools/pwa-retire.js` and validation workflows: build/delivery or test-only tools, not financial authority. Hosted-only synthetic validation. Historical source and docs not in active inventory are classified by [history index](history.md), with historical regression tests retained. Never infer active runtime use from test imports.
+
+## Operational boundaries
+
+Evidence and workspace contracts own input/output semantics; financial contracts and exact selected implementation own domain rules. Core localStorage is authoritative and portable workspace JSON/ZIP is its transport representation, not a second ledger. One active snapshot, one mutation path, no automatic sync. The controller sees write capability and change notifications, not storage internals. Same-origin trust is unchanged; namespacing does not isolate secrets. Projection errors before commit reject the mutation, stale-state errors require reload. Existing advanced historical financial algorithms are retained unless equivalence is demonstrated. No speculative storage backend or plugin framework.
