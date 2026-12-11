@@ -1,0 +1,10 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8');
+const strip=s=>s.replace(/^import .*?;\n/gm,'').replace(/^export /gm,'');
+const wrap=(path,names,args=[],values=[])=>'const {'+names.join(',')+'}= (('+args.join(',')+')=>{\n'+strip(read(path))+'\nreturn {'+names.join(',')+'};\n})('+values.join(',')+');\n';
+const shared=wrap('js/evidence.js',['FACT_KEYS','normalizeObservation','normalizeEvidence'])+wrap('js/evidence-extractor.js',['extractEmailObservation'],['FACT_KEYS','normalizeObservation','normalizeEvidence'],['FACT_KEYS','normalizeObservation','normalizeEvidence']);
+const own=['registry','report','observations','replay','navigation','ui'].map(p=>strip(read('extractor-discovery/'+p+'.js'))).join('\n');
+const bundle=read('extractor-discovery/metadata.txt').trimEnd()+'\n\n(()=>{\n"use strict";\n'+shared+read('extractor-v1/dom.js')+read('extractor-v1/floating.js')+own+'\n})();\n';
+const out=new URL(process.argv[2]||'./paypower-discovery.user.js',import.meta.url);writeFileSync(out,bundle);
+console.log('DISC_BUNDLE_SHA256',createHash('sha256').update(bundle).digest('hex'),'bytes',Buffer.byteLength(bundle));

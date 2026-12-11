@@ -1,0 +1,13 @@
+// ==UserScript==
+// @name         PayPower Discovery Lab
+// @namespace    https://github.com/dotsthewarlock/paypower/discovery
+// @version      0.1.0
+// @description  Temporary owner-initiated Gmail compatibility discovery; not an operational extractor
+// @match        https://mail.google.com/mail/*
+// @noframes
+// @run-at       document-idle
+// @sandbox      DOM
+// @grant        GM_registerMenuCommand
+// @updateURL    none
+// @downloadURL  none
+// ==/UserScript==

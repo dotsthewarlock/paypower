@@ -1,0 +1,2 @@
+# R7-DISC checkpoint
+S0–S7 candidate implementation; DG1–DG6 hosted validation pending. Native discovery S8/S9 and production consolidation S10/G8/G9 not accepted. See AGENTS.md for protected refs. No owner debugging; install once, run once, submit report and optional private comparison. Disable previous extractor during trial; disable/uninstall discovery after use. No private data in repository/CI. Exact validated install link to be recorded after hosted pass.
