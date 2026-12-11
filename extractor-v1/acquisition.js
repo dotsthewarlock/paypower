@@ -48,12 +48,18 @@ export async function acquireEvidence({config,scan,guard=async()=>{},progress=()
    if(stamp&&(stamp<from||stamp>=through)){outside++;continue}
    const msg={provider:'gmail',mailbox_key:c.mailbox_key,message_id:id,sender:m.sender,subject:m.subject,email_timestamp:stamp,body:stamp?m.body:null,inaccessible:m.inaccessible===true};
    const signature=JSON.stringify(msg);
-   if(seen.has(id)){if(seen.get(id)!==signature)r7Fail('identity');continue}
+   if(seen.has(id)){if(seen.get(id)!==signature)r7Fail('identity');if(!stamp)result.complete=false;continue}
    seen.set(id,signature);input.push(msg);
    if(++matched>R7_LIMITS.messages)r7Fail('limit');
   }
   const resultPackage=await buildEvidencePackage({messages:input,coverage:{provider:'gmail',mailbox_key:c.mailbox_key,from,through,folders:['mail','spam','trash'],query,search_complete:result.complete}});
-  coverage.push(...resultPackage.packet.coverage);observations.push(...resultPackage.packet.observations);
+  // Additional producer-only conservative secret fence for text that escaped the shared parser.
+  const safe=[],entry=resultPackage.packet.coverage[0];
+  for(const o of resultPackage.packet.observations){
+   if(Object.values(o.facts).some(v=>typeof v==='string'&&/\b(?:password|passphrase|secret|access token|bearer token|api key|security answer|activation code|verification code|one.time passcode|PIN)\s*(?:is\b|[:=])/i.test(v))){entry.counts.retained--;entry.counts.parse_failed++;entry.search_complete=false}
+   else safe.push(o);
+  }
+  coverage.push(entry);observations.push(...safe);
   if(!resultPackage.packet.coverage[0].search_complete)unresolved++;
   progress({queries,threads,matched,retained:observations.length,unresolved});
  }
