@@ -4,7 +4,7 @@ import {r7Account,r7Fence,r7ScanGmail} from './gmail.js';
 import {storedZip} from './zip.js';
 function r7Mount(){
  if(location.origin!=='https://mail.google.com'||!document.body||document.getElementById('pp-evidence-v1'))return;
- const host=ppNode('div',{id:'pp-evidence-v1'});host.style.cssText='all:initial;position:fixed;left:12px;bottom:62px;z-index:2147483000;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 82px);overflow:auto';host.hidden=true;
+ const host=ppNode('div',{id:'pp-evidence-v1'});host.style.cssText='all:initial;position:fixed;left:12px;bottom:62px;z-index:2147483000;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 82px);overflow:auto';host.hidden=true;host.style.display='none';
  const root=host.attachShadow({mode:'open'}),style=ppNode('style',{},`:host([hidden]){display:none}*{box-sizing:border-box}section{font:14px system-ui,sans-serif;background:#fff;color:#202124;border:1px solid #c4c7c5;border-radius:16px;padding:16px;box-shadow:0 4px 20px #0003}h2{font-size:17px;margin:0 0 8px}p{margin:8px 0;line-height:1.4}label{display:grid;gap:4px;margin:10px 0;font-weight:600}input{font:inherit;color:inherit;background:transparent;border:1px solid #747775;border-radius:8px;padding:8px;min-width:0;width:100%}button{font:inherit;color:inherit;background:transparent;border:1px solid #747775;border-radius:20px;padding:8px 12px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible{outline:2px solid #0b57d0;outline-offset:2px}.primary{background:#0b57d0;color:white;border:0}.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.muted{font-size:12px;color:#53575a}@media(prefers-color-scheme:dark){section{background:#202124;color:#e8eaed;border-color:#5f6368}.muted{color:#bdc1c6}.primary{background:#a8c7fa;color:#062e6f}}`);
  const panel=ppNode('section',{role:'region','aria-label':'PayPower evidence extractor'}),title=ppNode('h2',{},'PayPower evidence extractor'),status=ppNode('p',{id:'status',role:'status','aria-live':'polite'},'Configure this mailbox and select a UTC interval.');
  const input=(id,type,label,value='')=>{const e=ppNode('input',{id,type,autocomplete:'off',spellcheck:'false'});e.value=value;if(type==='datetime-local')e.step='1';panel.append(ppNode('label',{},label,e));return e};
@@ -28,7 +28,7 @@ function r7Mount(){
   const next=r7Account();if(next!==seenAccount){seenAccount=next;if(active)active.cancelled=true;invalidate();account.value='';mailbox.value='';show('Account changed. Session cleared.');sync()}
  }
  for(const e of [account,mailbox,sender,from,through])e.addEventListener('input',invalidate);
- const toggle=()=>{host.hidden=!host.hidden;float.button.setAttribute('aria-expanded',String(!host.hidden));if(!host.hidden){fenceChange();sync();account.focus()}else float.button.focus()};
+ const toggle=()=>{host.hidden=!host.hidden;host.style.display=host.hidden?'none':'block';float.button.setAttribute('aria-expanded',String(!host.hidden));if(!host.hidden){fenceChange();sync();account.focus()}else float.button.focus()};
  const float=mountPPFloat(toggle);
  const menu=typeof GM_registerMenuCommand==='function'?GM_registerMenuCommand('Open PayPower evidence extractor',toggle):null;
  function reset(){if(active)active.cancelled=true;invalidate();account.value=r7Account()??'';mailbox.value='';show('Session cleared.');sync()}
