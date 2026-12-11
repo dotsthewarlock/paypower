@@ -1,4 +1,4 @@
-import {MAX_BYTES} from './financial-model.js';
+import {MAX_BYTES} from './model.js';
 
 // Bounded single-entry ZIP subset. No filesystem extraction or executable content.
 const fail=message=>{throw Error(message)};

@@ -3,8 +3,7 @@ import {
 } from './engine.js';
 import {simulate,LOAD_FEES} from './planning.js';
 import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress,reloadEvents,prospectiveForecast as forwardForecast} from './decisions.js';
-import {decisionGraph} from './evidence-workspace.js';
-const eligible=c=>c.status==='active'&&c.reloadable===true&&!c.replacement_card_id;
+import {eligible,activeChanges} from './workspace.js';
 import {DURABLE_POLICY} from './policy.js';
 
 const moneyFormat = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
@@ -634,7 +633,7 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now(),
   pageStart(root,'Overview',view,settings,onSettings,now,true);
   const profiles=groupPlans(view,settings,now,evaluation),grid=node('div',undefined,'grid decision-grid');
   const active=profiles.filter(x=>x.data);if(active.length){const counts={reload:0,funded:0,scheduled:0,blocked:0,projected:0};for(const x of active)counts[nextAction(x.data,now).kind]++;const summary=node('div',undefined,'status-line action-summary');summary.setAttribute('aria-label','Profile next actions');for(const [key,label] of [['reload','Reload needed'],['funded','Funds available'],['scheduled','Await posting'],['projected','No funding window'],['blocked','Review']])if(counts[key])summary.append(node('span',counts[key]+' '+label,'summary-chip payment-state state-'+key));root.append(summary)}
-  if(!profiles.length)root.append(node('p','Import source evidence or create a local profile in Workspace.','card'));
+  if(!profiles.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d,true);
     recommendationBlock(item,p,d,go,now);item.dataset.resetAt=String(d.capacity.reset);evidenceState(item,d,true);
@@ -646,7 +645,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
   pageStart(root,'Reload',view,settings,onSettings,now,false);
   const grid=node('div',undefined,'grid decision-grid'),plans=groupPlans(view,settings,now,evaluation),combined=[];
   root.append(batchSummary(plans));
-  if(!plans.length)root.append(node('p','Import source evidence or create a local profile in Workspace.','card'));
+  if(!plans.length)root.append(node('p','Import canonical JSON or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of plans.filter(x=>x.data)){
     const item=profileHeader(p,d),c=d.capacity,used=c.monthly,cap=1000000,amber=c.rolling>800000;
     recommendationBlock(item,p,d,go);item.dataset.resetAt=String(c.reset);evidenceState(item,d);
@@ -689,8 +688,8 @@ export function renderPlanningSettings(root,settings,error,handlers,now=Date.now
   }));
   item.append(node('h4','Detailed display options'),toggles(settings,handlers.onSave,true),node('p','Overview meters always show remaining principal capacity. These settings affect detailed meters only.','muted'));
   // Restore settings through the unified Workspace importer.
-  const actions=node('div',undefined,'actions');actions.append(button('Reset planning settings',handlers.onReset));
-  item.append(node('p','Planning settings are part of the full mergeable workspace backup. Cobalt totals are explicit user decisions.','muted'),actions);root.append(item);
+  const actions=node('div',undefined,'actions');actions.append(button('Export planning settings',handlers.onExport),button('Reset planning settings',handlers.onReset));
+  item.append(node('p','Settings are stored separately from the v2 workspace. Export both backups; restore via the unified importer. Cobalt snapshots replace only current-month eligible posted and pending totals.','muted'),actions);root.append(item);
 }
 export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now(),evaluation=createAccountEvaluation(view.data,now)){
   const state=view.data,cards=profileCards(view);
@@ -794,6 +793,15 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
     historical.append(details);
   }
   root.append(historical);
+  const history=disclosure('Correction history','corrections'),active=new Set(activeChanges(bundle.changes).map(x=>x.id));
+  if(!bundle.changes.length)history.append(node('p','No local corrections.','muted'));
+  for(const x of bundle.changes.slice().reverse()){
+    const item=node('div',undefined,'notice-item');
+    item.append(node('p',correctionLabel(x)),node('p',date(x.at)+(x.kind==='undo'?' · reversal':active.has(x.id)?' · active':' · reversed'),'muted'));
+    if(active.has(x.id))item.append(button('Reverse correction',()=>handlers.onUndo(x.id)));
+    history.append(item);
+  }
+  root.append(history);
 }
 export function renderManagement(root,view,handlers){
   root.replaceChildren(freshness(view.data,Date.now()),node('p','Local organizational profiles only. Use non-sensitive labels and last four digits; do not enter card numbers, account names or credentials.','muted'));
