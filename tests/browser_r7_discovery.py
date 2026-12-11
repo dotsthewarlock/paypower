@@ -22,7 +22,7 @@ with sync_playwright() as p:
         if r.request.url=='https://mail.google.com/mail/u/0/':r.fulfill(status=200,content_type='text/html; charset=utf-8',headers={'Content-Security-Policy':"require-trusted-types-for 'script'; trusted-types 'none'"},body=fixture(mode['value']))
         else:outbound.append(r.request.url);r.abort()
     ctx.route('**/*',route);ctx.add_init_script("window.GM_registerMenuCommand=(name,fn)=>{window.ppMenu=fn}")
-    page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
+    page=ctx.new_page();page.on('pageerror',lambda e:(errors.append(str(e)),print('DISC_FIXTURE_PAGE_ERROR',str(e),flush=True)))
     loc=lambda id:page.locator('#pp-discovery #'+id)
     def setup(scenario):
         mode['value']=scenario;page.goto('https://mail.google.com/mail/u/0/');page.evaluate(BUNDLE);expect(page.locator('#pp-discovery')).to_be_hidden()

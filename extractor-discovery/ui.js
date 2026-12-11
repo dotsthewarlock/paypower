@@ -36,7 +36,10 @@ function mountDiscovery(){
  if(out.privateCandidates.length)privateResult={format:'paypower.discovery.private.v1',window:{from:WINDOW.from,through:WINDOW.through},mailboxCandidates:accountObservation.privateAccountCandidates,candidates:out.privateCandidates};
  });
  }catch(e){terminal=['cancel','budget','account'].includes(e?.message)?e.message:'error';privateResult=null}
- finally{summary.elapsed=Math.round(performance.now()-start);note('export:blob','observed','present');note('export:json','observed','present');note('export:private',privateResult?'observed':'not-exercised',privateResult?'present':'unrun');result=await sealReport(report.build(summary,out.summary,terminal));job=null;status.textContent='Discovery finished · '+summary.messages+' message containers · '+(out.summary.tested||0)+' combinations. Download report.';sync()}
+ finally{summary.elapsed=Math.round(performance.now()-start);
+ try{note('export:blob','observed','present');note('export:json','observed','present');note('export:private-comparison',privateResult?'observed':'not-exercised',privateResult?'present':'unrun');const raw=report.build(summary,out.summary,terminal);result=raw;try{result=await sealReport(raw)}catch{result={...raw,digest:null}}}
+ finally{job=null;status.textContent='Discovery finished · '+summary.messages+' message containers · '+(out.summary.tested||0)+' combinations. Download report.';sync()}
+ }
  });
  stop.addEventListener('click',e=>{if(e.isTrusted&&job)job.cancel=true});download.addEventListener('click',e=>{if(e.isTrusted&&result&&!job)save(result,'paypower-discovery-report.json')});
  priv.addEventListener('click',e=>{if(e.isTrusted&&privateResult&&!job&&baseline&&observeAccount(document,()=>{}).account===baseline)save(privateResult,'paypower-discovery-private.json')});

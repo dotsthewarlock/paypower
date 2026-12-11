@@ -18,7 +18,7 @@ export async function collectNative({note,guard,summary,progress}){
   }
   summary.searches++;location.hash=hash;
   const result=await wait(()=>location.hash===hash?observeRows(document,()=>{}):null);
-  if(!result){note('nav:'+variant,'failed','navigation');continue}
+  if(!result){observeRows(document,note);note('nav:'+variant,'failed','navigation');continue}
   observeRows(document,note);note('nav:'+variant,'observed','present');
   const rows=result.rows.map(e=>({text:e.innerText,read:e.classList.contains('yO')&&!e.classList.contains('zE'),count:e.querySelector('.bqe')?.innerText?.trim()||''}));
   const seenHere=new Set();let complete=true;
@@ -39,7 +39,7 @@ export async function collectNative({note,guard,summary,progress}){
    if(![...all(main,'.hP')].some(e=>e.innerText===WINDOW.subject)){complete=false;location.hash=hash;continue}
    const expand=all(main,'[aria-label="Expand all"]');if(expand.length===1)expand[0].click();
    const parts=await wait(()=>{const p=observeParts(document,()=>{});return p.length===expected?p:null});
-   if(!parts){complete=false;location.hash=hash;continue}
+   if(!parts){observeParts(document,note);complete=false;location.hash=hash;continue}
    observeParts(document,note);
    for(const part of parts){check();if(samples.length>=LIMIT.messages){complete=false;break}const s=observeMessage(part,main,note);samples.push(s);const id=s.ids['data-legacy-message-id'];if(id){if(seenHere.has(id))complete=false;seenHere.add(id)}}
    summary.messages=samples.length;progress(summary);location.hash=hash;
