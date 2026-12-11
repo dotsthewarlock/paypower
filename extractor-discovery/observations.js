@@ -22,7 +22,7 @@ export function observeAccount(doc,note){
  const stable={};
  for(const k of REG.mailbox){const attr=k==='account-link-id'?'data-account-id':'data-'+k;const v=unique(roots.map(e=>e.getAttribute(attr)).filter(v=>v&&/^[a-zA-Z0-9_-]{8,128}$/.test(v)));stable[k]=v;note('mailbox:'+k,v.length>1?'contradictory':v.length?'observed':'unsupported',v.length>1?'ambiguous':v.length?'present':'missing')}
  // Candidate attributes are never certified stable provider identity by appearance.
- return {account:found.length===1?found[0]:null,accountCandidates:found.length,mailboxCandidates:unique(Object.values(stable).flat()).length};
+ return {account:found.length===1?found[0]:null,accountCandidates:found.length,mailboxCandidates:unique(Object.values(stable).flat()).length,privateAccountCandidates:Object.fromEntries(Object.entries(stable).map(([k,v])=>[k,v.filter(x=>/^\d{8,24}$/.test(x))]))};
 }
 export function observeRows(doc,note){
  const main=doc.querySelector('[role="main"]');if(!main)return null;

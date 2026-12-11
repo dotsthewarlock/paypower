@@ -13,7 +13,7 @@ export function newReport(){
   const safeSummary={};for(const k of ['searches','opens','messages','elapsed','accountCandidates','mailboxCandidates','uniqueMessages','repeatMatches','queryAgreements','queryDisagreements','skippedUnread','uncertainReadState'])if(integer(summary[k]))safeSummary[k]=summary[k];
   const safeReplay={};for(const k of ['tested','qualified','rejected','pruned','distinctOutputs','samples'])if(integer(replay[k]))safeReplay[k]=replay[k];
   safeReplay.candidates=(replay.candidates||[]).slice(0,32).map(c=>({strategies:c.strategies.filter(x=>rows.has(x)),matched:c.matched,missing:c.missing,conflicts:c.conflicts})).filter(c=>[c.matched,c.missing,c.conflicts].every(integer));
-  const result={format:'paypower.discovery.v1',build:'0.1.0',registry:'r7-disc-1',terminal:CODES.has(terminal)?terminal:'error',summary:safeSummary,replay:safeReplay,probes:[...rows.values()]};
+  const result={format:'paypower.discovery.v1',build:typeof DISC_BUILD==='string'?DISC_BUILD:'source-test',registry:'r7-disc-1',terminal:CODES.has(terminal)?terminal:'error',summary:safeSummary,replay:safeReplay,probes:[...rows.values()]};
   if(new TextEncoder().encode(JSON.stringify(result)).length>LIMIT.report)throw Error('report limit');return result;
  }
  return {note,build};

@@ -26,14 +26,14 @@ function mountDiscovery(){
  try{
  const boot={document:!!document.documentElement,body:!!document.body,interactive:document.readyState!=='loading',complete:document.readyState==='complete',secure:isSecureContext,crypto:!!crypto.subtle,locks:!!navigator.locks?.request,shadow:!!Element.prototype.attachShadow,mutation:typeof MutationObserver==='function',resize:typeof ResizeObserver==='function',blob:typeof Blob==='function',menu:typeof GM_registerMenuCommand==='function'};
  for(const k of REG.boot)note('boot:'+k,boot[k]?'observed':'unsupported',boot[k]?'present':'missing');
- baseline=observeAccount(document,note).account;
+ const accountObservation=observeAccount(document,note);baseline=accountObservation.account;
  if(!navigator.locks?.request)throw Error('budget');
  await navigator.locks.request('paypower.gmail-evidence.v1',{ifAvailable:true},async lock=>{if(!lock)throw Error('budget');status.textContent='Inspecting Gmail…';
  const captured=await collectNative({note,guard,summary,progress:s=>status.textContent='Inspected '+s.messages+' message containers · '+s.opens+' conversations'});
  terminal=captured.terminal;guard();status.textContent='Evaluating acquisition strategies…';
  out=await replay(captured.samples,note,guard);guard();
  if(observeAccount(document,()=>{}).account!==baseline)throw Error('account');
- if(out.privateCandidates.length)privateResult={format:'paypower.discovery.private.v1',window:{from:WINDOW.from,through:WINDOW.through},candidates:out.privateCandidates};
+ if(out.privateCandidates.length)privateResult={format:'paypower.discovery.private.v1',window:{from:WINDOW.from,through:WINDOW.through},mailboxCandidates:accountObservation.privateAccountCandidates,candidates:out.privateCandidates};
  });
  }catch(e){terminal=['cancel','budget','account'].includes(e?.message)?e.message:'error';privateResult=null}
  finally{summary.elapsed=Math.round(performance.now()-start);note('export:blob','observed','present');note('export:json','observed','present');note('export:private',privateResult?'observed':'not-exercised',privateResult?'present':'unrun');result=await sealReport(report.build(summary,out.summary,terminal));job=null;status.textContent='Discovery finished · '+summary.messages+' message containers · '+(out.summary.tested||0)+' combinations. Download report.';sync()}

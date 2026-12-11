@@ -5,11 +5,11 @@ const secret=/\b(?:password|passphrase|secret|access token|bearer token|api key|
 export async function replay(samples,note,guard=()=>{}){
  const eligible=(family,prop)=>REG[family].filter(k=>samples.some(s=>s[prop][k]));
  const dims=[['id','ids'],['time','times'],['body','bodies'],['sender','senders'],['subject','subjects']].map(([a,b])=>eligible(a,b));
- const cache=new Map(),candidates=[],outputs=new Set();let tested=0,rejected=0,qualified=0;
+ const cache=new Map(),parseCache=new Map(),candidates=[],outputs=new Set();let tested=0,rejected=0,qualified=0;
  const product=dims.reduce((a,b)=>a*b.length,1)*REG.parser.length;
  // Parse each distinct body and transform once per sample; never export body.
  for(let i=0;i<samples.length;i++){const s=samples[i];for(const b of dims[2])for(const p of REG.parser){guard();const raw=s.bodies[b];if(!raw)continue;const key=i+'|'+b+'|'+p;try{
- const result=await extractEmailObservation({provider:'gmail',mailbox_key:'discovery-only',message_id:'sample-'+i,sender:WINDOW.sender,subject:WINDOW.subject,email_timestamp:null,body:transforms[p](raw)});
+ const transformed=transforms[p](raw);let result=parseCache.get(transformed);if(!result){result=await extractEmailObservation({provider:'gmail',mailbox_key:'discovery-only',message_id:'sample-only',sender:WINDOW.sender,subject:WINDOW.subject,email_timestamp:null,body:transformed});parseCache.set(transformed,result)}
  const facts=result.observation?.facts||null;if(facts&&Object.values(facts).some(v=>typeof v==='string'&&secret.test(v)))throw Error('privacy');
  cache.set(key,{status:result.status,facts});note('parser:'+p,'observed','present');
  }catch{cache.set(key,{status:'parse_failed',facts:null});note('parser:'+p,'failed','privacy')}}}
@@ -28,8 +28,8 @@ export async function replay(samples,note,guard=()=>{}){
   const strategies=['id:'+id,'time:'+time,'body:'+body,'sender:'+sender,'subject:'+subject,'parser:'+parser];
   const score={strategies,matched,missing,conflicts};if(!missing&&!conflicts&&matched>0)qualified++;else rejected++;
   // "qualified" here means internally consistent only, not independently validated.
-  const key=JSON.stringify(privateRows);if(!outputs.has(key)&&outputs.size<256){outputs.add(key);best.push({...score,rows:privateRows});best.sort((a,b)=>b.matched-a.matched||a.conflicts-b.conflicts||a.missing-b.missing);if(best.length>8)best.pop()}
-  candidates.push(score);candidates.sort((a,b)=>b.matched-a.matched||a.conflicts-b.conflicts||a.missing-b.missing);if(candidates.length>32)candidates.pop();
+  const serial=JSON.stringify(privateRows);let key=0;for(let j=0;j<serial.length;j++)key=(Math.imul(31,key)+serial.charCodeAt(j))|0;key=serial.length+':'+key;if(!outputs.has(key)&&outputs.size<256&&serial.length<=LIMIT.report/8){outputs.add(key);best.push({...score,rows:privateRows});best.sort((a,b)=>b.matched-a.matched||a.conflicts-b.conflicts||a.missing-b.missing);if(best.length>8)best.pop()}
+  if(candidates.length<32||score.matched>candidates.at(-1).matched||score.missing<candidates.at(-1).missing){candidates.push(score);candidates.sort((a,b)=>b.matched-a.matched||a.conflicts-b.conflicts||a.missing-b.missing);if(candidates.length>32)candidates.pop();}
   if(tested%1000===0)await new Promise(r=>setTimeout(r,0));
  }
  return {summary:{tested,qualified,rejected,pruned:Math.max(0,product-tested),distinctOutputs:outputs.size,samples:samples.length,candidates},privateCandidates:best};
