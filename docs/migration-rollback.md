@@ -4,3 +4,7 @@ Protect source d94a7ad11ca7930fa9794fb1a89af84229aa76cd and Pages 2bdaf62681e918
 
 
 Historical recovery records: [exact archive](https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/migration-rollback.md). Source and Pages rollback must be independently guarded against actual current refs. Do not interpret an old recovery command or approval as present authority. No data rollback or historical storage deletion.
+
+## Published v1 recovery references
+
+Accepted source 567cb289545d4945ca2d38fca9f5fd4f9647b6bd; accepted Pages 562629391484d52e4ff65f63633f30b3c4c48a22. Exact previous source tree 767e232818fffcff59e15bb02c5867c01bf9d401 and Pages tree 4b8b7f33ebc4047e584f1ac49e51689b934b08ac. Source recovery branch [rollback/paypower-v100-foundation-source](https://github.com/dotsthewarlock/paypower/tree/rollback/paypower-v100-foundation-source); Pages recovery commit [48f4d31](https://github.com/dotsthewarlock/paypower/commit/48f4d31efbcf0f4ca6d6e49314bce27dcb5b49fe). Reverify the rollback parent against actual current ref (including documentation successors) and exact target tree before any separately authorized guarded rollback. If head advanced, prepare a new forward rollback commit; never force over unrelated changes. Older runtime cannot read v1 workspace; both namespaces remain intact. Public verification and current release identities are in checkpoint/roadmap.

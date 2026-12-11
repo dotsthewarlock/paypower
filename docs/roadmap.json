@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "project": "PayPower RWA",
-  "current_release": "0.8.3",
-  "candidate": "1.0.0",
+  "current_release": "1.0.0",
+  "candidate": null,
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -23,7 +23,7 @@
   },
   "evidence_first_v100": {
     "version": "1.0.0",
-    "status": "foundation_runtime_accepted_final_documentation_check_pending",
+    "status": "published_live_verified",
     "candidate_runtime": "6cfdefa0a87a979ad159c6acc49138a93eac65a0",
     "protected_main": "d94a7ad11ca7930fa9794fb1a89af84229aa76cd",
     "protected_pages": "2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430",
@@ -31,12 +31,9 @@
     "regression_tests": 235,
     "runtime_artifact": 16490175371,
     "runtime_zip_sha256": "bc2e736adcb8e086cbb160864ecb27eca2600ef204ad396d3475ea4c298451ad",
-    "publication_authorized_conditionally": true,
-    "published": false,
-    "open_gates": [
-      "final documentation/test consistency",
-      "guarded promotion and deployment verification"
-    ],
+    "publication_authorized_conditionally": false,
+    "published": true,
+    "open_gates": [],
     "checkpoint": "docs/v100-checkpoint.md",
     "owner_scope_refinement": {
       "date": "2026-12-10",
@@ -49,7 +46,21 @@
     },
     "native_producer_identity": "unverified_separate_companion_acceptance",
     "runtime_release": "e3b7517fa458f5ebd92b011dd85236c37db21a0e0e49bfd3a416c07e8459fdb9",
-    "visual_artifact": 16489052660
+    "visual_artifact": 16489052660,
+    "validated_source": "567cb289545d4945ca2d38fca9f5fd4f9647b6bd",
+    "source_acceptance_run": 48719506204,
+    "foundation_acceptance_run": 48719506188,
+    "pages_commit": "562629391484d52e4ff65f63633f30b3c4c48a22",
+    "pages_deployment_run": 48719697502,
+    "live_verification_run": 48719744117,
+    "live_public_assets_verified": 30,
+    "rollback": {
+      "protected_source": "d94a7ad11ca7930fa9794fb1a89af84229aa76cd",
+      "protected_pages": "2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430",
+      "source_branch": "rollback/paypower-v100-foundation-source",
+      "pages_commit": "48f4d31efbcf0f4ca6d6e49314bce27dcb5b49fe"
+    },
+    "operational_acceptance": "synthetic_and_public_bytes_verified_private_workflow_unobserved"
   },
   "acquisition_lifecycle": {
     "authority": "docs/evidence-contract.md#producer-independence-and-lifecycle",
@@ -121,7 +132,13 @@
     "companion_implementation_and_permissions": "separate authorization",
     "automatic_sync": "hold",
     "container_security": "hold",
-    "publication": "conditional on exact mandatory acceptance"
+    "publication": "v1.0.0 authorization consumed; subsequent release requires separate authority"
   },
-  "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json"
+  "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
+  "next": {
+    "milestone": "R7 independent Gmail script companion",
+    "action": "SPEC",
+    "authorization": "read-only until separate explicit GO",
+    "core_dependency": false
+  }
 }
