@@ -374,3 +374,6 @@ header.shell:has(#pwa-details:not([hidden])) .release-meta{max-width:100%;min-wi
 .pwa-details dt{font-weight:600;color:var(--muted);overflow-wrap:anywhere}
 .pwa-details dd{margin:0;overflow-wrap:anywhere}
 header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:anywhere}
+
+.evidence-raw{white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto;font-size:.8rem;padding:.5rem;background:var(--surface-container-low,transparent)}
+.evidence-review .notice-item{overflow-wrap:anywhere}.evidence-review .actions{flex-wrap:wrap}

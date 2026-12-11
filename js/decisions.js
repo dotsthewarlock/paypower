@@ -1,6 +1,6 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
 import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation} from './engine.js';
-import {isMoney,isPosted} from './model.js';
+import {isMoney,isPosted} from './financial-model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
 import {LOAD_UNIT,BALANCE_CAP,DAILY_CAP,LOAD_FEES} from './planning.js';

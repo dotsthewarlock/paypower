@@ -1,4 +1,4 @@
-import {isMoney,isPosted,isPending} from './model.js';
+import {isMoney,isPosted,isPending} from './financial-model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
 import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL,PROSPECTIVE_MODEL} from './contracts.js';
 import {adaptiveAlignment} from './adaptive-alignment.js';
