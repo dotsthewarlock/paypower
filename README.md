@@ -6,6 +6,10 @@ Decision-first local browser dashboard: payment opportunities and Schedule, relo
 
 Use only a trusted browser/profile and trusted owner-controlled sibling applications. Standard GitHub Pages shares an origin; storage keys do not provide isolation or encryption. Keep private backups outside source control. Preserve all historical storage namespaces. Verify issuer evidence and primary load card before acting.
 
+## Core and acquisition lifecycle
+
+PayPower Core owns the evidence contract, import validation, local workspace, deterministic reconciliation and financial planning. Manual JSON/ZIP evidence import and mergeable workspace backups are permanent baseline capabilities. The core does not depend on a particular producer, Gmail permissions, an acquisition script or a transport integration. Routine ChatGPT acquisition is a temporary bridge; retire it immediately upon independent functional acceptance of the Gmail script companion. The script is a replaceable transitional utility; future OAuth and/or native email handlers are reserved alternatives, not authorized implementations. Each producer has independent versioning, permissions, acceptance and retirement. See [normative producer lifecycle](docs/evidence-contract.md#producer-independence-and-lifecycle) and [roadmap](docs/roadmap.json).
+
 ## Living documentation
 
 | Responsibility | Authority |
@@ -25,4 +29,4 @@ Version-specific specifications, proposal manifests and earlier reconciliation m
 
 ## Development
 
-Node 22+ regression suite: `npm test` in the authorized hosted validation environment. Use trusted synthetic fixtures only; AI-managed hosted validation, no owner-local QA or assistant-local substitute. Existing PayPower-specific procedural release enforcement requires exact candidate evidence, explicit publication authority, expected-head protection, deployment verification and rollback readiness. No server-enforced protection is asserted. R7/R8 and container security HOLD remain.
+Node 22+ regression suite: `npm test` in the authorized hosted validation environment. Use trusted synthetic fixtures only; AI-managed hosted validation, no owner-local QA or assistant-local substitute. Existing PayPower-specific procedural release enforcement requires exact candidate evidence, explicit publication authority, expected-head protection, deployment verification and rollback readiness. No server-enforced protection is asserted. Independent R7 companion implementation, live authorization and deployment, R8 automatic synchronization and container/security holds remain unless separately authorized. They are not core RWA release dependencies.

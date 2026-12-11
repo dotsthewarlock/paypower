@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "paypower",
-  "candidate": "0.6.1",
+  "candidate": "1.0.0",
   "stages": {
     "R0": {
       "scope": "legacy preservation",
@@ -44,18 +44,21 @@
       "expected_main_note": "Accepted runtime identity, not a lease for future publication; verify actual main."
     },
     "R7": {
-      "scope": "companion email exporter",
+      "scope": "independent transitional Gmail script companion",
       "authorized": false,
       "allow_implementation": false,
       "allow_gmail_authorization": false,
-      "status": "hold_synthetic_only_native_unverified"
+      "status": "separate_authorization_required_native_unverified",
+      "priority": "next_acquisition_milestone_after_core_release",
+      "core_release_dependency": false,
+      "contract": "docs/evidence-contract.md"
     },
     "R8": {
       "scope": "automated synchronization",
       "authorized": false
     }
   },
-  "interim_exporter": "chatgpt_on_demand_private_json",
+  "interim_exporter": "chatgpt_on_demand_private_json_temporary_bridge_retire_on_companion_acceptance",
   "financial_data_publication": false,
   "product_recovery": {
     "version": "0.3.0",
@@ -348,7 +351,7 @@
     "publication_completed": true,
     "source_rollback_expected_head": "metadata_successor_requires_guarded_revert"
   },
-  "current_release": "0.6.1",
+  "current_release": "0.8.3",
   "v051": {
     "version": "0.5.1",
     "status": "historical_published_superseded_by_v060_native_unverified",
@@ -472,7 +475,7 @@
   },
   "evidence_first_v100": {
     "version": "1.0.0",
-    "status": "hosted_integrated_acceptance_pass_publication_hold",
+    "status": "hosted_integrated_acceptance_pass_scope_refined_promotion_pending",
     "candidate_runtime": "96d3b38add1a2280efc72609eeed3490d9bed71e",
     "protected_main": "d94a7ad11ca7930fa9794fb1a89af84229aa76cd",
     "protected_pages": "2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430",
@@ -483,10 +486,69 @@
     "publication_authorized_conditionally": true,
     "published": false,
     "open_gates": [
-      "independent prior private full workspace and planning settings backup",
-      "actual native cross-producer Gmail identity verification",
-      "guarded promotion and actual publication verification"
+      "reverify exact candidate runtime and remaining core acceptance evidence",
+      "guarded production promotion and actual deployment verification"
     ],
-    "checkpoint": "docs/v100-checkpoint.md"
+    "checkpoint": "docs/v100-checkpoint.md",
+    "owner_scope_refinement": {
+      "date": "2026-12-10",
+      "prior_private_backup_required": false,
+      "legacy_migration_required": false,
+      "old_storage_preserved": true,
+      "exact_runtime_rollback_required": true,
+      "native_companion_acceptance_core_gate": false,
+      "new_workspace_backup_merge_required": true
+    },
+    "native_producer_identity": "unverified_separate_companion_acceptance"
+  },
+  "acquisition_lifecycle": {
+    "authority": "docs/evidence-contract.md#producer-independence-and-lifecycle",
+    "core": {
+      "owns": [
+        "evidence_contract",
+        "consumer_validation",
+        "immutable_workspace",
+        "financial_projection"
+      ],
+      "manual_json_zip": "permanent",
+      "producer_runtime_dependency": false
+    },
+    "chatgpt": {
+      "status": "temporary_bridge_active",
+      "retire": "immediately_on_gmail_script_functional_acceptance",
+      "permanent_parallel_operation": false
+    },
+    "gmail_script": {
+      "status": "transitional_candidate_native_unverified",
+      "candidate_ref": "eaae59a6850ff1d6eb4f4fdbbd113f5045a00b4c",
+      "next_acquisition_priority": true,
+      "independently_versioned": true,
+      "independent_acceptance": true,
+      "core_release_dependency": false,
+      "removable": true,
+      "retire": "optional_after_validated_oauth_or_native_replacement",
+      "implementation_authorized": false,
+      "live_gmail_authorized": false,
+      "publication_authorized": false
+    },
+    "oauth": {
+      "status": "reserved_option",
+      "authorized": false
+    },
+    "native_email_handler": {
+      "status": "reserved_option",
+      "authorized": false
+    },
+    "automatic_sync": {
+      "status": "separate_hold",
+      "authorized": false
+    },
+    "producer_switch": {
+      "preserve_observations": true,
+      "preserve_provenance": true,
+      "preserve_financial_semantics": true,
+      "workspace_migration_for_producer_change": false,
+      "verify_identity_or_surface_ambiguity": true
+    }
   }
 }
