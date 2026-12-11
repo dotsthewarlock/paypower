@@ -74,12 +74,23 @@ with tempfile.TemporaryDirectory() as temp:
             with page.expect_download() as d:loc('json').click()
             partial=json.loads(pathlib.Path(d.value.path()).read_text());assert partial['coverage'][0]['counts']['inaccessible']==1
             setup('stall');loc('extract').click();expect(loc('cancel')).to_be_enabled();loc('cancel').click();expect(loc('status')).to_contain_text('Stopped (cancelled)',timeout=10000);expect(loc('json')).to_be_disabled()
-            setup('normal');loc('close').click();expect(page.locator('#pp-evidence-v1')).to_be_hidden();page.evaluate('window.ppMenu()');expect(loc('account')).to_be_visible()
+            setup('normal');loc('close').focus();page.keyboard.press('Enter');expect(page.locator('#pp-evidence-v1')).to_be_hidden()
+            expect(page.locator('#pp-email-floating button')).to_be_focused()
+            page.keyboard.press('Enter');expect(loc('account')).to_be_focused()
+            page.keyboard.press('Tab');expect(loc('mailbox')).to_be_focused()
+            loc('close').click();page.evaluate('window.ppMenu()');expect(loc('account')).to_be_visible()
             page.set_viewport_size({'width':390,'height':844});page.emulate_media(color_scheme='dark');page.screenshot(path=str(VIS/'mobile-dark.png'))
             assert page.locator('#pp-evidence-v1').bounding_box()['width']<=390
+            assert loc('from').evaluate("(e)=>getComputedStyle(e).colorScheme")=='dark'
             page.set_viewport_size({'width':320,'height':600});page.emulate_media(color_scheme='light');page.screenshot(path=str(VIS/'mobile-320.png'))
             assert page.locator('#pp-evidence-v1').bounding_box()['width']<=320
-            loc('clear').click();expect(loc('mailbox')).to_have_value('');expect(loc('extract')).to_be_disabled()
+            loc('clear').scroll_into_view_if_needed()
+            expect(loc('clear')).to_be_in_viewport()
+            page.screenshot(path=str(VIS/'mobile-320-controls.png'))
+            loc('clear').focus();page.keyboard.press('Enter');expect(loc('mailbox')).to_have_value('');expect(loc('extract')).to_be_disabled()
+            page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+            expect(page.locator('#pp-evidence-v1')).to_have_count(0);expect(page.locator('#pp-email-floating')).to_have_count(0)
+            assert page.evaluate('localStorage.length===0&&sessionStorage.length===0')
             # Exact published core runtime imported through ordinary UI, no settings/catalog.
             app=ctx.new_page();app.on('pageerror',lambda e:errors.append(str(e)));app.goto('http://127.0.0.1:8765/')
             app.locator('#file').set_input_files(jp);expect(app.locator('#import-result')).to_contain_text('Imported 2 observations',timeout=10000);expect(app.locator('#file')).to_be_enabled()
