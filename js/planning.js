@@ -1,5 +1,5 @@
 import {plan,velocity,interval,D,localMidnight,FEE,unresolved} from './engine.js';
-import {isPosted} from './financial-model.js';
+import {isPosted} from './model.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
 const reload=FINANCIAL_LIMITS.reload;
 export const LOAD_UNIT=reload.standard_planning_unit_cents, BALANCE_CAP=reload.maximum_balance_cents, DAILY_CAP=reload.daily_combined_limit_cents;

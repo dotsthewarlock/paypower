@@ -1,4 +1,4 @@
-// Transient planning configuration shape. Persistent settings are workspace decision streams.
+// Separate versioned local settings; never alter canonical observations or v2 backup.
 export const SETTINGS_KEY='paypower.settings.v1';
 export const defaults=()=>({format:SETTINGS_KEY,mode:'remaining',filter:'limiter',rolling:true,calendar:true,cobaltAssumed:false,cobalt:null});
 const validMoney=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000000;
@@ -11,4 +11,13 @@ export function validateSettings(v){
     if(!exact(c,['month','posted','pending','asOf'])||!/^\d{4}-(0[1-9]|1[0-2])$/.test(c.month)||!validMoney(c.posted)||!validMoney(c.pending)||!Number.isSafeInteger(c.asOf)||c.asOf<0||!Number.isFinite(new Date(c.asOf).getTime()))throw Error('Invalid Cobalt reconciliation');
   }
   return structuredClone(v);
+}
+export function readSettings(storage){
+  let raw=null;try{raw=storage.getItem(SETTINGS_KEY);return {raw,value:raw===null?defaults():validateSettings(JSON.parse(raw)),error:null}}
+  catch(e){return {raw,value:defaults(),error:e.message}}
+}
+export async function writeSettings(storage,expected,value,locks){
+  const next=value===null?null:validateSettings(value),raw=next===null?null:JSON.stringify(next);
+  const write=()=>{if(storage.getItem(SETTINGS_KEY)!==expected)throw Error('Planning settings changed in another tab; reload');if(raw===null)storage.removeItem(SETTINGS_KEY);else storage.setItem(SETTINGS_KEY,raw);return {raw,value:next??defaults(),error:null}};
+  return locks?locks.request(SETTINGS_KEY,{mode:'exclusive'},write):write();
 }
