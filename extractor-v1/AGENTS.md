@@ -1,0 +1,2 @@
+# R7 G8 pilot preparation
+Core baseline 4420c424ba88f895d194a369114958406f335f83; accepted companion 0f56fce8ddca263981b9474aa51bb24d1d77223e; prior terminal record a31dbdce15361a27664370502a9142245daa4a37. Isolated branch only. Read current Core evidence contract, existing Labs guidance and this checkpoint. No live Gmail access, installation, publication, Core changes, private CI data or new permissions under preparation authority. Native G8 and G9 held. 45-day general default; seven-day bounded pilot.

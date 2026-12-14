@@ -1,0 +1,13 @@
+// ==UserScript==
+// @name         PayPower Evidence Extractor
+// @namespace    https://github.com/dotsthewarlock/paypower
+// @version      1.0.1
+// @description  Bounded native pilot candidate; 45-day planning default; private JSON/ZIP
+// @match        https://mail.google.com/mail/*
+// @noframes
+// @run-at       document-idle
+// @sandbox      DOM
+// @grant        GM_registerMenuCommand
+// @updateURL    none
+// @downloadURL  none
+// ==/UserScript==

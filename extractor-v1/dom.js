@@ -1,0 +1,4 @@
+// Safe DOM primitives; no HTML parsing or Trusted Types policy.
+function ppNode(tag,attrs={},...children){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));for(const child of children)e.append(child);return e}
+function ppWallet(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');for(const [tag,attrs] of [['rect',{x:3,y:5,width:18,height:14,rx:3}],['path',{d:'M3 10h18M7 15h4'}]]){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e)}return svg}
+function ppErrorKind(e){return e?.name==='TypeError'?'type-error':e?.name==='SecurityError'?'security-error':e?.name==='NotSupportedError'?'unsupported':'failed'}
