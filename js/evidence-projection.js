@@ -12,6 +12,22 @@ const contentKey=o=>JSON.stringify(FACT_KEYS.filter(k=>k!=='sender').map(k=>o.fa
 const compatibleSenders=rows=>new Set(rows.map(o=>o.facts.sender).filter(s=>s!==null)).size<=1;
 const compatibleRepresentations=rows=>new Set(rows.map(contentKey)).size===1&&compatibleSenders(rows);
 const D=86400000;
+// Only the known legacy Gmail predicate has a relative-to-fixed equivalence.
+// Preserve literal-query retries elsewhere; never accept a rolling retry as
+// historical evidence for this known relative form.
+const legacyQuery='newer_than:120d {paypower "pay power"} subject:"Cardholder Alert"';
+const fixedQuery=/^(in:anywhere )?\{paypower "pay power"\} subject:"Cardholder Alert" after:(\d{1,12}) before:(\d{1,12})$/;
+function fixedScope(c){
+ const m=fixedQuery.exec(c.query);if(!m)return false;
+ if(c.folders.some(f=>f!=='mail')&&!m[1])return false;
+ return Number(m[2])===Math.floor(Date.parse(c.from)/1000)-1&&Number(m[3])===Math.ceil(Date.parse(c.through)/1000);
+}
+export function coversIncompleteSearch(c,x){
+ if(!x.search_complete||x.counts.inaccessible||x.counts.parse_failed||x.provider!==c.provider||x.mailbox_key!==c.mailbox_key||x.from>c.from||x.through<c.through||!c.folders.every(f=>x.folders.includes(f)))return false;
+ if(c.provider==='gmail'&&c.query===legacyQuery)return Date.parse(c.through)-Date.parse(c.from)===120*D&&fixedScope(x);
+ if(c.provider==='gmail'&&fixedQuery.test(c.query))return fixedScope(c)&&fixedScope(x);
+ return x.query===c.query;
+}
 const fee=FINANCIAL_LIMITS.bill_pay.fee_cents;
 const descTypes={'Retail Agent Load':'reload','Bill Payment':'bill_candidate','Account Maintenance':'maintenance_fee','POS Purchase':'purchase','Reissue Card':'reissue_transfer','Acquirer Charges':'acquirer_candidate'};
 const postedTypes=['reload','bill_candidate','maintenance_fee','reissue_transfer','acquirer_candidate'];
@@ -266,8 +282,8 @@ export async function projectEvidenceWorkspace(w){
  }
  const data={...empty(),cards,records,resolutions,coverage:w.evidence.coverage.filter(c=>c.search_complete).map(c=>({from:c.from,through:c.through,source:'email',complete:false}))};
  for(const c of w.evidence.coverage.filter(c=>!c.search_complete)){
-  const repaired=w.evidence.coverage.some(x=>x.search_complete&&x.provider===c.provider&&x.mailbox_key===c.mailbox_key&&x.query===c.query&&x.from<=c.from&&x.through>=c.through&&c.folders.every(f=>x.folders.includes(f)));
-  issue('incomplete_search',c.mailbox_key,repaired?'Earlier incomplete query has a complete covering retry':'Email query or retrieval was incomplete; retry the same scope before relying on recommendations',!repaired);
+  const repaired=w.evidence.coverage.some(x=>coversIncompleteSearch(c,x));
+  issue('incomplete_search',c.mailbox_key,(repaired?'Earlier incomplete query has a complete covering retry':'Email query or retrieval was incomplete; retry the same scope before relying on recommendations')+' · '+c.from+' to '+c.through+' (exclusive) · '+c.folders.join(', '),!repaired);
  }
  const snapshots=[];
  for(const d of [...active.values()].filter(d=>d.kind==='upcoming')){
