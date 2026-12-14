@@ -1,0 +1,32 @@
+name: PayPower companion v1.0.1 exact Raw delivery verification
+on:
+  push:
+    branches: ['verify/email-evidence-v101-delivery']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify exact public userscript bytes without executing
+        run: |
+          python3 - <<'PY'
+          import hashlib,urllib.request,time
+          url='https://raw.githubusercontent.com/dotsthewarlock/paypower/8c9d16a1227d6b0d6a919951005a0755d80d5c45/extractor-v1/paypower-evidence.user.js'
+          for attempt in range(4):
+              try:
+                  with urllib.request.urlopen(url,timeout=12) as res:
+                      assert res.status==200 and res.geturl()==url
+                      data=res.read(40000)
+                  assert len(data)==37353
+                  assert hashlib.sha256(data).hexdigest()=='b855f659d8a7e9ca0fc866c5726d6ed923140d8a20d6d123c4e38ac856f630a3'
+                  assert b'// @version      1.0.1' in data
+                  assert b'// @updateURL    none' in data and b'// @downloadURL  none' in data
+                  print('RAW_DELIVERY_PASS',len(data),hashlib.sha256(data).hexdigest())
+                  break
+              except Exception as exc:
+                  print('Attempt',attempt+1,str(exc))
+                  if attempt==3: raise
+                  time.sleep(4)
+          PY
