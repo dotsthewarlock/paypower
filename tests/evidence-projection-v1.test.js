@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FACT_KEYS} from '../js/evidence.js';
-import {freshEvidenceWorkspace,importEvidencePackage,appendEvidenceDecision,eventAnchor} from '../js/evidence-workspace.js';
+import {freshEvidenceWorkspace,importEvidencePackage,appendEvidenceDecision,appendEvidenceDecisions,mergeEvidenceWorkspaces,encodeEvidenceWorkspace,eventAnchor} from '../js/evidence-workspace.js';
 import {projectEvidenceWorkspace,observationFields} from '../js/evidence-projection.js';
 import {extractEmailObservation,buildEvidencePackage} from '../js/evidence-extractor.js';
 import {normalize} from '../js/model.js';
@@ -60,4 +60,60 @@ test('stateless producer preserves raw labels and excludes authentication notice
  const p=await buildEvidencePackage({messages:[message,auth,{...message,message_id:'message-3',inaccessible:true}],coverage});
  assert.equal(p.packet.observations.length,1);assert.equal(p.packet.coverage[0].search_complete,false);assert.equal(p.packet.coverage[0].counts.excluded,1);assert.equal(p.packet.coverage[0].counts.inaccessible,1);
  await assert.rejects(extractEmailObservation({...message,message_id:null}));
+});
+
+const exact=(msg,mail='synthetic-a',extra={})=>observation(msg,'Retail Agent Load','CAD 500.00','CAD 500.00',time,mail,'0001',{email_timestamp:at,sender:'issuer@example.invalid',subject:'Synthetic transaction',...extra});
+test('exact cross-mailbox copies consolidate without altering workspace, on reimport and merge',async()=>{
+ const a=exact('original'),b=exact('copy','synthetic-b');
+ const w=await withCard(a,b),before=encodeEvidenceWorkspace(w),v=await projectEvidenceWorkspace(w);
+ assert.equal(v.blocked,false);assert.equal(v.data.records.length,1);assert.equal(v.autoCopyGroups.length,1);
+ assert.equal(v.review[0].observations.length,2);assert.equal(encodeEvidenceWorkspace(w),before);
+ const ids=await Promise.all([event(w,'original'),event(w,'copy','synthetic-b')]);
+ assert.equal(v.alias.get(ids[0]),v.alias.get(ids[1]));
+ const imported=(await importEvidencePackage(w,packet(b,a),{id:uid(4),at})).workspace;
+ const merged=(await mergeEvidenceWorkspaces(imported,w)).workspace;
+ assert.deepEqual((await projectEvidenceWorkspace(merged)).data.records,v.data.records);
+});
+test('same mailbox multiplicity, missing timestamp and differing email time never auto-consolidate',async()=>{
+ for(const rows of [[exact('a'),exact('b','synthetic-b'),exact('c')],[exact('a'),exact('b','synthetic-b',{email_timestamp:'2026-06-01T16:00:01.000Z'})],[exact('a','synthetic-a',{email_timestamp:null}),exact('b','synthetic-b',{email_timestamp:null})],[exact('a'),exact('b','synthetic-b',{merchant_text:'different'})]]){
+  const v=await projectEvidenceWorkspace(await withCard(...rows));
+  assert.equal(v.autoCopyGroups.length,0);assert.equal(v.blocked,true);assert.equal(v.data.records.length,0);
+ }
+});
+test('distinct decisions are reversible and preserve every source anchor',async()=>{
+ let w=await withCard(exact('a'),exact('b','synthetic-b'));
+ const ids=await Promise.all([event(w,'a'),event(w,'b','synthetic-b')]);
+ w=await appendEvidenceDecisions(w,ids.map((target,i)=>({kind:'distinct',target,value:true,id:uid(10+i),at})));
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.data.records.length,2);assert.equal(v.autoCopyGroups.length,0);
+ w=await appendEvidenceDecisions(w,ids.map((target,i)=>({kind:'reverse',stream:'distinct:'+target,value:{restore:null},expectedHeads:[uid(10+i)],id:uid(12+i),at})));
+ v=await projectEvidenceWorkspace(w);assert.equal(v.data.records.length,1);assert.equal(v.autoCopyGroups.length,1);assert.equal(w.evidence.observations.length,2);
+});
+test('existing explicit root and referenced identity are preferred over newly imported copies',async()=>{
+ let w=await withCard(exact('a'),exact('b','synthetic-b'));
+ const a=await event(w,'a'),b=await event(w,'b','synthetic-b');
+ w=await append(w,'associate',b,a,3);
+ w=(await importEvidencePackage(w,packet(exact('c','synthetic-c')),{id:uid(4),at})).workspace;
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.data.records.length,1);assert.equal(v.data.records[0].fingerprint,a);assert.equal(v.alias.get(await event(w,'c','synthetic-c')),a);
+ w=await appendEvidenceDecision(w,{kind:'reverse',stream:'association:'+b,value:{restore:null},expectedHeads:[uid(3)],id:uid(5),at});
+ v=await projectEvidenceWorkspace(w);assert.equal(v.autoCopyGroups.length,0);assert.equal(v.blocked,true);
+ let x=await withCard(exact('x'));const xId=await event(x,'x');
+ x=await append(x,'classify',xId,'reload',3);
+ x=(await importEvidencePackage(x,packet(exact('y','synthetic-b')),{id:uid(4),at})).workspace;
+ v=await projectEvidenceWorkspace(x);assert.equal(v.data.records[0].fingerprint,xId);
+});
+test('conflicting explicit assignments and exclusions block instead of merging silently',async()=>{
+ let w=await withCard(exact('a'),exact('b','synthetic-b'));
+ const a=await event(w,'a'),b=await event(w,'b','synthetic-b');
+ w=await append(w,'register_card','card-B',card('card-B','0001','account-B'),3);
+ w=await append(w,'assign_card',a,'card-A',4);w=await append(w,'assign_card',b,'card-B',5);
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.autoCopyGroups.length,0);assert.equal(v.blocked,true);assert.ok(v.issues.some(i=>i.code==='exact_copy_decision_conflict'));
+ let x=await withCard(exact('a'),exact('b','synthetic-b'));
+ x=await append(x,'exclude',a,true,3);x=await append(x,'exclude',b,false,4);
+ v=await projectEvidenceWorkspace(x);assert.equal(v.blocked,true);assert.equal(v.autoCopyGroups.length,0);
+});
+test('exact notice copies use second-precision email timestamp; later notice stays distinct',async()=>{
+ const notice=(msg,mail,stamp)=>observation(msg,null,'$100.00',null,null,mail,'0001',{email_timestamp:stamp,notice_text:'PayPower has successfully created the following bill on your card ending in *0001: $100.00.'});
+ const w=await withCard(notice('a','synthetic-a',at),notice('b','synthetic-b',at),notice('c','synthetic-a','2026-06-01T16:00:01.000Z'));
+ const v=await projectEvidenceWorkspace(w);
+ assert.equal(v.blocked,false);assert.equal(v.data.records.length,2);assert.equal(v.autoCopyGroups.length,1);
 });

@@ -1,0 +1,9 @@
+# PayPower v1.0.2 exact-copy consolidation — isolated candidate
+
+Owner GO authorizes local R1–R7 / G1–G7 and conditional publication of exact cross-mailbox fingerprint consolidation against main 7cb2057dfa6d375dcb7a820723995bd75b76b9a2, Pages 04a2daaf51f2ad365c498e7056c2f786499af911, Labs 1dc958791239b14f28c21866e979538ff08b1001. Preserve R7/R8 acquisition holds, container HOLD, schemas, localStorage, financial engine and private-data exclusion.
+
+Implementation: existing fingerprint and non-null email timestamp, one occurrence per mailbox, derived source aliases; manual association roots and referenced roots prioritized, explicit distinct decisions and reversed associations respected. Conflicting explicit decisions block, all original observations and decision revisions retained. Unreferenced root may change on additional import; stale snapshot basis disclosed. Activity shows retained provenance and reversible distinct-event override. No automatic durable decision or data migration.
+
+G1 baseline verified; source/Pages branch metadata unprotected and rulesets empty. No assertion of GitHub enforcement. G2–G6 require terminal hosted synthetic acceptance, exact candidate, visual inspection and packaging evidence; pending. G7 publication blocked pending acceptance and clarification of PayPower-specific procedural enforcement; canonical exception names Labs Core/Library only. No force or upstream changes. Previous source/Pages exact baseline retained; prepare guarded rollback before promotion.
+
+Resume: inspect latest exact candidate run on [candidate/v102-exact-copy](https://github.com/dotsthewarlock/paypower/actions?query=branch%3Acandidate%2Fv102-exact-copy), resolve affected failures, inspect visual artifact, reconcile release enforcement, and promote only after gates pass. Production v1.0.1 unchanged until verified authorized publication.
