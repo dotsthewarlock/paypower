@@ -142,6 +142,28 @@ export async function projectEvidenceWorkspace(w){
   for(const id of ids)alias.set(id,root);
   autoCopyGroups.push({root,roots,anchors:ids.slice().sort(cmp),fingerprint});
  }
+ // Status-only evidence is historical, not proof of card lifecycle or balance.
+ // Inspect the entire immutable suffix cohort, not just selected financial rows.
+ const registeredSuffixes=new Set(w.decisions.filter(d=>d.kind==='register_card'||d.kind==='update_card').map(d=>d.value.card_last4));
+ const suffixEvidence=new Map(),historicalStatus=new Set();
+ for(const o of w.evidence.observations){
+  const suffix=o.facts.card_last4;if(suffix===null||registeredSuffixes.has(suffix))continue;
+  const a=suffixEvidence.get(suffix)??[];a.push(o);suffixEvidence.set(suffix,a);
+ }
+ for(const [suffix,rows] of suffixEvidence){
+  const names=new Set(),senders=new Set(),occurrences=new Set();
+  const eligible=rows.every(o=>{
+   const f=o.facts,id=bySource.get(o.source_id);
+   if(sourceGroups.get(o.source_id).length!==1||graph.heads.has('representation:'+o.source_id)||referenced.has(id)||conflictTargets.has(id)||!alias.has(id))return false;
+   if(!f.cardholder_text||!f.sender||f.merchant_text!==null||!/^The status of your PayPower Prepaid Mastercard\s*®? ending in \*\d{4} has recently changed\.$/.test((f.notice_text??'').trim()))return false;
+   try{const parsed=observationFields(f);if(parsed.type!=='card_status_notice'||parsed.card_last4!==suffix)return false}catch{return false}
+   const name=f.cardholder_text.replace(/\u00ad/g,'').trim().replace(/,+$/,'').trim().toLowerCase(),sender=f.sender.trim().toLowerCase();
+   if(!name||!sender)return false;names.add(name);senders.add(sender);
+   const occurrence=JSON.stringify([o.source.mailbox_key,o.evidence_fingerprint]);if(occurrences.has(occurrence))return false;occurrences.add(occurrence);
+   return true;
+  });
+  if(eligible&&names.size===1&&senders.size===1)historicalStatus.add(suffix);
+ }
  const groups=new Map();
  for(const id of events){const root=alias.get(id);if(root){const a=groups.get(root)??[];a.push(id);groups.set(root,a)}}
  const provisional=[];
@@ -168,6 +190,9 @@ export async function projectEvidenceWorkspace(w){
   const raw=parsed[0];
   if(raw.kind==='unassigned_order'){issue('unassigned_order',root,'Card order notice retained without financial identity',false);continue}
   if(raw.card_last4===null){issue('unknown_card',root,'Source has no explicit card suffix');continue}
+  if(raw.type==='card_status_notice'&&historicalStatus.has(raw.card_last4)){
+   issue('historical_status_only',root,'Status-only evidence retained without financial card registration. Balance, lifecycle and ownership remain unknown; later financial evidence restores review.',false);continue;
+  }
   const candidates=cards.filter(c=>c.card_last4===raw.card_last4),assigned=decisions.assignment.value;
   const card=assigned===null?(candidates.length===1?candidates[0]:null):cardMap.get(assigned);
   if(!card||card.card_last4!==raw.card_last4){issue('unknown_card',root,'Register or explicitly assign the matching physical card',true,candidates.map(c=>c.card_id));continue}

@@ -53,6 +53,8 @@ export function evidenceReview(bundle,view,handlers,page=0){
  const candidates=onboardingCandidates(bundle,view),grouped=new Set(candidates.flatMap(g=>g.targets));
  if(candidates.length)outer.append(registrationPanel(view,handlers,candidates));
  const exactCopyGroups=[],checks=[],copies=node('section',undefined,'onboarding-panel');copies.id='duplicate-review';copies.tabIndex=-1;copies.setAttribute('aria-label','Review possible duplicate events');
+ const historical=detail('Historical status-only evidence · '+view.issues.filter(x=>x.code==='historical_status_only').length+' notices');
+ historical.id='historical-status-review';historical.dataset.disclosure='historical-status-review';
  for(const issue of view.issues){
   if(issue.code==='unknown_card'&&grouped.has(issue.target))continue;
   const first=groups.get(issue.target)?.observations[0];
@@ -89,7 +91,7 @@ export function evidenceReview(bundle,view,handlers,page=0){
   if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','exact_copy_decision_conflict','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    d.append(button('Exclude from financial projection',()=>handlers.onDecision('exclude',group.event_id,true,'Exclude this observation from financial calculations? Evidence is retained; reverse the decision to restore.')));
   }
-  (issue.code==='possible_duplicate'?copies:outer).append(d);
+  (issue.code==='possible_duplicate'?copies:issue.code==='historical_status_only'?historical:outer).append(d);
  }
  if(checks.length){
   const batch=node('div',undefined,'actions');
@@ -97,6 +99,10 @@ export function evidenceReview(bundle,view,handlers,page=0){
   copies.prepend(node('h4','Review possible duplicate events'),node('p','Select reviewed exact-content cross-mailbox copies together. Other similarities require separate confirmation.','muted'),batch);
  }
  if(copies.children.length){if(!checks.length)copies.prepend(node('h4','Review possible duplicate events'));outer.append(copies)}
+ if(historical.children.length>1){
+  historical.append(button('Configure cards',()=>handlers.onConfigure()));
+  outer.append(historical);
+ }
  if(view.autoCopyGroups?.length){
   const copies=detail('Automatically consolidated exact copies · '+view.autoCopyGroups.length+' groups');
   copies.id='automatic-copy-review';
