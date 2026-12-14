@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "project": "PayPower RWA",
-  "current_release": "1.1.0",
+  "current_release": "1.0.5",
   "candidate": null,
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
@@ -18,7 +18,7 @@
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
-    "checkpoint": "docs/v110-checkpoint.md",
+    "checkpoint": "docs/v105-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {
@@ -132,7 +132,7 @@
     "companion_implementation_and_permissions": "separate authorization",
     "automatic_sync": "hold",
     "container_security": "hold",
-    "publication": "v1.1.0 authorization consumed; later release requires separate scope and authority"
+    "publication": "v1.0.5 authorization consumed; later release requires separate scope and authority"
   },
   "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
   "next": {
@@ -294,38 +294,5 @@
       "pages_tree": "6cf2f3d79e8ad1991dfbfc46fd23b51ce88fff47"
     },
     "operational_acceptance": "G6 native recovery unperformed; synthetic and public bytes verified"
-  },
-  "forward_v110": {
-    "version": "1.1.0",
-    "status": "published_live_verified",
-    "protected_main": "92eda47b4419bbd0d94f8140ffe37677069e07e0",
-    "protected_pages": "4ee724a0ac168ad0f9d4429ec54c4573a9a2793d",
-    "checkpoint": "docs/v110-checkpoint.md",
-    "open_gates": [
-      "G7"
-    ],
-    "publication_authorized_conditionally": false,
-    "candidate_runtime": "dc3ccbc88eb2f766c837af855858fbc7b8712ead",
-    "acceptance_run": 49337294859,
-    "regression_tests": 268,
-    "visual_artifact": 16782163254,
-    "runtime_artifact": 16781223443,
-    "runtime_zip_sha256": "3d356d6cba804ae9c3c57d8ddef87b0c6ba294ef1fa620ceb4a1647689ffeca0",
-    "runtime_release": "cb398f01dafec6150dc7c08719905c32af61df486c77d16a95223f5588b2635d",
-    "pages_commit": "781ebda8958abb0272e345fd49703f218d28e946",
-    "pages_tree": "d3a39590cf084e21f4bcd1ead440fffaf9ed9806",
-    "pages_deployment_run": 49347436527,
-    "live_verification_run": 49347446902,
-    "live_public_assets_verified": 31,
-    "published": true,
-    "release_enforcement": "explicit owner-authorized procedural release; branch metadata unprotected and no rulesets; full protection detail API unavailable; no GitHub-enforced checks claimed",
-    "rollback": {
-      "source_branch": "rollback/paypower-v110-source",
-      "pages_branch": "rollback/paypower-v110-pages",
-      "source_tree": "4db1dda8b7860b01bb28722469a5578449c928d4",
-      "pages_tree": "a2551928d00ec1c97c01579f3488e623a57a25ef",
-      "pages_commit": "ae139f8e1ffebd40511cdb7b4be9bd92f689dcf0"
-    },
-    "operational_acceptance": "G7 HOLD; native P1/P2 accuracy and commitment classification not observed; v1.0.5 historical coverage recovery native acceptance not claimed; R7/R8 unchanged"
   }
 }

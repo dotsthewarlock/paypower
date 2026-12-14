@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation,createForwardSchedulingEvaluation} from './engine.js';
+import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation} from './engine.js';
 import {isMoney,isPosted} from './financial-model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
@@ -412,7 +412,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
   if(capacity.available===null&&(otherCard||exposure.reason||fixedConflict))capacity.reason=exposure.reason??(otherCard?'Commitment funding ownership needs review':'Existing reservations may exceed modeled limits');
-  const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||a.fingerprint.localeCompare(b.fingerprint)).slice(0,evidence.forwardScheduling?5:3);
+  const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).slice(0,3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
   return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
@@ -497,17 +497,9 @@ function fixedCommitmentConflict(evidence,now,end){
 function forwardExposure(evidence,report,cardId,now,state){
  let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;const modeledOutcomes=[];
  const at=Date.parse(report.as_of),events=evidence.events.slice(),corroborated=[];
- if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at)){
-  const checkpointRows=evidence.forwardScheduling?state.records.filter(r=>r.card_id===cardId&&isMoney(r)&&r.occurred_at===report.as_of&&r.reported_balance_cents===report.balance&&r.evidence_status==='confirmed'):[];
-  const checkpointHi=checkpointRows.length?Math.max(...checkpointRows.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):at;
-  for(const r of state.records){
-   if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)>now||r.occurred_at===report.as_of)continue;
-   if(!evidence.forwardScheduling){if(Date.parse(r.occurred_at)<=at)continue;if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
-   const i=interval(r.occurred_at,r.timestamp_precision);
-   if(i.hi<=checkpointHi)continue;
-   if(i.lo<=checkpointHi||i.lo>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
-   lower+=r.amount_cents;upper+=r.amount_cents;
-  }
+ if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at))for(const r of state.records){
+  if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=at||Date.parse(r.occurred_at)>now)continue;
+  if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;
  }
  // Use the earliest possible time of the reported checkpoint, including
  // date-only precision. Equal-time order is not inferred. Later monetary
@@ -531,7 +523,7 @@ function forwardExposure(evidence,report,cardId,now,state){
   const p=e.record;
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
   if(!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000){reason='Unbounded payment exposure';continue}
-  reserve+=evidence.forwardScheduling?(e.reserve_cents??p.amount_cents+FEE):p.amount_cents+FEE;
+  reserve+=p.amount_cents+FEE;
   if(e.forwardInterval)events.push({...e.forwardInterval,amount:p.amount_cents,kind:'uncertain',noticeFingerprint:p.fingerprint});
   else reason='Forward timing unavailable for unresolved notice';
  }
@@ -544,7 +536,7 @@ function forwardExposure(evidence,report,cardId,now,state){
  if(!reason&&lower<knownReserve+reserve)reason=possibleHistoricalDebitCents&&cashBeforeTerminalSensitivity>=knownReserve+reserve?'Balance checkpoint needs refresh before funding post-cutoff exposure and commitments':'Reported balance does not cover bounded post-cutoff exposure and commitments';
  const velocityBounds=paymentProgress(events,now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const sensitivity=paymentProgress([...events,...evidence.attemptEvents],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
- const provenance={modelRevision:evidence.forwardModel,...(evidence.prospective?{accountScope:evidence.accountScope}:{}),asOf:new Date(now).toISOString(),capture:evidence.reconciliation.capture,reportedBalance:report.balance,balanceCheckpoint:report.as_of,balanceLower:lower,balanceUpper:upper,possibleHistoricalDebitCents,modeledOutcomes,knownReserve,possibleReserve:reserve,conditionalReserve:reserve,velocityBounds,failedAttemptVelocity:sensitivity,possibleAttempts:evidence.attemptEvents.length,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true,timingEvidence:{historicalRelease:null,unresolvedFuture:evidence.uncertain.length>0},historicalProofs:[],assumptions:['Terminal/no-retry/no-hold owner premise; issuer enforcement not independently verified',evidence.forwardScheduling?'Posted payments establish historical velocity; possible failed attempts are sensitivity only':evidence.prospective?'Observed postings plus modeled scheduled attempts consume velocity at original intervals; NSF consumption is a conservative premise':'Observed posting velocity is primary; failed attempts sensitivity only','Cash allocations are planning, not issuer holds']};
+ const provenance={modelRevision:evidence.forwardModel,...(evidence.prospective?{accountScope:evidence.accountScope}:{}),asOf:new Date(now).toISOString(),capture:evidence.reconciliation.capture,reportedBalance:report.balance,balanceCheckpoint:report.as_of,balanceLower:lower,balanceUpper:upper,possibleHistoricalDebitCents,modeledOutcomes,knownReserve,possibleReserve:reserve,conditionalReserve:reserve,velocityBounds,failedAttemptVelocity:sensitivity,possibleAttempts:evidence.attemptEvents.length,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true,timingEvidence:{historicalRelease:null,unresolvedFuture:evidence.uncertain.length>0},historicalProofs:[],assumptions:['Terminal/no-retry/no-hold owner premise; issuer enforcement not independently verified',evidence.prospective?'Observed postings plus modeled scheduled attempts consume velocity at original intervals; NSF consumption is a conservative premise':'Observed posting velocity is primary; failed attempts sensitivity only','Cash allocations are planning, not issuer holds']};
  return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events,conditional:true,corroborated,noticeCount:evidence.uncertain.length,historicalCount:evidence.reconciliation.entries.filter(e=>e.status==='historical_modeled').length};
 }
 // One operational result, shared across views and the portable forward adapter.
@@ -595,14 +587,5 @@ export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount
  d.prospective=true;d.accountScope=card.account_id;d.forwardModel=sharedEvidence.forwardModel;d.capture=sharedEvidence.reconciliation.capture;
  d.modeledExecutions=sharedEvidence.historicalCashCandidates.map(c=>({...c,account_id:card.account_id,outcome:d.exposure.provenance.modeledOutcomes.find(x=>x.fingerprint===c.fingerprint)?.status??'modeled_elapsed'}));
  d.refreshRecommended=Boolean(sharedReport?.as_of&&now-Date.parse(sharedReport.as_of)>D);
- return d;
-}
-
-export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),evaluation=createForwardSchedulingEvaluation(state,now),...options}={}){
- const d=prospectiveForecast(state,cardId,settings,{now,evaluation,...options}),e=evaluation.evidence(d.accountScope);
- if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
- d.forwardScheduling=true;
- if(e.attemptEvents.length){const possible=[...d.exposure.events,...e.attemptEvents];d.failedAttemptSensitivity={attempts:e.attemptEvents.length,at:nextPayment(possible,now,options.amount??100000,now+30*D).at,windows:paymentProgress(possible,now),limitOnly:true};}
- d.refreshRecommended=d.refreshRecommended||e.uncertain.length>0||e.warnings.some(w=>w.includes('inventory evidence needs refresh'));
  return d;
 }
