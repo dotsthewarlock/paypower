@@ -16,10 +16,15 @@ export function onboardingCandidates(bundle,view){
   const g=groups.get(suffix)??{suffix,targets:[],observations:[]};
   g.targets.push(issue.target);g.observations.push(...r.observations);groups.set(suffix,g);
  }
+ const namesBySuffix=new Map();
+ for(const o of bundle.evidence.observations){
+  const suffix=o.facts.card_last4,raw=o.facts.cardholder_text;
+  if(!groups.has(suffix)||!raw||!nameKey(raw))continue;
+  const names=namesBySuffix.get(suffix)??new Map();names.set(nameKey(raw),raw);namesBySuffix.set(suffix,names);
+ }
  const result=[];
  for(const g of groups.values()){
-  const names=new Map();
-  for(const o of g.observations){const raw=o.facts.cardholder_text;if(raw&&nameKey(raw))names.set(nameKey(raw),raw)}
+  const names=namesBySuffix.get(g.suffix)??new Map();
   if(names.size>1)continue;
   result.push({suffix:g.suffix,targets:g.targets.sort(),count:g.observations.length,names:[...names.values()]});
  }
@@ -45,4 +50,11 @@ export function onboardingActions(bundle,view,rows,{id=()=>crypto.randomUUID(),a
   actions.push({kind:'register_card',target:card_id,value:{card_id,card_last4:g.suffix,account_id:account,status:row.status,reloadable:row.reloadable,status_effective_at:at,evidence_status:'user',replacement_card_id:null}});
  }
  return actions;
+}
+
+export function coverageSummary(bundle){
+ const entries=bundle.evidence.coverage;
+ if(!entries.length)return 'No retrieval coverage recorded. Historical evidence is not certified.';
+ const from=entries.map(c=>c.from).sort()[0],through=entries.map(c=>c.through).sort().at(-1),incomplete=entries.filter(c=>!c.search_complete).length;
+ return 'Imported query scope: '+from.slice(0,10)+' to '+through.slice(0,10)+' UTC · '+entries.length+' query interval(s) · '+incomplete+' recorded incomplete. Gaps may remain; issuer history is not certified.';
 }

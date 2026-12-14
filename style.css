@@ -387,3 +387,5 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 .onboarding-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-block:8px}
 .onboarding-candidate .check{margin-top:8px}
 .onboarding-form .actions button{width:100%}
+
+.onboarding-panel:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

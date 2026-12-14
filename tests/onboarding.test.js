@@ -21,3 +21,24 @@ test('competing observed names, missing suffix and existing identity stay outsid
  const g=onboardingCandidates(w,v);assert.deepEqual(g.map(x=>x.suffix),['0002']);
  const next=await appendEvidenceDecisions(w,onboardingActions(w,v,g.map(row))),p=await projectEvidenceWorkspace(next);assert.ok(p.blocked);assert.equal(onboardingCandidates(next,p).length,0);
 });
+
+import {createWorkspaceStore} from '../js/evidence-persistence.js';
+import {WORKSPACE_KEY} from '../js/evidence-workspace.js';
+test('reviewed registration batch uses the existing atomic store; invalid/stale/quota leave exact bytes',async()=>{
+ const w=await load([obs(1,'0001'),obs(2,'0002')]),v=await projectEvidenceWorkspace(w),g=onboardingCandidates(w,v);
+ const data=new Map();let quota=false;
+ const store=createWorkspaceStore({getItem:k=>data.get(k)??null,setItem:(k,value)=>{if(quota)throw Error('quota');data.set(k,value)}},{request:async(k,o,fn)=>fn()});
+ const prior=await store.commit(null,()=>w),transform=cur=>appendEvidenceDecisions(cur,onboardingActions(cur,v,g.map(row)));
+ await assert.rejects(store.commit(prior.raw,cur=>appendEvidenceDecisions(cur,onboardingActions(cur,v,[row(g[0]),{...row(g[1]),label:''}]))),/profile label/);
+ assert.equal(data.get(WORKSPACE_KEY),prior.raw);
+ quota=true;await assert.rejects(store.commit(prior.raw,transform),/quota/);assert.equal(data.get(WORKSPACE_KEY),prior.raw);quota=false;
+ const next=await store.commit(prior.raw,transform);assert.equal(next.workspace.decisions.length,4);assert.deepEqual(next.workspace.evidence,w.evidence);
+ await assert.rejects(store.commit(prior.raw,transform),/changed/);assert.equal(data.get(WORKSPACE_KEY),next.raw);
+});
+test('partial reviewed registration and existing profile reuse retain the remaining group',async()=>{
+ const w=await load([obs(1,'0001'),obs(2,'0002')]),v=await projectEvidenceWorkspace(w),g=onboardingCandidates(w,v);
+ const a=await appendEvidenceDecisions(w,onboardingActions(w,v,[row(g[0])])),p=await projectEvidenceWorkspace(a),left=onboardingCandidates(a,p);
+ assert.deepEqual(left.map(x=>x.suffix),['0002']);
+ const b=await appendEvidenceDecisions(a,onboardingActions(a,p,[{...row(left[0]),profile:p.profiles[0].id,status:'unknown',reloadable:null}]));
+ const q=await projectEvidenceWorkspace(b);assert.equal(q.profiles.length,1);assert.equal(q.data.cards.length,2);assert.equal(q.data.cards.find(c=>c.card_last4==='0002').reloadable,null);assert.deepEqual(b.evidence,w.evidence);
+});

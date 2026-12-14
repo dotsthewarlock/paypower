@@ -149,22 +149,26 @@ with tempfile.TemporaryDirectory() as tmp:
    if VERSION=='1.0.1':
     onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
     op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
-    op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+    expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
+    op.get_by_role('button',name='Import evidence or workspace backup').click()
     fixture=[]
     for i in range(24):
      item=obs('onboard-'+str(i),'synthetic-a','Retail Agent Load','CAD 10.00','CAD '+str(100+i)+'.00','12-08-2026 05:35 AM (GMT)')
-     item['facts']['card_last4']='0001' if i<12 else '0002';fixture.append(item)
+     item['facts']['card_last4']='0001' if i<12 else '0002';item['facts']['cardholder_text']='Synthetic A' if i<12 else 'Synthetic B';fixture.append(item)
     upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':fixture})
     expect(op.locator('#import-result')).to_contain_text('Imported 24')
     op.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
     op.get_by_role('button',name='Confirm 2 candidate cards').click()
     expect(op.locator('#card-onboarding')).to_contain_text('2 candidate card suffixes')
     assert op.locator('#card-onboarding fieldset').count()==2
-    op.locator('#card-onboarding').screenshot(path=str(OUT/'101-onboarding-390-dark.png'),animations='disabled')
+    expect(op.locator('#card-onboarding')).to_be_focused()
+    expect(op.locator('#evidence-review')).to_contain_text('Historical evidence is not certified')
+    op.screenshot(path=str(OUT/'101-onboarding-390-dark.png'),animations='disabled')
     for width,theme in [(320,'light'),(1280,'dark')]:
      op.set_viewport_size({'width':width,'height':844});op.emulate_media(color_scheme=theme)
      assert op.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,theme)
-     op.locator('#card-onboarding').screenshot(path=str(OUT/f'101-onboarding-{width}-{theme}.png'),animations='disabled')
+     op.locator('#card-onboarding').scroll_into_view_if_needed()
+     op.screenshot(path=str(OUT/f'101-onboarding-{width}-{theme}.png'),animations='disabled')
     before_onboarding=op.evaluate('(key)=>localStorage.getItem(key)',KEY)
     for suffix in ('0001','0002'):
      op.get_by_role('combobox',name='Profile for card '+suffix).select_option('new')
@@ -175,8 +179,10 @@ with tempfile.TemporaryDirectory() as tmp:
     op.get_by_role('button',name='Register confirmed cards').click()
     assert op.evaluate('(key)=>localStorage.getItem(key)',KEY)==before_onboarding
     accept[0]=True
-    op.get_by_role('button',name='Register confirmed cards').click()
+    op.get_by_role('button',name='Register confirmed cards').focus()
+    op.keyboard.press('Enter')
     expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
+    expect(op.locator('#evidence-review')).to_be_focused()
     saved=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
     assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
     assert saved['evidence']==json.loads(before_onboarding)['evidence']

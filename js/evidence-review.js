@@ -1,6 +1,6 @@
 import {node} from './views.js';
 import {decisionGraph} from './evidence-workspace.js';
-import {onboardingCandidates,CARD_STATUSES} from './onboarding.js';
+import {onboardingCandidates,CARD_STATUSES,coverageSummary} from './onboarding.js';
 const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b};
 const detail=(label)=>{const d=node('details',undefined,'notice-item');d.append(node('summary',label));return d};
 const compact=o=>[o.facts.card_last4===null?'No suffix':'•'+o.facts.card_last4,o.facts.transaction_description_text??'Issuer notice',o.facts.transaction_amount_text??'',o.facts.transaction_datetime_text??o.facts.email_timestamp??''].filter(Boolean).join(' · ');
@@ -18,7 +18,7 @@ function classifyControl(eventId,choices,handlers){
  const actions=node('div',undefined,'actions');actions.append(select,button('Save classification',()=>{if(select.value)handlers.onDecision('classify',eventId,select.value,'Confirm the reviewed financial classification?')}));return actions;
 }
 function registrationPanel(view,handlers,candidates){
- const panel=node('section',undefined,'onboarding-panel');panel.id='card-onboarding';
+ const panel=node('section',undefined,'onboarding-panel');panel.id='card-onboarding';panel.tabIndex=-1;panel.setAttribute('aria-label','Confirm your cards');
  panel.append(node('h4','Confirm your cards'),node('p',candidates.length+' candidate card suffixes · '+candidates.reduce((n,g)=>n+g.count,0)+' source observations','muted'),node('p','Confirm physical identity and ownership from your own records. Observed names are not verified ownership. Status and reloadability may remain unknown.','muted'));
  const form=node('form',undefined,'onboarding-form'),readers=[];
  for(const g of candidates){
@@ -29,7 +29,7 @@ function registrationPanel(view,handlers,candidates){
   const profile=select([['','Choose profile'],['new','Create new local profile'],...view.profiles.filter(p=>!p.archived).map(p=>[p.id,p.label])],'Profile for card');
   const label=node('input');label.maxLength=48;label.setAttribute('aria-label','New profile label '+g.suffix);
   const labelField=wrap('New local profile label',label);labelField.hidden=true;
-  const status=select(CARD_STATUSES.map(s=>[s,s]),'Status for card');status.value='unknown';
+  const status=select(CARD_STATUSES.map(s=>[s,s.charAt(0).toUpperCase()+s.slice(1)]),'Status for card');status.value='unknown';
   const reload=select([['unknown','Unknown'],['true','Reloadable'],['false','Non-reloadable']],'Reloadability for card');
   const confirm=node('input');confirm.type='checkbox';confirm.setAttribute('aria-label','Confirm card '+g.suffix);
   const check=node('label',undefined,'check');check.append(confirm,node('span','Confirm this physical card and profile'));
@@ -49,9 +49,10 @@ export function evidenceReview(bundle,view,handlers,page=0){
  outer.id='evidence-review';
  outer.append(node('h3','Evidence review'),node('p',bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+blocking.length+' blocking review items','muted'));
  if(blocking.length)outer.append(node('p','Financial recommendations are withheld until material evidence and decision conflicts are reviewed. Original email evidence is retained.','warn'));
+ outer.append(node('p',coverageSummary(bundle),'muted'));
  const candidates=onboardingCandidates(bundle,view),grouped=new Set(candidates.flatMap(g=>g.targets));
  if(candidates.length)outer.append(registrationPanel(view,handlers,candidates));
- const exactCopyGroups=[],checks=[],copies=node('section',undefined,'onboarding-panel');
+ const exactCopyGroups=[],checks=[],copies=node('section',undefined,'onboarding-panel');copies.id='duplicate-review';copies.tabIndex=-1;copies.setAttribute('aria-label','Review possible duplicate events');
  for(const issue of view.issues){
   if(issue.code==='unknown_card'&&grouped.has(issue.target))continue;
   const first=groups.get(issue.target)?.observations[0];
