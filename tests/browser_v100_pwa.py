@@ -232,8 +232,8 @@ with tempfile.TemporaryDirectory() as tmp:
      op.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
      expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
      expect(op.locator('#evidence-review')).to_contain_text('3 recorded incomplete · 0 unresolved coverage issue(s)')
-     state=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
-     assert len(state['evidence']['coverage'])==6 and state['decisions']==saved['decisions'] and state['evidence']['observations']==saved['evidence']['observations']
+     coverage_workspace=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
+     assert len(coverage_workspace['evidence']['coverage'])==6 and coverage_workspace['decisions']==saved['decisions'] and coverage_workspace['evidence']['observations']==saved['evidence']['observations']
      op.set_viewport_size({'width':1280,'height':844});op.emulate_media(color_scheme='dark')
      op.locator('#evidence-review').scroll_into_view_if_needed()
      assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
