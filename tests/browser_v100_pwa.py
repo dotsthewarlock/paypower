@@ -6,9 +6,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 BUILD=pathlib.Path(os.environ['PAYPOWER_RUNTIME'])
 A=BUILD/'runtime'
 MANIFEST=json.loads((BUILD/'manifest.json').read_text())
-BASE=os.environ.get('PAYPOWER_BASE_PAGES','2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430')
-VERSION=os.environ.get('PAYPOWER_VERSION','1.0.0')
-ROLLBACK_VERSION=os.environ.get('PAYPOWER_ROLLBACK_VERSION','0.8.3')
+BASE='2bdaf62681e9186f3c81e3d9d2ef25ebcfee0430'
 SOURCE='d94a7ad11ca7930fa9794fb1a89af84229aa76cd'
 PREFIX='paypower:/paypower/:release:'
 KEY='paypower.evidence-workspace.v1'
@@ -83,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert page.evaluate('navigator.serviceWorker.controller !== null')
    def snap(page):return page.evaluate("()=>Object.fromEntries(Object.entries(localStorage))")
    page=new_page()
-   expect(page.locator('.version')).to_have_text(VERSION)
+   expect(page.locator('.version')).to_have_text('1.0.0')
    expect(read(page,'status')).to_contain_text('Cache saved',timeout=15000)
    assert page.evaluate('navigator.serviceWorker.controller===null')
    page.wait_for_function("async()=> (await navigator.serviceWorker.getRegistration())?.active?.state==='activated'")
@@ -110,7 +108,7 @@ with tempfile.TemporaryDirectory() as tmp:
    packet={'format':'paypower.evidence.v1','coverage':[],'observations':[reload,obs('r2','synthetic-b','Retail Agent Load','CAD 500.00','CAD 500.00','12-07-2026 04:00 PM (GMT)'),obs('p','synthetic-a','Bill Payment','CAD -100.00','CAD 398.05','12-08-2026 05:35 AM (GMT)'),obs('f','synthetic-a','Bill Payment','CAD -1.95','CAD 398.05','12-08-2026 05:35 AM (GMT)')]}
    upload(page,packet)
    expect(page.locator('#import-result')).to_contain_text('Imported 4')
-   page.locator('#workspace').get_by_text('Profiles and cards',exact=True).click()
+   page.get_by_text('Profiles and cards',exact=True).click()
    page.get_by_role('textbox',name='New profile label').fill('Synthetic profile')
    page.get_by_role('button',name='Create profile',exact=True).click()
    expect(page.get_by_role('button',name='Register card',exact=True)).to_be_enabled()
@@ -146,49 +144,6 @@ with tempfile.TemporaryDirectory() as tmp:
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
-   if VERSION=='1.0.1':
-    onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
-    op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
-    expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
-    op.get_by_role('button',name='Import evidence or workspace backup').click()
-    fixture=[]
-    for i in range(24):
-     item=obs('onboard-'+str(i),'synthetic-a','Retail Agent Load','CAD 10.00','CAD '+str(100+i)+'.00','12-08-2026 05:35 AM (GMT)')
-     item['facts']['card_last4']='0001' if i<12 else '0002';item['facts']['cardholder_text']='Synthetic A' if i<12 else 'Synthetic B';fixture.append(item)
-    upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':fixture})
-    expect(op.locator('#import-result')).to_contain_text('Imported 24')
-    op.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
-    op.get_by_role('button',name='Confirm 2 candidate cards').click()
-    expect(op.locator('#card-onboarding')).to_contain_text('2 candidate card suffixes')
-    assert op.locator('#card-onboarding fieldset').count()==2
-    expect(op.locator('#card-onboarding')).to_be_focused()
-    expect(op.locator('#evidence-review')).to_contain_text('Historical evidence is not certified')
-    op.screenshot(path=str(OUT/'101-onboarding-390-dark.png'),animations='disabled')
-    for width,theme in [(320,'light'),(1280,'dark')]:
-     op.set_viewport_size({'width':width,'height':844});op.emulate_media(color_scheme=theme)
-     assert op.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,theme)
-     op.locator('#card-onboarding').scroll_into_view_if_needed()
-     op.screenshot(path=str(OUT/f'101-onboarding-{width}-{theme}.png'),animations='disabled')
-    before_onboarding=op.evaluate('(key)=>localStorage.getItem(key)',KEY)
-    for suffix in ('0001','0002'):
-     op.get_by_role('combobox',name='Profile for card '+suffix).select_option('new')
-     op.get_by_role('textbox',name='New profile label '+suffix).fill('Synthetic '+suffix)
-     op.get_by_role('combobox',name='Status for card '+suffix).select_option('active')
-     op.get_by_role('combobox',name='Reloadability for card '+suffix).select_option('true')
-     op.get_by_role('checkbox',name='Confirm card '+suffix).check()
-    op.get_by_role('button',name='Register confirmed cards').click()
-    assert op.evaluate('(key)=>localStorage.getItem(key)',KEY)==before_onboarding
-    accept[0]=True
-    op.get_by_role('button',name='Register confirmed cards').focus()
-    op.keyboard.press('Enter')
-    expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
-    expect(op.locator('#evidence-review')).to_be_focused()
-    saved=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
-    assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
-    assert saved['evidence']==json.loads(before_onboarding)['evidence']
-    op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
-    onboard.close()
-    print('ONBOARDING_PASS 24 observations, 2 candidate groups, 4 typed decisions, immutable evidence, cancelled batch unchanged',flush=True)
    before=snap(page)
    # Capacity probe uses an isolated context and synthetic records only.
    cap=browser.new_context()
@@ -274,9 +229,9 @@ with tempfile.TemporaryDirectory() as tmp:
    page.screenshot(path=str(OUT/'100-waiting-1280-dark.png'),animations='disabled')
    assert snap(page)==before and snap(other)==before
    sibling=new_page(ORIGIN+'/sibling/')
-   page.close();assert other.locator('.version').inner_text()==VERSION;other.close()
+   page.close();assert other.locator('.version').inner_text()=='1.0.0';other.close()
    until(lambda:sibling.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration('/paypower/');return r?.active?.state==='activated'&&!r.waiting&&!r.installing}"),'rollback activation')
-   page=new_page();expect(page.locator('.version')).to_have_text(ROLLBACK_VERSION)
+   page=new_page();expect(page.locator('.version')).to_have_text('0.8.3')
    expect(read(page,'status')).to_contain_text('Offline ready')
    assert snap(page)==before
    assert not errors,errors

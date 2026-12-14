@@ -1,6 +1,6 @@
 # PayPower v1 offline delivery
 
-The protected v0.8.3 worker lifecycle and deterministic build contract remain in effect. v1 uses the evidence-first asset allowlist. Storage semantics belong to workspace-contract.md; release/verification belongs to roadmap.json and its current checkpoint. Native installation acceptance is not asserted.
+The protected v0.8.3 worker lifecycle and deterministic build contract remain in effect. v1 uses the evidence-first asset allowlist. Storage semantics belong to workspace-contract.md; release/verification belongs to roadmap.json and v100-checkpoint.md. Native installation acceptance is not asserted.
 
 **Build:** tools/pwa-assets.json is the sole explicit delivery allowlist. tools/build-pwa.mjs uses Node built-ins, generates installation icons and worker from exact content, checks relative imports and emits a runtime directory plus SHA-256/Git-blob manifest. Cache identity hashes the worker template and ordered inventory. The worker itself and .nojekyll are delivery controls, not precache requests. Generated artifacts are not hand-maintained. Normal subsequent releases use the same generator.
 
