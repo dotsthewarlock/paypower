@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(tile.locator('.posted-dates time')).to_have_count(1)
      expect(tile.locator('.posted-dates svg')).to_have_count(0)
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-     tile.screenshot(path=str(OUT/f'110-timeline-{width}-{theme}.png'),animations='disabled')
+     page.screenshot(path=str(OUT/f'110-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
     page.set_viewport_size({'width':390,'height':844})
     print('V110_TIMELINE_PASS',flush=True)
    page.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory() as tmp:
      times=tiles.evaluate_all('(els)=>els.map(x=>x.dateTime)');assert times==sorted(times),times
      expect(p2.locator('#overview .bill-preview .posted-dates svg')).to_have_count(0)
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-     p2.locator('#overview .bill-preview').screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled')
+     p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
     print('V110_FULL_TIMELINE_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
