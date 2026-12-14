@@ -4,7 +4,7 @@ This is an AI-first Labs project. The human owns product direction and authoriza
 
 ## Retrieve in this order
 1. Current user intent/authority, actual repository refs, and [roadmap](docs/roadmap.json). No roadmap or historical GO confers permission.
-2. [Architecture and module inventory](docs/architecture.md), then only affected normative contracts and exact source/tests. Follow the active checkpoint identified in the roadmap (currently [v103-checkpoint](docs/v103-checkpoint.md); earlier release evidence [v102-checkpoint](docs/v102-checkpoint.md)); the [v100 foundation checkpoint](docs/v100-checkpoint.md) is historical release evidence. README is navigation, not a second contract.
+2. [Architecture and module inventory](docs/architecture.md), then only affected normative contracts and exact source/tests. Follow the active checkpoint identified in the roadmap (currently [v104-checkpoint](docs/v104-checkpoint.md); published baseline [v103-checkpoint](docs/v103-checkpoint.md)); the [v100 foundation checkpoint](docs/v100-checkpoint.md) is historical release evidence. README is navigation, not a second contract.
 3. Retrieve [historical records](docs/history.md) only to answer a specific historical question or prove regression equivalence. Older release/permission/hold statements are not current. Conversation memory, other projects and producer branches are not implementation authority.
 4. Distinguish intended contract, actual code, verified result and proposal. Resolve material discrepancies before changing affected behaviour. Do not treat a planned feature or a prior candidate as active.
 

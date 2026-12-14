@@ -155,3 +155,51 @@ test('explicit event decisions and exact cross-mailbox associations are preserve
  w=await append(w,'distinct',await event(w,'s'),true,102);
  v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,0);assert.equal(w.decisions.length,1);
 });
+
+test('native missing sender pattern: three historical notices need no registration',async()=>{
+ const w=await loadStatus(...['8001','8002','8003'].map((s,i)=>statusOnly('missing'+i,s,'synthetic-a',{sender:null})));
+ const v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,false);assert.equal(v.data.cards.length,0);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,3);
+});
+test('compatible same-source sender enrichment and cross-mailbox copies preserve originals and financial anchors',async()=>{
+ const a=exact('a','synthetic-a',{sender:null}),b=exact('b','synthetic-b',{sender:null}),rich=exact('a');
+ const w=await withCard(a,b,rich),before=encodeEvidenceWorkspace(w),v=await projectEvidenceWorkspace(w);
+ assert.equal(v.blocked,false);assert.equal(v.enrichedSources.length,1);assert.equal(v.autoCopyGroups.length,1);assert.equal(v.data.records.length,1);
+ assert.equal(v.review[0].observations.find(o=>o.source.message_id==='a').facts.sender,'issuer@example.invalid');
+ assert.equal(w.evidence.observations.length,3);assert.equal(encodeEvidenceWorkspace(w),before);
+ const reversed=await withCard(rich,b,a);assert.deepEqual((await projectEvidenceWorkspace(reversed)).data.records,v.data.records);
+ const old=await withCard(a,b);const merged=(await mergeEvidenceWorkspaces(old,w)).workspace;assert.deepEqual((await projectEvidenceWorkspace(merged)).data.records,v.data.records);
+ const original=(await projectEvidenceWorkspace(old)).data.records[0].fingerprint;assert.equal(v.data.records[0].fingerprint,original);
+});
+test('explicit representation selection wins and reversal returns to safe enrichment',async()=>{
+ let w=await withCard(exact('a'),exact('a','synthetic-a',{sender:null}));const missing=w.evidence.observations.find(o=>o.facts.sender===null);
+ w=await append(w,'select_representation',missing.source_id,missing.evidence_fingerprint,3);
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.enrichedSources.length,0);assert.equal(v.review[0].observations[0].facts.sender,null);
+ w=await appendEvidenceDecision(w,{kind:'reverse',stream:'representation:'+missing.source_id,value:{restore:null},expectedHeads:[uid(3)],id:uid(4),at});
+ v=await projectEvidenceWorkspace(w);assert.equal(v.enrichedSources.length,1);assert.equal(v.review[0].observations[0].facts.sender,'issuer@example.invalid');
+});
+test('contradictory known sender or changed retained facts on same source remain blocking',async()=>{
+ for(const change of [{sender:'other@example.invalid'},{current_balance_text:'CAD 501.00'},{merchant_text:'different'}]){
+  const w=await withCard(exact('a'),exact('a','synthetic-a',change)),v=await projectEvidenceWorkspace(w);
+  assert.equal(v.blocked,true);assert.equal(v.enrichedSources.length,0);assert.equal(v.data.records.length,0);assert.ok(v.issues.some(i=>i.code==='source_conflict'));
+ }
+});
+test('whole cross-mailbox cohort rejects known sender conflict even with missing middle or hidden alternate',async()=>{
+ for(const rows of [[exact('a'),exact('b','synthetic-b',{sender:null}),exact('c','synthetic-c',{sender:'other@example.invalid'})],[exact('a'),exact('b','synthetic-b',{sender:null}),exact('b','synthetic-b',{sender:'other@example.invalid'})]]){
+  const v=await projectEvidenceWorkspace(await withCard(...rows));assert.equal(v.blocked,true);assert.equal(v.autoCopyGroups.length,0);assert.equal(v.data.records.length,0);assert.ok(v.issues.some(i=>i.code==='copy_sender_conflict'));
+ }
+ const w=await withCard(exact('a'),exact('b','synthetic-b',{sender:null}),exact('b','synthetic-b',{sender:'other@example.invalid'}));
+ const missing=w.evidence.observations.find(o=>o.facts.sender===null),selected=await append(w,'select_representation',missing.source_id,missing.evidence_fingerprint,3);
+ const v=await projectEvidenceWorkspace(selected);assert.equal(v.autoCopyGroups.length,0);assert.equal(v.blocked,true);
+});
+test('metadata enrichment does not hide same-mailbox duplicates or historical non-status evidence',async()=>{
+ const a=statusOnly('s','8001','synthetic-a',{sender:null}),b=statusOnly('s'),c=statusOnly('t','8001','synthetic-a',{sender:null});
+ let v=await projectEvidenceWorkspace(await loadStatus(a,b));assert.equal(v.blocked,false);assert.equal(v.enrichedSources.length,1);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,1);
+ v=await projectEvidenceWorkspace(await loadStatus(a,b,c));assert.equal(v.blocked,true);assert.ok(v.historicalReasons.get('8001').includes('Multiple matching messages in one mailbox'));
+ v=await projectEvidenceWorkspace(await withCard(exact('a'),exact('b','synthetic-a',{sender:null})));assert.equal(v.autoCopyGroups.length,0);assert.equal(v.blocked,true);
+});
+test('incomplete acquisition is not repaired by compatible sender enrichment',async()=>{
+ const w=await withCard(exact('a'),exact('a','synthetic-a',{sender:null}));
+ const coverage={provider:'gmail',mailbox_key:'synthetic-a',from:'2026-05-01T00:00:00.000Z',through:at,folders:['mail'],query:'synthetic',search_complete:false,counts:{matched:0,retained:0,excluded:0,inaccessible:0,parse_failed:0}};
+ const x=(await importEvidencePackage(w,{...packet(),coverage:[coverage]},{id:uid(3),at})).workspace,v=await projectEvidenceWorkspace(x);
+ assert.equal(v.enrichedSources.length,1);assert.equal(v.blocked,true);assert.ok(v.issues.some(i=>i.code==='incomplete_search'&&i.blocking));
+});

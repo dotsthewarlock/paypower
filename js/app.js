@@ -242,11 +242,11 @@ file.addEventListener('change',()=>{
   let result;
   if(parsed.kind==='workspace'){
    result=await mergeEvidenceWorkspaces(bundle,parsed.workspace);
-   if(!window.confirm('Merge this private workspace backup? '+result.sourceConflicts.length+' source conflicts and '+result.decisionConflicts.length+' competing decision streams will be retained for review. No current observations are removed.')){importFeedback('Workspace merge cancelled.');return}
-   await persist(()=>result.workspace);importFeedback('Workspace merged; '+result.sourceConflicts.length+' source conflicts · '+result.decisionConflicts.length+' decision conflicts.','success');
+   if(!window.confirm('Merge this private workspace backup? '+result.sourceConflicts.length+' sources with alternate representations and '+result.decisionConflicts.length+' competing decision streams will be retained; compatible sender enrichment is reconciled automatically. No current observations are removed.')){importFeedback('Workspace merge cancelled.');return}
+   await persist(()=>result.workspace);importFeedback('Workspace merged; '+result.sourceConflicts.length+' sources with alternate representations · '+result.decisionConflicts.length+' decision conflicts.','success');
   }else{
    result=await importEvidencePackage(bundle,parsed.package);
-   await persist(()=>result.workspace);importFeedback('Imported '+result.added+' observations; '+result.duplicates+' already retained. '+result.sourceConflicts.length+' source conflicts.','success');
+   await persist(()=>result.workspace);importFeedback('Imported '+result.added+' observations; '+result.duplicates+' already retained. '+result.sourceConflicts.length+' sources with alternate representations.','success');
   }
  },'Import not saved: ').finally(()=>{file.value='';syncControls()});
 });
