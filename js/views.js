@@ -227,7 +227,7 @@ export function renderRecords(root, state, selected, onFilter) {
 }
 
 const methodNames={in_store:'In-store',online_credit:'Online credit',online_debit:'Online debit',interac:'Interac e-Transfer',direct_deposit:'Direct deposit'};
-import {CARD_STATUSES as statuses} from './onboarding.js';
+const statuses=['active','expired','closed','suspended','retired','unknown'];
 const profileCards=view=>view.profiles.filter(p=>!p.archived&&p.selected).map(p=>p.selected);
 function selectOf(values,value,labelText){
   const s=node('select');s.setAttribute('aria-label',labelText);
