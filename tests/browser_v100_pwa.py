@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory() as tmp:
      hist=page.locator('[data-disclosure="decision-history"]')
      hist.evaluate("el=>{el.open=true}")
      hist.get_by_role('searchbox',name='Filter decision history').fill('distinct')
-     summary=hist.locator('details > summary').filter(has_text=re.compile(r'^distinct · [0-9a-f]+ · current head$')).first
+     summary=hist.locator('details > summary').filter(has_text=re.compile(r'^distinct · [0-9a-f-]{12} · current head$')).first
      expect(summary).to_be_visible()
      entry=summary.locator('..')
      entry.evaluate("el=>{el.open=true}")
