@@ -136,10 +136,178 @@ with tempfile.TemporaryDirectory() as tmp:
      hist=page.locator('[data-disclosure="decision-history"]')
      hist.evaluate("el=>{el.open=true}")
      hist.get_by_role('searchbox',name='Filter decision history').fill('distinct')
-     entry=hist.locator('details').filter(has_text='current head').first
-     entry.locator('summary').click()
-     entry.get_by_role('button',name='Reverse decision').click()
-     page.wait_for_function("(args)=>JSON.parse(localStorage.getItem(args[0])).decisions.filter(d=>d.kind==='reverse').length===args[1]",arg=[KEY,n+1])
+     summary=hist.locator('details > summary').filter(has_text=re.compile(r'^distinct · [0-9a-f]+ · current head
+    expect(page.locator('#automatic-copy-review')).to_have_count(1)
+    expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
+   else:
+    expect(page.locator('#evidence-review')).to_contain_text('possible duplicate')
+    page.get_by_role('button',name='Select all 1 exact-copy candidates').click()
+    page.get_by_role('button',name='Confirm selected reviewed copies').click()
+    expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
+   page.screenshot(path=str(OUT/'100-evidence-mobile.png'),animations='disabled')
+   page.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+   upload(page,packet)
+   expect(page.locator('#import-result')).to_contain_text('Imported 0')
+   actual=json.loads(page.evaluate('(key)=>localStorage.getItem(key)',KEY))
+   assert len(actual['evidence']['observations'])==4
+   assert len(actual['decisions'])>=3
+   page.locator('#export').evaluate("(el)=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+   with page.expect_download() as dl: page.locator('#export').click()
+   backup=json.loads(pathlib.Path(dl.value.path()).read_text())
+   assert backup==actual
+   second=browser.new_context(viewport={'width':1280,'height':844})
+   p2=second.new_page();p2.on('dialog',lambda d:d.accept());p2.goto(URL,wait_until='load')
+   p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+   upload(p2,backup)
+   expect(p2.locator('#import-result')).to_contain_text('Workspace merged')
+   assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
+   p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
+   second.close()
+   assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
+   print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
+   if VERSION in ('1.0.1','1.0.2'):
+    onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
+    op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
+    expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
+    op.get_by_role('button',name='Import evidence or workspace backup').click()
+    fixture=[]
+    for i in range(24):
+     item=obs('onboard-'+str(i),'synthetic-a','Retail Agent Load','CAD 10.00','CAD '+str(100+i)+'.00','12-08-2026 05:35 AM (GMT)')
+     item['facts']['card_last4']='0001' if i<12 else '0002';item['facts']['cardholder_text']='Synthetic A' if i<12 else 'Synthetic B';fixture.append(item)
+    upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':fixture})
+    expect(op.locator('#import-result')).to_contain_text('Imported 24')
+    op.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
+    op.get_by_role('button',name='Confirm 2 candidate cards').click()
+    expect(op.locator('#card-onboarding')).to_contain_text('2 candidate card suffixes')
+    assert op.locator('#card-onboarding fieldset').count()==2
+    expect(op.locator('#card-onboarding')).to_be_focused()
+    expect(op.locator('#evidence-review')).to_contain_text('Historical evidence is not certified')
+    op.screenshot(path=str(OUT/'101-onboarding-390-dark.png'),animations='disabled')
+    for width,theme in [(320,'light'),(1280,'dark')]:
+     op.set_viewport_size({'width':width,'height':844});op.emulate_media(color_scheme=theme)
+     assert op.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,theme)
+     op.locator('#card-onboarding').scroll_into_view_if_needed()
+     op.screenshot(path=str(OUT/f'101-onboarding-{width}-{theme}.png'),animations='disabled')
+    before_onboarding=op.evaluate('(key)=>localStorage.getItem(key)',KEY)
+    for suffix in ('0001','0002'):
+     op.get_by_role('combobox',name='Profile for card '+suffix).select_option('new')
+     op.get_by_role('textbox',name='New profile label '+suffix).fill('Synthetic '+suffix)
+     op.get_by_role('combobox',name='Status for card '+suffix).select_option('active')
+     op.get_by_role('combobox',name='Reloadability for card '+suffix).select_option('true')
+     op.get_by_role('checkbox',name='Confirm card '+suffix).check()
+    op.get_by_role('button',name='Register confirmed cards').click()
+    assert op.evaluate('(key)=>localStorage.getItem(key)',KEY)==before_onboarding
+    accept[0]=True
+    op.get_by_role('button',name='Register confirmed cards').focus()
+    op.keyboard.press('Enter')
+    expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
+    expect(op.locator('#evidence-review')).to_be_focused()
+    saved=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
+    assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
+    assert saved['evidence']==json.loads(before_onboarding)['evidence']
+    op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
+    onboard.close()
+    print('ONBOARDING_PASS 24 observations, 2 candidate groups, 4 typed decisions, immutable evidence, cancelled batch unchanged',flush=True)
+   before=snap(page)
+   # Capacity probe uses an isolated context and synthetic records only.
+   cap=browser.new_context()
+   cp=cap.new_page();cp.goto(URL,wait_until='load')
+   metrics=cp.evaluate("""async key=>{
+    const W=await import('/paypower/js/evidence-workspace.js'),P=await import('/paypower/js/evidence-persistence.js');
+    const E=await import('/paypower/js/evidence.js'),J=await import('/paypower/js/evidence-projection.js');
+    const store=P.createWorkspaceStore(localStorage,navigator.locks),results=[];
+    for(const k of ['paypower.workspace.v2','unrelated.sibling'])localStorage.setItem(k,'x'.repeat(262144));
+    for(const [label,count] of [['120d',272],['1y',828],['3y',2482],['5y',4140]]){
+     const start=performance.now(),prior=await store.load();
+     try{
+      const observations=Array.from({length:count},(_,i)=>({source:{provider:'gmail',mailbox_key:'synthetic-mailbox-a',message_id:'synthetic-message-'+i},facts:{...Object.fromEntries(E.FACT_KEYS.map(k=>[k,null])),sender:'issuer@example.invalid',subject:'Synthetic issuer transaction',email_timestamp:new Date(Date.UTC(2026,0,1)+i*3600000).toISOString(),cardholder_text:'Synthetic Cardholder',card_last4:'0001',transaction_amount_text:'CAD 10.00',transaction_description_text:'Retail Agent Load',transaction_datetime_text:new Date(Date.UTC(2026,0,1)+i*3600000).toLocaleString('en-US',{timeZone:'UTC',month:'2-digit',day:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replaceAll('/','-').replace(',','')+' (GMT)',current_balance_text:'CAD '+(i+1)*10+'.00'}}));
+      let w=(await W.importEvidencePackage(W.freshEvidenceWorkspace(),{format:'paypower.evidence.v1',coverage:[],observations})).workspace;
+      w=await W.appendEvidenceDecision(w,{kind:'register_card',target:'card-A',value:{card_id:'card-A',card_last4:'0001',account_id:'account-A',status:'active',reloadable:true,status_effective_at:null,evidence_status:'user',replacement_card_id:null}});
+      const bytes=new TextEncoder().encode(W.encodeEvidenceWorkspace(w)).length;
+      const committed=await store.commit(prior.raw,()=>w),load=await store.load(),view=await J.projectEvidenceWorkspace(load.workspace);
+      if(committed.raw!==load.raw||view.data.records.length!==count)throw Error('roundtrip mismatch');
+      results.push({label,count,bytes,ms:Math.round(performance.now()-start),ok:true});
+     }catch(e){results.push({label,count,ok:false,error:String(e),priorPreserved:localStorage.getItem(key)===prior.raw});break}
+    }
+    return results;
+   }""",KEY)
+   print('CAPACITY',json.dumps(metrics),flush=True)
+   (OUT/'capacity.json').write_text(json.dumps(metrics,indent=2))
+   cap.close()
+   assert len(metrics)==4 and all(x['ok'] for x in metrics),metrics
+   # Chromium hard reload is a real browser bypass, not a production override.
+   cdp=ctx.new_cdp_session(page)
+   with page.expect_navigation(wait_until='load'):cdp.send('Page.reload',{'ignoreCache':True})
+   cdp.detach()
+   expect(read(page,'status')).to_contain_text('Cache saved',timeout=15000)
+   assert page.evaluate('navigator.serviceWorker.controller===null')
+   diag(page);expect(read(page,'control')).to_have_text('Not controlled')
+   page.reload(wait_until='load');ready(page)
+   assert snap(page)==before
+   # Restored document / focus events coalesce and cause no update or navigation.
+   diag(page)
+   hits=len(state['hits']);url=page.url
+   page.evaluate("()=>{for(let i=0;i<30;i++){window.dispatchEvent(new Event('focus'));window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))}}")
+   expect(read(page,'status')).to_have_text('Offline ready')
+   assert page.url==url and snap(page)==before
+   assert len(state['hits'])==hits
+   print('G1_G2_PASS actual uncontrolled navigation, activated worker, normal reload, hard reload bypass, event refresh',flush=True)
+   for theme in ('light','dark'):
+    page.emulate_media(color_scheme=theme)
+    for width in (320,390,1280):
+     page.set_viewport_size({'width':width,'height':844})
+     expect(read(page,'cache')).to_have_text('Complete')
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width)
+     assert page.locator('#pwa-details').bounding_box()['width']>=min(width-48,608),(theme,width,'diagnostic width')
+     page.screenshot(path=str(OUT/f'100-ready-{width}-{theme}.png'),animations='disabled')
+     page.locator('#pwa-details > summary').click()
+     page.screenshot(path=str(OUT/f'100-collapsed-{width}-{theme}.png'),animations='disabled')
+     page.locator('#pwa-details > summary').click()
+     page.evaluate("document.documentElement.style.fontSize='200%'")
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width,'200%')
+     page.evaluate("document.documentElement.style.fontSize=''")
+   summary=page.locator('#pwa-details > summary');summary.focus()
+   page.keyboard.press('Enter');assert page.locator('#pwa-details').get_attribute('open') is None
+   page.keyboard.press('Enter');assert page.locator('#pwa-details').get_attribute('open') is not None
+   assert page.locator('#pwa-status').get_attribute('role')=='status'
+   assert read(page,'release').inner_text()==MANIFEST['release']
+   assert snap(page)==before
+   print('G3_PASS responsive diagnostic disclosure, keyboard and both themes',flush=True)
+   # Cold offline navigation is genuinely controlled.
+   page.close();ctx.set_offline(True);page=new_page(URL+'?offline=1')
+   expect(read(page,'status')).to_have_text('Offline · saved release ready',timeout=15000)
+   assert page.evaluate('navigator.serviceWorker.controller!==null')
+   assert snap(page)==before
+   ctx.set_offline(False);ready(page)
+   # Test update waiting while another controlled tab remains open, using exact baseline rollback.
+   state.update(root=B)
+   other=new_page(URL+'?other=1');ready(other)
+   expect(read(page,'check')).to_be_enabled();read(page,'check').click()
+   page.wait_for_function("async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)",timeout=15000)
+   expect(read(page,'status')).to_contain_text('Offline ready · Update waiting')
+   expect(read(page,'guidance')).to_contain_text('close all PayPower windows')
+   diag(page);expect(read(page,'waiting')).to_have_text('installed')
+   expect(read(page,'release')).to_have_text(MANIFEST['release'])
+   page.emulate_media(color_scheme='dark')
+   page.set_viewport_size({'width':1280,'height':844})
+   page.screenshot(path=str(OUT/'100-waiting-1280-dark.png'),animations='disabled')
+   assert snap(page)==before and snap(other)==before
+   sibling=new_page(ORIGIN+'/sibling/')
+   page.close();assert other.locator('.version').inner_text()==VERSION;other.close()
+   until(lambda:sibling.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration('/paypower/');return r?.active?.state==='activated'&&!r.waiting&&!r.installing}"),'rollback activation')
+   page=new_page();expect(page.locator('.version')).to_have_text(ROLLBACK_VERSION)
+   expect(read(page,'status')).to_contain_text('Offline ready')
+   assert snap(page)==before
+   assert not errors,errors
+   assert not [url for url in requests if not url.startswith(ORIGIN+'/') and not url.startswith('blob:')],requests
+   print('G4_RUNTIME_PASS exact rollback, offline and storage preserved; natural waiting unchanged',flush=True)
+   browser.close()
+ finally:server.shutdown();server.server_close()
+)).first
+     expect(summary).to_be_visible()
+     summary.click()
+     summary.locator('..').get_by_role('button',name='Reverse decision').click()
+     page.wait_for_function("(args)=>new Set(JSON.parse(localStorage.getItem(args[0])).decisions.filter(d=>d.kind==='reverse'&&d.stream.startsWith('distinct:')).map(d=>d.stream)).size===args[1]",arg=[KEY,n+1])
     expect(page.locator('#automatic-copy-review')).to_have_count(1)
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
    else:
