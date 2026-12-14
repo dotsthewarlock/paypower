@@ -1,6 +1,6 @@
 # Historical context index — non-normative
 
-Historical source, tests, specifications, policies and validation evidence are retained in Git. Do not use their release states, approvals, holds or superseded data contracts as current instructions. Current authority: [roadmap](roadmap.json), [architecture](architecture.md), [evidence contract](evidence-contract.md), [workspace contract](workspace-contract.md), [current checkpoint](v105-checkpoint.md).
+Historical source, tests, specifications, policies and validation evidence are retained in Git. Do not use their release states, approvals, holds or superseded data contracts as current instructions. Current authority: [roadmap](roadmap.json), [architecture](architecture.md), [evidence contract](evidence-contract.md), [workspace contract](workspace-contract.md), [published checkpoint](v105-checkpoint.md) and [v1.1 candidate checkpoint](v110-checkpoint.md).
 
 | Historical record | Exact reference |
 |---|---|

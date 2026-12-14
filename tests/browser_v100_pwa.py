@@ -152,6 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.screenshot(path=str(OUT/'100-evidence-mobile.png'),animations='disabled')
    if VERSION=='1.1.0':
     page.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
+    expect(page.locator('#notice')).not_to_be_visible(timeout=10000)
     for width,theme in [(320,'light'),(390,'dark'),(1280,'light')]:
      page.set_viewport_size({'width':width,'height':844});page.emulate_media(color_scheme=theme)
      tile=page.locator('#overview .bill-preview');expect(tile).to_have_count(1)
@@ -160,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(tile.locator('.posted-dates time')).to_have_count(1)
      expect(tile.locator('.posted-dates svg')).to_have_count(0)
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-     page.screenshot(path=str(OUT/f'110-timeline-{width}-{theme}.png'),animations='disabled')
+     tile.screenshot(path=str(OUT/f'110-timeline-{width}-{theme}.png'),animations='disabled')
     page.set_viewport_size({'width':390,'height':844})
     print('V110_TIMELINE_PASS',flush=True)
    page.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
@@ -186,13 +187,14 @@ with tempfile.TemporaryDirectory() as tmp:
      prior.extend([obs(f'hp{i}','synthetic-a','Bill Payment','CAD -100.00',bal,stamp),obs(f'hf{i}','synthetic-a','Bill Payment','CAD -1.95',bal,stamp)])
     upload(p2,{'format':'paypower.evidence.v1','coverage':[],'observations':prior});expect(p2.locator('#import-result')).to_contain_text('Imported 8')
     p2.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
+    expect(p2.locator('#notice')).not_to_be_visible(timeout=10000)
     for width,theme in [(390,'light'),(1280,'dark')]:
      p2.set_viewport_size({'width':width,'height':844});p2.emulate_media(color_scheme=theme)
      tiles=p2.locator('#overview .bill-preview .posted-dates time');expect(tiles).to_have_count(5)
      times=tiles.evaluate_all('(els)=>els.map(x=>x.dateTime)');assert times==sorted(times),times
      expect(p2.locator('#overview .bill-preview .posted-dates svg')).to_have_count(0)
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-     p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled')
+     p2.locator('#overview .bill-preview').screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled')
     print('V110_FULL_TIMELINE_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
