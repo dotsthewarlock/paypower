@@ -1,6 +1,6 @@
 # PayPower Forward Scheduling First — active semantic reference
 
-The v1.1.0 candidate uses the `1.1.0-forward-scheduling.1` runtime model, defined by `forwardSchedulingEvents` / `forwardSchedulingForecast`. Published v1.0.5 retains its original semantics; the [roadmap](roadmap.json) and [candidate checkpoint](v110-checkpoint.md) record exact release state and authority. The [protected prospective contract](prospective-model.json) and earlier model contracts remain explicit historical compatibility references, not v1.1 operational authority.
+Published v1.1.0 uses the `1.1.0-forward-scheduling.1` runtime model, defined by `forwardSchedulingEvents` / `forwardSchedulingForecast`. Prior v1.0.5 retains its original semantics; the [roadmap](roadmap.json) and [release checkpoint](v110-checkpoint.md) record exact release state and authority. The [protected prospective contract](prospective-model.json) and earlier model contracts remain explicit historical compatibility references, not v1.1 operational authority.
 
 Each logical account is an independent financial partition. Select the physical card for cash; retain verified same-account replacement history for velocity and reloads. Unscoped capture metadata never certifies account-specific completeness. Reject foreign evaluation, report or reload context. Shared rewards and calendar grouping remain downstream.
 
