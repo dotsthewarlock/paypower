@@ -107,6 +107,41 @@ export async function projectEvidenceWorkspace(w){
   }
   if(!bad)alias.set(id,cursor);
  }
+ // Owner-authorized exact-copy policy: retain every occurrence and derive aliases
+ // only for complete equal-fingerprint cohorts with one occurrence per mailbox.
+ // Explicit association roots, decisions and references take precedence.
+ const manualMembers=new Map(),cohorts=new Map(),referenced=new Set(),autoCopyGroups=[];
+ for(const [id,root] of alias){const a=manualMembers.get(root)??[];a.push(id);manualMembers.set(root,a)}
+ for(const d of w.decisions){
+  const target=d.stream.split(':')[1];
+  if(events.has(target))referenced.add(target);
+  if(d.kind==='associate')referenced.add(d.value);
+  if(d.kind==='resolve'&&d.value.posted_event!==null)referenced.add(d.value.posted_event);
+ }
+ const conflictTargets=new Set(graph.conflicts.map(c=>c.stream.split(':')[1]));
+ for(const [id,o] of selected){
+  const a=cohorts.get(o.evidence_fingerprint)??[];a.push({id,o});cohorts.set(o.evidence_fingerprint,a);
+ }
+ for(const [fingerprint,rows] of cohorts){
+  if(rows.length<2||rows.some(({id,o})=>!alias.has(id)||o.facts.email_timestamp===null||sourceGroups.get(o.source_id).length!==1))continue;
+  if(new Set(rows.map(({o})=>o.source.mailbox_key)).size!==rows.length)continue;
+  const roots=[...new Set(rows.map(({id})=>alias.get(id)))].sort(cmp);
+  if(roots.length<2)continue;
+  const ids=roots.flatMap(root=>manualMembers.get(root)??[]);
+  if(ids.length!==rows.length||ids.some(id=>selected.get(id)?.evidence_fingerprint!==fingerprint||conflictTargets.has(id)||active.get('distinct:'+id)?.value===true||graph.heads.has('association:'+id)&&!active.has('association:'+id)))continue;
+  const manualRoots=roots.filter(root=>manualMembers.get(root).length>1);
+  if(manualRoots.length>1)continue;
+  // Never silently combine independently reviewed incompatible decisions.
+  const incompatible=['classification','assignment','exclusion','distinct','resolution'].some(k=>{
+   const values=ids.map(id=>active.get(k+':'+id)?.value).filter(v=>v!==undefined);
+   return values.some(v=>!eq(v,values[0]));
+  });
+  if(incompatible){issue('exact_copy_decision_conflict',roots[0],'Exact copies have conflicting reviewed decisions; resolve decision history before consolidation',true,roots);continue}
+  const protectedRoots=roots.filter(root=>manualMembers.get(root).some(id=>referenced.has(id)));
+  const root=manualRoots[0]??protectedRoots[0]??roots[0];
+  for(const id of ids)alias.set(id,root);
+  autoCopyGroups.push({root,roots,anchors:ids.slice().sort(cmp),fingerprint});
+ }
  const groups=new Map();
  for(const id of events){const root=alias.get(id);if(root){const a=groups.get(root)??[];a.push(id);groups.set(root,a)}}
  const provisional=[];
@@ -195,6 +230,7 @@ export async function projectEvidenceWorkspace(w){
   const card_id=d.stream.slice('upcoming:'.length),v=d.value;
   if(!cardMap.has(card_id)){issue('unknown_snapshot_card',card_id,'Upcoming snapshot card requires review');continue}
   const exact=v.basis===await projectionBasis(data,card_id),asOf=exact||v.basis===await projectionBasis(data,card_id,Date.parse(v.observed_at));
+  if(!asOf&&autoCopyGroups.some(g=>{const record=records.find(r=>r.fingerprint===g.root);return record&&cardMap.get(record.card_id)?.account_id===cardMap.get(card_id)?.account_id}))issue('snapshot_basis_review',card_id,'Upcoming snapshot basis changed; refresh the reviewed issuer snapshot before relying on it',false);
   snapshots.push({format:'paypower.upcoming.v1',card_id,observed_at:v.observed_at,timezone:'America/Toronto',complete:true,basis:v.basis,rows:v.rows,id:d.id,basisValid:exact,basisAsOf:asOf});
  }
  Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
@@ -207,5 +243,5 @@ export async function projectEvidenceWorkspace(w){
   return {...p,cards:cs,selected,selectionIssue:!p.archived&&!selected&&candidates.length>0};
  });
  const settings=validateSettings({...defaults(),...Object.fromEntries([...active.values()].filter(d=>d.kind==='setting').map(d=>[d.stream.slice('setting:'.length),d.value]))});
- return {data,profiles:profileList,settings,issues,review,alias,blocked:issues.some(x=>x.blocking)};
+ return {data,profiles:profileList,settings,issues,review,alias,autoCopyGroups,blocked:issues.some(x=>x.blocking)};
 }
