@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp:
    packet={'format':'paypower.evidence.v1','coverage':[],'observations':[reload,obs('r2','synthetic-b','Retail Agent Load','CAD 500.00','CAD 500.00','12-07-2026 04:00 PM (GMT)'),obs('p','synthetic-a','Bill Payment','CAD -100.00','CAD 398.05','12-08-2026 05:35 AM (GMT)'),obs('f','synthetic-a','Bill Payment','CAD -1.95','CAD 398.05','12-08-2026 05:35 AM (GMT)')]}
    upload(page,packet)
    expect(page.locator('#import-result')).to_contain_text('Imported 4')
-   page.get_by_text('Profiles and cards',exact=True).click()
+   page.locator('#workspace').get_by_text('Profiles and cards',exact=True).click()
    page.get_by_role('textbox',name='New profile label').fill('Synthetic profile')
    page.get_by_role('button',name='Create profile',exact=True).click()
    expect(page.get_by_role('button',name='Register card',exact=True)).to_be_enabled()
