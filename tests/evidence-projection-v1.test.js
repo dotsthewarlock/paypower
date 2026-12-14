@@ -117,3 +117,41 @@ test('exact notice copies use second-precision email timestamp; later notice sta
  const v=await projectEvidenceWorkspace(w);
  assert.equal(v.blocked,false);assert.equal(v.data.records.length,2);assert.equal(v.autoCopyGroups.length,1);
 });
+
+const statusOnly=(msg,suffix='8001',mail='synthetic-a',extra={})=>observation(msg,null,null,null,null,mail,suffix,{email_timestamp:at,sender:'issuer@example.invalid',subject:'Synthetic notice',cardholder_text:'Example Holder',notice_text:'The status of your PayPower Prepaid Mastercard® ending in *'+suffix+' has recently changed.',...extra});
+const loadStatus=async(...rows)=>(await importEvidencePackage(freshEvidenceWorkspace(),packet(...rows),{id:uid(101),at})).workspace;
+test('three unregistered status-only suffixes are retained without creating cards, records or blocking review',async()=>{
+ const w=await loadStatus(statusOnly('s1','8001'),statusOnly('s2','8002'),statusOnly('s3','8003')),before=encodeEvidenceWorkspace(w);
+ const v=await projectEvidenceWorkspace(w);
+ assert.equal(v.blocked,false);assert.equal(v.issues.filter(i=>i.code==='historical_status_only'&&!i.blocking).length,3);
+ assert.equal(v.data.cards.length,0);assert.equal(v.data.records.length,0);assert.equal(v.review.length,3);
+ assert.equal(encodeEvidenceWorkspace(w),before);assert.equal(w.decisions.length,0);
+ for(const r of v.review){assert.equal(r.observations.length,1);assert.equal(v.alias.get(r.event_id),r.event_id)}
+});
+test('later monetary evidence or bill notice invalidates only the affected historical suffix',async()=>{
+ const w=await loadStatus(statusOnly('s1','8001'),statusOnly('s2','8002'));
+ for(const later of [observation('m','Retail Agent Load','CAD 10.00','CAD 10.00',time,'synthetic-a','8001'),observation('b',null,null,null,null,'synthetic-a','8001',{email_timestamp:at,notice_text:'PayPower has successfully created the following bill on your card ending in *8001: $100.00.'})]){
+  const next=(await importEvidencePackage(w,packet(later),{id:uid(102),at})).workspace,v=await projectEvidenceWorkspace(next);
+  assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,1);
+  assert.equal(v.issues.filter(i=>i.code==='unknown_card'&&i.blocking).length,2);assert.equal(v.data.records.length,0);
+  assert.equal(next.evidence.observations.length,3);
+ }
+});
+test('registered or historically registered cards keep the existing lifecycle and decision contract',async()=>{
+ let w=await loadStatus(statusOnly('s'));
+ w=await append(w,'register_card','card-A',{...card('card-A','8001'),status:'unknown',reloadable:null},102);
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,0);assert.equal(v.data.cards[0].status,'unknown');assert.equal(v.data.cards[0].reloadable,null);assert.equal(v.data.records.length,1);
+ w=await appendEvidenceDecision(w,{kind:'reverse',stream:'card:card-A',value:{restore:null},expectedHeads:[uid(102)],id:uid(103),at});
+ v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.ok(v.issues.some(i=>i.code==='unknown_card'));
+});
+test('conflicts, malformed notices, missing identity and same-mailbox duplicate ambiguity are not suppressed',async()=>{
+ for(const rows of [[statusOnly('a'),statusOnly('b','8001','synthetic-a',{cardholder_text:'Other Holder'})],[statusOnly('a'),statusOnly('b','8001','synthetic-a',{sender:'other@example.invalid'})],[statusOnly('a'),statusOnly('b','8001','synthetic-a',{current_balance_text:'CAD 0.00'})],[statusOnly('a'),statusOnly('b','8001','synthetic-a',{notice_text:'The status of your PayPower Prepaid Mastercard® ending in *8002 has recently changed.'})],[statusOnly('a','8001','synthetic-a',{cardholder_text:null})],[statusOnly('a'),statusOnly('b')],[statusOnly('a'),statusOnly('a','8001','synthetic-a',{cardholder_text:'Other Holder'})]]){
+  const v=await projectEvidenceWorkspace(await loadStatus(...rows));assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,0);assert.equal(v.blocked,true);
+ }
+});
+test('explicit event decisions and exact cross-mailbox associations are preserved',async()=>{
+ let w=await loadStatus(statusOnly('s'),statusOnly('t','8001','synthetic-b'));
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,false);assert.equal(v.autoCopyGroups.length,1);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,1);assert.equal(w.evidence.observations.length,2);
+ w=await append(w,'distinct',await event(w,'s'),true,102);
+ v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='historical_status_only').length,0);assert.equal(w.decisions.length,1);
+});
