@@ -50,7 +50,7 @@ export function evidenceReview(bundle,view,handlers,page=0){
  outer.id='evidence-review';
  outer.append(node('h3','Evidence review'),node('p',bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+blocking.length+' blocking review items','muted'));
  if(blocking.length)outer.append(node('p','Financial recommendations are withheld until material evidence and decision conflicts are reviewed. Original email evidence is retained.','warn'));
- outer.append(node('p',coverageSummary(bundle,view),'muted'));
+ outer.append(node('p',coverageSummary(bundle),'muted'));
  const candidates=onboardingCandidates(bundle,view),grouped=new Set(candidates.flatMap(g=>g.targets));
  if(candidates.length)outer.append(registrationPanel(view,handlers,candidates));
  const exactCopyGroups=[],checks=[],copies=node('section',undefined,'onboarding-panel');copies.id='duplicate-review';copies.tabIndex=-1;copies.setAttribute('aria-label','Review possible duplicate events');
