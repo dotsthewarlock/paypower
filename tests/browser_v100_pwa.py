@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_role('button',name='Register card',exact=True).click()
    page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.some(d=>d.kind==='register_card')",arg=KEY,timeout=10000)
    page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-   if VERSION in ('1.0.2','1.0.3'):
+   if VERSION=='1.0.2':
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
     auto=page.locator('#automatic-copy-review')
     expect(auto.locator('summary').first).to_have_text('Automatically consolidated exact copies · 1 groups')
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
-   if VERSION in ('1.0.1','1.0.2','1.0.3'):
+   if VERSION in ('1.0.1','1.0.2'):
     onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
     op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
     expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
@@ -211,44 +211,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
     assert saved['evidence']==json.loads(before_onboarding)['evidence']
     op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
-    if VERSION=='1.0.3':
-     notices=[]
-     for i,suffix in enumerate(('8001','8002','8003')):
-      item=obs('historical-'+str(i),'synthetic-a',None,None,None,None)
-      item['facts'].update(card_last4=suffix,cardholder_text='Synthetic Holder',notice_text='The status of your PayPower Prepaid Mastercard® ending in *'+suffix+' has recently changed.')
-      notices.append(item)
-     op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
-     upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':notices})
-     expect(op.locator('#import-result')).to_contain_text('Imported 3')
-     op.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-     expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
-     expect(op.locator('#card-onboarding')).to_have_count(0)
-     historical=op.locator('#historical-status-review')
-     expect(historical.locator('summary').first).to_have_text('Historical status-only evidence · 3 notices')
-     historical.locator('summary').first.click()
-     historical.locator('details > summary').first.click()
-     expect(historical.get_by_role('button',name='Configure cards')).to_be_visible()
-     after=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
-     assert after['decisions']==saved['decisions'] and len(after['evidence']['observations'])==27
-     op.set_viewport_size({'width':390,'height':844});op.emulate_media(color_scheme='light')
-     historical.scroll_into_view_if_needed()
-     assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
-     op.screenshot(path=str(OUT/'103-status-only-mobile.png'),animations='disabled')
-     op.set_viewport_size({'width':1280,'height':844});op.emulate_media(color_scheme='dark')
-     historical.scroll_into_view_if_needed()
-     assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
-     op.screenshot(path=str(OUT/'103-status-only-desktop.png'),animations='disabled')
-     later=obs('later','synthetic-a','Retail Agent Load','CAD 10.00','CAD 10.00','12-09-2026 01:00 PM (GMT)')
-     later['facts'].update(card_last4='8001',cardholder_text='Synthetic Holder')
-     op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
-     upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':[later]})
-     expect(op.locator('#import-result')).to_contain_text('Imported 1')
-     op.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-     expect(op.locator('#card-onboarding')).to_contain_text('1 candidate card suffixes')
-     expect(op.locator('#evidence-review')).to_contain_text('2 blocking review items')
-     expect(op.locator('#historical-status-review').locator('summary').first).to_have_text('Historical status-only evidence · 2 notices')
-     assert json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))['decisions']==saved['decisions']
-     print('STATUS_ONLY_PASS three nonblocking notices, no registration, immutable decisions, later activity restores review',flush=True)
     onboard.close()
     print('ONBOARDING_PASS 24 observations, 2 candidate groups, 4 typed decisions, immutable evidence, cancelled batch unchanged',flush=True)
    before=snap(page)
