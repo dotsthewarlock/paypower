@@ -46,3 +46,13 @@ test('G3/G4 explicit inventory multiplicity and posted adjustment; account isola
  const d=f(s);assert.equal(d.exposure.lower,405000);assert.equal(d.exposure.upper,405000);assert.equal(d.knownReserve,2*(P+F));assert.equal(d.currentProgress[2].used,0);
  assert.equal(d.commitments.length,2);assert.equal(billPayPreview(d,N).filter(x=>x.state==='scheduled').length,2);assert.equal(createForwardSchedulingEvaluation(s,N).evidence(A.account_id).events.some(x=>x.card_id===B.card_id),false);
 });
+
+test('G3 overlapping funded creations cannot both disappear after only the first window elapses',()=>{
+ const p=creation(A,t('2026-12-12T18:00:00')),q=creation(A,t('2026-12-12T19:00:00'));
+ const s=state([r(A,'reload',300000,t('2026-12-12T15:00:00'),300000),p,q,post(A,t('2026-12-13T06:35:00'),200000),r(A,'bill_fee',-F,t('2026-12-13T06:35:00'),200000),r(A,'purchase',-100,t('2026-12-13T15:00:00'),199900)]);
+ const d=f(s);assert.equal(d.exposure.lower,199900);assert.equal(d.commitments.length,0);assert.equal(d.exposure.reserve,P+F);assert.equal(d.recommendation.at,null);assert.equal(d.currentProgress[2].used,P);
+});
+test('U1–U5 empty and repeated posted dates stay date-only in active preview',()=>{
+ const d={forwardScheduling:true,recent:[],rows:[],exposure:{reason:null}};assert.deepEqual(billPayPreview(d,N),[]);
+ d.recent=[post(A,N-H),post(A,N-2*H)];const v=billPayPreview(d,N);assert.equal(v.length,2);assert.equal(paymentDay(v[0].at),paymentDay(v[1].at));assert.ok(v.every(x=>x.state==='completed'));
+});

@@ -1005,7 +1005,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  if(!Number.isSafeInteger(now)||!state.cards.some(c=>c.account_id===account))throw Error('Invalid forward evaluation scope');
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
  const order=(a,b)=>observed(a)-observed(b)||a.fingerprint.localeCompare(b.fingerprint);
- const all=state.records.filter(r=>ids.has(r.card_id)),rows=all.filter(r=>interval(r.occurred_at,r.timestamp_precision).hi<=now).sort(order);
+ const all=state.records.filter(r=>ids.has(r.card_id)),rows=all.filter(r=>observed(r)<=now).sort(order);
  const posts=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)),asEvent=r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents,kind:'posted',card_id:r.card_id,fingerprint:r.fingerprint});
  const events=posts.map(asEvent).filter(e=>paymentExpiry(e,policyLimits(policy).at(-1))>now);
  const entries=[],commitments=[],uncertain=[],attemptEvents=[],inventory=[],inventorySettled=[],warnings=[],matches=[],usedPosts=new Set(),usedCancels=new Set(),coveredThrough=new Map();
@@ -1028,7 +1028,9 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
   const b=balances({cards:cards.filter(c=>c.card_id===card),records:rr})[0];
   if(!b||!Number.isSafeInteger(b.balance))return null;
   let cash=b.balance;
-  for(const r of rr)if(observed(r)>Date.parse(b.as_of)){if(!isPosted(r))return null;cash+=r.amount_cents;}
+  const anchors=rr.filter(r=>r.occurred_at===b.as_of&&r.reported_balance_cents===b.balance&&r.evidence_status==='confirmed');
+  const end=anchors.length?Math.max(...anchors.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):Date.parse(b.as_of);
+  for(const r of rr){const i=interval(r.occurred_at,r.timestamp_precision);if(r.occurred_at===b.as_of||i.hi<=end)continue;if(i.lo<=end||!isPosted(r))return null;cash+=r.amount_cents;}
   // Precision-overlapping activity may change creation-time funding.
   if(rows.some(r=>r.card_id===card&&isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=t&&interval(r.occurred_at,r.timestamp_precision).hi>=t))return null;
   return Number.isSafeInteger(cash)&&cash>=0?cash:null;
@@ -1056,16 +1058,16 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    for(const [index,r] of s.rows.entries()){
     const f={lo:localMidnight(r.day),hi:localMidnight(r.day,1)-1,date:r.day,day:r.day,basis:'explicit'};
     spend(later.length);
-    const q=trusted?later.find(q=>!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi):null;
+    const q=trusted?later.find(q=>!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi&&!plans.some(p=>p.card_id===s.card_id&&p.amount_cents===r.amount_cents&&observed(p)>at&&observed(p)<=observed(q))):null;
     if(q){claimed.add(q.fingerprint);usedPosts.add(q.fingerprint);inventorySettled.push({card_id:s.card_id,day:r.day,amount:r.amount_cents,posted_fingerprint:q.fingerprint});continue;}
     pending.push({p:{card_id:s.card_id,card_last4:cards.find(c=>c.card_id===s.card_id).card_last4,fingerprint:'inventory-'+s.id+'-'+index,amount_cents:r.amount_cents,scheduled_at:r.day+'T00:00:00.000Z',scheduled_precision:'date',type:'bill_created',occurred_at:s.observed_at,evidence_status:'confirmed'},f});
    }
-   const current=trusted&&(status==='current'||status==='reassess'&&later.every(q=>claimed.has(q.fingerprint)));
+   const current=trusted&&(status==='current'||status==='reassess'&&posts.filter(q=>observed(q)>at).every(q=>q.card_id===s.card_id&&claimed.has(q.fingerprint)));
    if(current)coveredThrough.set(s.card_id,at);else warnings.push('Upcoming inventory evidence needs refresh');
-   for(const {p,f} of pending){if(current&&f.hi>=now)commit(p,f,{snapshot:true,snapshot_at:s.observed_at});else reserve(entry(p,'awaiting_capture',f,'Prior issuer inventory remains potentially outstanding'));}
+   for(const {p,f} of pending){if(current&&f.hi>=now)commit(p,f,{snapshot:true,snapshot_at:s.observed_at});else {const e=entry(p,'awaiting_capture',f,'Prior issuer inventory remains potentially outstanding');reserve(e);}}
    inventory.push({card_id:s.card_id,observed_at:s.observed_at,ids:[],count:pending.length,current,expires:inventoryExpiry(s)});
   }
-  const inferred=new Map(),explicitPending=[];
+  const inferred=new Map(),explicitPending=[],creationSlots=new Map();
   for(const p of plans.filter(p=>!closed.has(p.fingerprint))){
    const anchor=observed(p);
    if(p.type==='bill_created'&&anchor<= (coveredThrough.get(p.card_id)??-Infinity)){terminal(p,null,'Complete issuer inventory supersedes earlier creation notices; individual outcome unknown');continue;}
@@ -1075,12 +1077,29 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    spend(posts.length+policy.projection.horizon_days*(1+prior.length));
    const n=nextOvernight(prior,anchor+1,p.amount_cents,anchor+policy.projection.horizon_days*D,policy);
    const f=n.at===null?null:{lo:n.lo,hi:n.hi,day:paymentDay(n.lo),basis:'inferred'};
-   // No rolling an elapsed inferred opportunity into a future commitment.
-   // A later same-card cash checkpoint is required; absent one retain live uncertainty.
-   const subsequent=f&&checkpoints.get(p.card_id).some(r=>interval(r.occurred_at,r.timestamp_precision).lo>f.hi);
-   if(f&&f.hi<now&&subsequent){terminal(p,f,'Elapsed conditional planning window with later balance checkpoint; actual outcome not inferred');continue;}
-   if(!f||f.hi<now){const e=entry(p,'awaiting_capture',f,'Possible live obligation; refresh complete issuer inventory');entries.push(e);reserve(e);continue;}
-   const group=inferred.get(p.card_id)??[];group.push({p,f,cash:balanceAt(p.card_id,anchor)});inferred.set(p.card_id,group);
+   // For the live/elapsed boundary only, account for genuinely concurrent
+   // fundable creations. These are never historical velocity events.
+   const cash=balanceAt(p.card_id,anchor),debit=p.amount_cents+FEE,earlier=(creationSlots.get(p.card_id)??[]).filter(x=>x.f&&x.f.hi>=anchor);
+   let bound=f;
+   if(f&&earlier.length){
+    const need=debit+earlier.reduce((v,x)=>v+x.p.amount_cents+FEE,0);
+    if(cash!==null&&cash>=need&&earlier.every(x=>x.bounded)){
+     const possible=earlier.map(x=>({...x.f,amount:x.p.amount_cents}));
+     spend(policy.projection.horizon_days*(1+prior.length+possible.length));
+     const b=nextOvernight([...prior,...possible],anchor+1,p.amount_cents,anchor+policy.projection.horizon_days*D,policy);
+     bound=b.at===null?null:{lo:b.lo,hi:b.hi,day:paymentDay(b.lo),basis:'inferred'};
+    }else if(!(cash!==null&&cash>=debit&&earlier.every(x=>x.p.amount_cents===p.amount_cents)&&cash<2*debit))bound=null;
+   }
+   const slots=creationSlots.get(p.card_id)??[];slots.push({p,f:bound??f,bounded:!!bound});creationSlots.set(p.card_id,slots);
+   // No age-only release or forward retry. A later checkpoint and a bounded
+   // elapsed window consistent with observed history are required.
+   const subsequent=bound&&checkpoints.get(p.card_id).some(r=>interval(r.occurred_at,r.timestamp_precision).lo>bound.hi);
+   const actual=bound?posts.filter(q=>observed(q)<=bound.hi&&paymentExpiry(paymentInterval(q.occurred_at,q.timestamp_precision),policyLimits(policy).at(-1))>bound.lo):[];
+   spend(posts.length);
+   const corroborated=bound&&(actual.some(q=>q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo)||intervalEligibility(actual.map(asEvent),{...bound,amount:p.amount_cents},policy).safe);
+   if(f&&f.hi<now&&bound&&bound.hi<now&&subsequent&&corroborated){terminal(p,bound,'Bounded elapsed planning window with later balance checkpoint; actual outcome not inferred');continue;}
+   if(!f||f.hi<now){const e=entry(p,'awaiting_capture',bound??f,'Possible live obligation; refresh complete issuer inventory');entries.push(e);reserve(e);continue;}
+   const group=inferred.get(p.card_id)??[];group.push({p,f,cash});inferred.set(p.card_id,group);
   }
   // Explicit plans cannot be silently released by the owner's funding premise.
   for(const p of explicitPending){const f=explicit(p);
@@ -1096,7 +1115,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    // Bound combinations at creation, never assume current cash was present then.
    // If the premise is contradicted or a checkpoint is missing, retain full exposure.
    for(const {p,cash} of group){const debit=p.amount_cents+FEE;total+=debit;
-    const known=commitments.filter(c=>c.card_id===card&&!c.snapshot&&plans.some(z=>z.fingerprint===c.fingerprint&&observed(z)<=observed(p))).reduce((v,c)=>v+c.amount+c.fee,0);
+    const known=commitments.filter(c=>c.card_id===card&&(c.snapshot?Date.parse(c.snapshot_at)<=observed(p):plans.some(z=>z.fingerprint===c.fingerprint&&observed(z)<=observed(p)))).reduce((v,c)=>v+c.amount+c.fee,0);
     const available=cash===null?null:cash-known;
     if(available===null||available<debit){conflict=true;cap+=debit;}else cap=Math.min(cap+debit,Math.max(cap,available));
    }
@@ -1108,7 +1127,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    }
    // Only genuinely future candidates enter the forward queue.
    for(const {p,f} of group){
-    const n=nextOvernight(events,Math.max(now+1,localMidnight(f.day)),p.amount_cents,now+policy.projection.horizon_days*D,policy);
+    const live={...f,lo:Math.max(now,f.lo)},n=live.lo<=live.hi&&intervalEligibility(events,{...live,amount:p.amount_cents},policy).safe?{at:live.lo,lo:live.lo,hi:live.hi}:nextOvernight(events,Math.max(now+1,localMidnight(f.day)),p.amount_cents,now+policy.projection.horizon_days*D,policy);
     if(n.at===null){const e=entry(p,'unknown',f,'No limit-eligible future window');entries.push(e);reserve(e);continue;}
     const future={lo:n.lo,hi:n.hi,day:paymentDay(n.lo),basis:'inferred'};
     entries.push(entry(p,'pending',future,'Potential commitment inferred from creation; issuer date unverified'));

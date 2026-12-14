@@ -326,8 +326,7 @@ export function planningExposure(evidence,report,cardId,now,state=null){
  // Independently bound debit and credit possibilities; the report remains authoritative history.
  if(state&&Number.isSafeInteger(lower)&&Number.isFinite(asOf))for(const r of state.records){
   if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=asOf||Date.parse(r.occurred_at)>now)continue;
-  if(evidence.forwardScheduling&&isPosted(r)){lower+=r.amount_cents;upper+=r.amount_cents;}
-  else {if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;if(evidence.forwardScheduling)reason='Uncertain activity after balance checkpoint; refresh issuer balance';}
+  if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;
  }
  for(const g of evidence.residualGroups??[]){if(g.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}reserve+=g.count*(g.amount+FEE);for(let i=0;i<g.count;i++)events.push({lo:g.lo,hi:g.hi,date:null,amount:g.amount,kind:'uncertain',groupResidual:true,alternatives:g.alternatives,scenarioRank:i+1});}
  for(const e of entries){
@@ -413,7 +412,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
   if(capacity.available===null&&(otherCard||exposure.reason||fixedConflict))capacity.reason=exposure.reason??(otherCard?'Commitment funding ownership needs review':'Existing reservations may exceed modeled limits');
-  const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).hi<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||a.fingerprint.localeCompare(b.fingerprint)).slice(0,evidence.forwardScheduling?5:3);
+  const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||a.fingerprint.localeCompare(b.fingerprint)).slice(0,evidence.forwardScheduling?5:3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
   return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
@@ -498,9 +497,17 @@ function fixedCommitmentConflict(evidence,now,end){
 function forwardExposure(evidence,report,cardId,now,state){
  let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;const modeledOutcomes=[];
  const at=Date.parse(report.as_of),events=evidence.events.slice(),corroborated=[];
- if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at))for(const r of state.records){
-  if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)<=at||Date.parse(r.occurred_at)>now)continue;
-  if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;
+ if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at)){
+  const checkpointRows=evidence.forwardScheduling?state.records.filter(r=>r.card_id===cardId&&isMoney(r)&&r.occurred_at===report.as_of&&r.reported_balance_cents===report.balance&&r.evidence_status==='confirmed'):[];
+  const checkpointHi=checkpointRows.length?Math.max(...checkpointRows.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):at;
+  for(const r of state.records){
+   if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)>now||r.occurred_at===report.as_of)continue;
+   if(!evidence.forwardScheduling){if(Date.parse(r.occurred_at)<=at)continue;if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
+   const i=interval(r.occurred_at,r.timestamp_precision);
+   if(i.hi<=checkpointHi)continue;
+   if(i.lo<=checkpointHi||i.lo>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
+   lower+=r.amount_cents;upper+=r.amount_cents;
+  }
  }
  // Use the earliest possible time of the reported checkpoint, including
  // date-only precision. Equal-time order is not inferred. Later monetary

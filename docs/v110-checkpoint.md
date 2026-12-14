@@ -8,3 +8,5 @@ Candidate branch: candidate/v110-forward. Protected published main 92eda47b4419b
 - Target native P1/P2 forecast within ±1 Toronto calendar day; screenshots are private and not in CI. Test analogous synthetic cases, not claim native verification.
 ## Resume
 Inspect terminal exact candidate validation run; resolve demonstrated failures; inspect hosted visual evidence. G1–G5 acceptance before separately authorized publication. Rollback is unchanged protected source and Pages. No deployment, acquisition or private CI data.
+
+Initial hosted run [49335694082](https://github.com/dotsthewarlock/paypower/actions/runs/49335694082): 265/266 passed; active cash adjustment test failed (verified credit went only to upper bound). Correct active branch and retain historical adapter unchanged. Strengthen concurrent creation boundary, stale inventory and populated timeline checks before rerun.

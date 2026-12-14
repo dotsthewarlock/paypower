@@ -180,6 +180,20 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(p2.locator('#import-result')).to_contain_text('Workspace merged')
    assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
    p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
+   if VERSION=='1.1.0':
+    prior=[]
+    for i,(stamp,bal) in enumerate([('11-28-2026 10:00 AM (GMT)','CAD 305.85'),('12-01-2026 10:00 AM (GMT)','CAD 203.90'),('12-04-2026 10:00 AM (GMT)','CAD 101.95'),('12-06-2026 10:00 AM (GMT)','CAD 0.00')]):
+     prior.extend([obs(f'hp{i}','synthetic-a','Bill Payment','CAD -100.00',bal,stamp),obs(f'hf{i}','synthetic-a','Bill Payment','CAD -1.95',bal,stamp)])
+    upload(p2,{'format':'paypower.evidence.v1','coverage':[],'observations':prior});expect(p2.locator('#import-result')).to_contain_text('Imported 8')
+    p2.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
+    for width,theme in [(390,'light'),(1280,'dark')]:
+     p2.set_viewport_size({'width':width,'height':844});p2.emulate_media(color_scheme=theme)
+     tiles=p2.locator('#overview .bill-preview .posted-dates time');expect(tiles).to_have_count(5)
+     times=tiles.evaluate_all('(els)=>els.map(x=>x.dateTime)');assert times==sorted(times),times
+     expect(p2.locator('#overview .bill-preview .posted-dates svg')).to_have_count(0)
+     assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+     p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled')
+    print('V110_FULL_TIMELINE_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
