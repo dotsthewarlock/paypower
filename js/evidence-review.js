@@ -72,9 +72,6 @@ export function evidenceReview(bundle,view,handlers,page=0){
    if(rows.length===entries.length&&rows.length>1&&new Set(rows.map(o=>o.evidence_fingerprint)).size===1&&new Set(rows.map(o=>o.source.mailbox_key)).size===rows.length){
     const label=node('label',undefined,'check'),check=node('input');check.type='checkbox';label.append(check,node('span','Include this exact-content, cross-mailbox group in reviewed copy associations'));d.append(label);checks.push(check);exactCopyGroups.push(issue.related);
    }
-  }else if(issue.code==='exact_copy_decision_conflict'){
-   for(const id of issue.related.filter(id=>id!==issue.target))for(const o of groups.get(id)?.observations??[])d.append(sourceSummary(o));
-   d.append(node('p','Use Decision history below to review or reverse conflicting decisions.','muted'));
   }else if(issue.code==='unknown_card'){
    for(const c of view.data.cards.filter(c=>issue.related.includes(c.card_id)))d.append(button('Assign •'+c.card_last4+' · '+c.account_id,()=>handlers.onDecision('assign_card',issue.target,c.card_id,'Confirm physical card identity?')));
    d.append(button('Configure cards',()=>handlers.onConfigure()));
@@ -86,7 +83,7 @@ export function evidenceReview(bundle,view,handlers,page=0){
   }else if(['association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    for(const id of group?.anchors??[issue.target])for(const h of graph.heads.get('association:'+id)??[])d.append(button('Reverse association '+short(id),()=>handlers.onUndo(h.id)));
   }
-  if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','exact_copy_decision_conflict','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
+  if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    d.append(button('Exclude from financial projection',()=>handlers.onDecision('exclude',group.event_id,true,'Exclude this observation from financial calculations? Evidence is retained; reverse the decision to restore.')));
   }
   (issue.code==='possible_duplicate'?copies:outer).append(d);
@@ -97,18 +94,6 @@ export function evidenceReview(bundle,view,handlers,page=0){
   copies.prepend(node('h4','Review possible duplicate events'),node('p','Select reviewed exact-content cross-mailbox copies together. Other similarities require separate confirmation.','muted'),batch);
  }
  if(copies.children.length){if(!checks.length)copies.prepend(node('h4','Review possible duplicate events'));outer.append(copies)}
- if(view.autoCopyGroups?.length){
-  const copies=detail('Automatically consolidated exact copies · '+view.autoCopyGroups.length+' groups');
-  copies.id='automatic-copy-review';
-  copies.append(node('p','Identical evidence and email timestamps across mailboxes are counted once by policy. Original sources remain retained. Confirm distinct only if these are separate financial events.','muted'));
-  for(const g of view.autoCopyGroups){
-   const r=groups.get(g.root),entry=detail(compact(r.observations[0])+' · '+g.anchors.length+' sources');
-   for(const o of r.observations)entry.append(sourceSummary(o));
-   entry.append(button('Treat as distinct events',()=>handlers.onDistinct(g.roots)));
-   copies.append(entry);
-  }
-  outer.append(copies);
- }
  if(!view.issues.length)outer.append(node('p','No outstanding evidence review items.','muted'));
  const register=detail('Original evidence register · '+bundle.evidence.observations.length);
  register.dataset.disclosure='original-evidence';
