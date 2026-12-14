@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory() as tmp:
     page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.filter(d=>d.kind==='distinct').length===2",arg=KEY)
     for n in range(2):
      hist=page.locator('[data-disclosure="decision-history"]')
-     hist.locator('summary').first.click()
+     hist.evaluate("el=>{el.open=true}")
      hist.get_by_role('searchbox',name='Filter decision history').fill('distinct')
      entry=hist.locator('details').filter(has_text='current head').first
      entry.locator('summary').click()
