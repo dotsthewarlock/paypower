@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FACT_KEYS} from '../js/evidence.js';
 import {freshEvidenceWorkspace,importEvidencePackage,appendEvidenceDecision,appendEvidenceDecisions,mergeEvidenceWorkspaces,encodeEvidenceWorkspace,eventAnchor} from '../js/evidence-workspace.js';
-import {projectEvidenceWorkspace,observationFields} from '../js/evidence-projection.js';
+import {projectEvidenceWorkspace,observationFields,coversIncompleteSearch} from '../js/evidence-projection.js';
 import {extractEmailObservation,buildEvidencePackage} from '../js/evidence-extractor.js';
 import {normalize} from '../js/model.js';
 import {balances,prospectiveAccountEvents} from '../js/engine.js';
@@ -211,4 +211,38 @@ test('explicit reviewed distinct or association decisions override automatic sen
  let v=await projectEvidenceWorkspace(distinct);assert.equal(v.blocked,false);assert.equal(v.data.records.length,2);assert.equal(v.autoCopyGroups.length,0);
  const associated=await append(w,'associate',b,a,12);
  v=await projectEvidenceWorkspace(associated);assert.equal(v.blocked,false);assert.equal(v.data.records.length,1);assert.equal(v.data.records[0].fingerprint,a);assert.deepEqual(associated.evidence,w.evidence);
+});
+
+const recoveryFrom='2026-01-01T12:00:00.000Z',recoveryThrough='2026-05-01T12:00:00.000Z';
+const incompleteCoverage=(mail='synthetic-a',extra={})=>({provider:'gmail',mailbox_key:mail,from:recoveryFrom,through:recoveryThrough,folders:['mail'],search_complete:false,query:'newer_than:120d {paypower "pay power"} subject:"Cardholder Alert"',counts:{matched:0,retained:0,excluded:0,inaccessible:0,parse_failed:0},...extra});
+const completeCoverage=(c,extra={})=>{
+ const x={...c,search_complete:true,folders:['mail','spam','trash'],...extra};
+ return {...x,query:'in:anywhere {paypower "pay power"} subject:"Cardholder Alert" after:'+(Math.floor(Date.parse(x.from)/1000)-1)+' before:'+Math.ceil(Date.parse(x.through)/1000)};
+};
+test('bounded Gmail fixed query repairs all three incomplete histories, retains evidence and decisions',async()=>{
+ const initial=await withCard(reload),cs=['synthetic-a','synthetic-b','synthetic-c'].map(m=>incompleteCoverage(m));
+ const w=(await importEvidencePackage(initial,{...packet(),coverage:cs},{id:uid(3),at})).workspace;
+ let v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='incomplete_search'&&i.blocking).length,3);
+ const retry=cs.map(c=>completeCoverage(c)),next=(await importEvidencePackage(w,{...packet(),coverage:retry},{id:uid(4),at})).workspace;
+ v=await projectEvidenceWorkspace(next);assert.equal(v.blocked,false);assert.equal(v.issues.filter(i=>i.code==='incomplete_search'&&!i.blocking).length,3);
+ assert.equal(next.evidence.coverage.length,6);assert.deepEqual(next.evidence.observations,w.evidence.observations);assert.deepEqual(next.decisions,w.decisions);
+ assert.ok(v.data.coverage.every(c=>c.complete===false));assert.deepEqual(v.data.records,(await projectEvidenceWorkspace(w)).data.records);
+ const merged=(await mergeEvidenceWorkspaces(w,next)).workspace;assert.equal((await projectEvidenceWorkspace(merged)).blocked,false);
+});
+test('coverage equivalence refuses gaps, wrong scope, query drift and moving relative retries',()=>{
+ const c=incompleteCoverage(),x=completeCoverage(c);
+ assert.equal(coversIncompleteSearch(c,x),true);
+ assert.equal(coversIncompleteSearch(c,completeCoverage(c,{from:'2025-12-31T00:00:00.000Z',through:'2026-05-02T00:00:00.000Z'})),true);
+ for(const bad of [{...x,provider:'other'},{...x,mailbox_key:'synthetic-b'},{...x,folders:['spam']},{...x,search_complete:false},{...x,counts:{...x.counts,matched:1,inaccessible:1}},{...x,counts:{...x.counts,matched:1,parse_failed:1}},{...x,query:c.query},{...x,query:x.query.replace('subject:"Cardholder Alert"','subject:"Other"')},{...x,query:x.query+' OR anything'},{...x,query:x.query.replace('in:anywhere ','')},{...x,query:x.query.replace(/after:\d+/,'after:1790000000')},{...x,query:x.query.replace(/before:\d+/,'before:1')},completeCoverage(c,{from:'2026-01-02T12:00:00.000Z'}),completeCoverage(c,{through:'2026-04-30T12:00:00.000Z'})])assert.equal(coversIncompleteSearch(c,bad),false,JSON.stringify(bad));
+ assert.equal(coversIncompleteSearch({...c,through:'2026-04-30T12:00:00.000Z'},x),false);
+ const fixed={...x,search_complete:false};assert.equal(coversIncompleteSearch(fixed,x),true);
+ assert.equal(coversIncompleteSearch({...c,query:'unrecognized predicate'},{...x,query:'different predicate'}),false);
+ assert.equal(coversIncompleteSearch({...c,query:'literal predicate'},{...x,query:'literal predicate'}),true);
+});
+test('one complete mailbox retry cannot repair others or waive a distinct material review',async()=>{
+ const cs=['synthetic-a','synthetic-b','synthetic-c'].map(m=>incompleteCoverage(m));
+ const w=(await importEvidencePackage(freshEvidenceWorkspace(),{...packet(reload),coverage:[...cs,completeCoverage(cs[0])]},{id:uid(1),at})).workspace;
+ const v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='incomplete_search'&&i.blocking).length,2);
+ const next=(await importEvidencePackage(w,{...packet(),coverage:cs.slice(1).map(c=>completeCoverage(c))},{id:uid(2),at})).workspace;
+ const result=await projectEvidenceWorkspace(next);assert.equal(result.blocked,true);assert.equal(result.issues.filter(i=>i.code==='incomplete_search'&&i.blocking).length,0);assert.ok(result.issues.some(i=>i.code==='unknown_card'&&i.blocking));
 });

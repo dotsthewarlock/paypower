@@ -2,7 +2,12 @@
   "schema_version": 2,
   "project": "PayPower RWA",
   "current_release": "1.0.4",
-  "candidate": null,
+  "candidate": {
+    "version": "1.0.5",
+    "branch": "candidate/v105-coverage",
+    "status": "candidate_pending_hosted_acceptance",
+    "checkpoint": "docs/v105-checkpoint.md"
+  },
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -18,7 +23,7 @@
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
-    "checkpoint": "docs/v104-checkpoint.md",
+    "checkpoint": "docs/v105-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {
@@ -132,7 +137,7 @@
     "companion_implementation_and_permissions": "separate authorization",
     "automatic_sync": "hold",
     "container_security": "hold",
-    "publication": "v1.0.4 authorization consumed; later release requires separate scope and authority"
+    "publication": "v1.0.5 guarded public release authorized after G1–G5; G6 native recovery remains separately authorized"
   },
   "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
   "next": {

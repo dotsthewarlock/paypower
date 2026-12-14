@@ -52,9 +52,10 @@ export function onboardingActions(bundle,view,rows,{id=()=>crypto.randomUUID(),a
  return actions;
 }
 
-export function coverageSummary(bundle){
+export function coverageSummary(bundle,view){
  const entries=bundle.evidence.coverage;
  if(!entries.length)return 'No retrieval coverage recorded. Historical evidence is not certified.';
  const from=entries.map(c=>c.from).sort()[0],through=entries.map(c=>c.through).sort().at(-1),incomplete=entries.filter(c=>!c.search_complete).length;
- return 'Imported query scope: '+from.slice(0,10)+' to '+through.slice(0,10)+' UTC · '+entries.length+' query interval(s) · '+incomplete+' recorded incomplete. Gaps may remain; issuer history is not certified.';
+ const unresolved=view?view.issues.filter(x=>x.code==='incomplete_search'&&x.blocking).length:incomplete;
+ return 'Imported query scope: '+from.slice(0,10)+' to '+through.slice(0,10)+' UTC · '+entries.length+' query interval(s) · '+incomplete+' recorded incomplete · '+unresolved+' unresolved coverage issue(s). Gaps may remain; issuer history is not certified.';
 }
