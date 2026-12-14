@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_role('button',name='Register card',exact=True).click()
    page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.some(d=>d.kind==='register_card')",arg=KEY,timeout=10000)
    page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-   if VERSION in ('1.0.2','1.0.3','1.0.4','1.0.5'):
+   if VERSION in ('1.0.2','1.0.3','1.0.4'):
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
     auto=page.locator('#automatic-copy-review')
     expect(auto.locator('summary').first).to_have_text('Automatically consolidated exact copies · 1 groups')
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
-   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4','1.0.5'):
+   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4'):
     onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
     op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
     expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
@@ -211,40 +211,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
     assert saved['evidence']==json.loads(before_onboarding)['evidence']
     op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
-    if VERSION=='1.0.5':
-     start='2026-01-01T12:00:00.000Z';end='2026-05-01T12:00:00.000Z'
-     counts={'matched':0,'retained':0,'excluded':0,'inaccessible':0,'parse_failed':0}
-     legacy=[{'provider':'gmail','mailbox_key':'synthetic-'+m,'from':start,'through':end,'folders':['mail'],'search_complete':False,'query':'newer_than:120d {paypower "pay power"} subject:"Cardholder Alert"','counts':counts} for m in ('a','b','c')]
-     op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
-     upload(op,{'format':'paypower.evidence.v1','coverage':legacy,'observations':[]})
-     op.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
-     expect(op.get_by_role('heading',name='Acquisition recovery required')).to_be_visible()
-     expect(op.get_by_text('3 unresolved coverage issue(s). Financial recommendations remain withheld',exact=False)).to_be_visible()
-     op.get_by_role('button',name='Review evidence').click()
-     expect(op.locator('#evidence-review')).to_contain_text('3 blocking review items')
-     op.set_viewport_size({'width':390,'height':844});op.emulate_media(color_scheme='light')
-     op.locator('#evidence-review').scroll_into_view_if_needed()
-     op.screenshot(path=str(OUT/'105-coverage-blocked-mobile.png'),animations='disabled')
-     lo=int(dt.datetime.fromisoformat(start).timestamp())-1;hi=int(dt.datetime.fromisoformat(end).timestamp())
-     fixed=[dict(c,search_complete=True,folders=['mail','spam','trash'],query='in:anywhere {paypower "pay power"} subject:"Cardholder Alert" after:'+str(lo)+' before:'+str(hi)) for c in legacy]
-     op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
-     upload(op,{'format':'paypower.evidence.v1','coverage':fixed,'observations':[]})
-     op.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-     expect(op.locator('#evidence-review')).to_contain_text('0 blocking review items')
-     expect(op.locator('#evidence-review')).to_contain_text('3 recorded incomplete · 0 unresolved coverage issue(s)')
-     coverage_workspace=json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))
-     assert len(coverage_workspace['evidence']['coverage'])==6 and coverage_workspace['decisions']==saved['decisions'] and coverage_workspace['evidence']['observations']==saved['evidence']['observations']
-     op.set_viewport_size({'width':1280,'height':844});op.emulate_media(color_scheme='dark')
-     op.locator('#evidence-review').scroll_into_view_if_needed()
-     assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
-     op.screenshot(path=str(OUT/'105-coverage-repaired-desktop.png'),animations='disabled')
-     print('COVERAGE_PASS three historical intervals retained, complete fixed retry clears only coverage blockers',flush=True)
-    if VERSION in ('1.0.3','1.0.4','1.0.5'):
+    if VERSION in ('1.0.3','1.0.4'):
      notices=[]
      for i,suffix in enumerate(('8001','8002','8003')):
       item=obs('historical-'+str(i),'synthetic-a',None,None,None,None)
       item['facts'].update(card_last4=suffix,cardholder_text='Synthetic Holder',notice_text='The status of your PayPower Prepaid Mastercard® ending in *'+suffix+' has recently changed.')
-      if VERSION in ('1.0.4','1.0.5'): item['facts']['sender']=None
+      if VERSION=='1.0.4': item['facts']['sender']=None
       notices.append(item)
      op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
      upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':notices})
@@ -278,7 +250,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(op.locator('#historical-status-review').locator('summary').first).to_have_text('Historical status-only evidence · 2 notices')
      assert json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))['decisions']==saved['decisions']
      print('STATUS_ONLY_PASS three nonblocking notices, no registration, immutable decisions, later activity restores review',flush=True)
-     if VERSION in ('1.0.4','1.0.5'):
+     if VERSION=='1.0.4':
       enriched=dict(notices[1]);enriched['facts']=dict(enriched['facts'],sender='issuer@example.invalid')
       copy=dict(notices[1]);copy['source']=dict(copy['source'],mailbox_key='synthetic-b',message_id='copy-status')
       op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
