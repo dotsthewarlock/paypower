@@ -3,6 +3,7 @@ import {freshEvidenceWorkspace,parseEvidenceWorkspace,importEvidencePackage,merg
 import {openBrowserWorkspaceStore} from './evidence-persistence.js';
 import {projectEvidenceWorkspace,projectionBasis} from './evidence-projection.js';
 import {evidenceReview} from './evidence-review.js';
+import {onboardingCandidates,onboardingActions,coverageSummary} from './onboarding.js';
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
@@ -100,21 +101,30 @@ function go(next,anchor=null,card=null){
  if(card)upcomingCard=card;section=next;
  for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
  render();window.scrollTo(0,0);
- if(anchor){const target=byId(anchor);if(target){const d=target.closest('details');if(d)d.open=true;target.scrollIntoView({block:'start'});d?.querySelector('summary')?.focus({preventScroll:true})}}
+ if(anchor){const target=byId(anchor);if(target){const d=target.closest('details');if(d)d.open=true;target.scrollIntoView({block:'start'});(d?.querySelector('summary')??target).focus({preventScroll:true})}}
 }
 const btn=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b};
 function reviewHandlers(){return {
  onDecision:(kind,target,value,confirmation)=>performDecision(kind,target,value,confirmation),
  onConflict:(d,heads)=>{if(!window.confirm('Use this reviewed decision and retain the competing revision history?'))return;return mutate(async()=>{await persist(w=>appendEvidenceDecisions(w,[{kind:d.kind,target:d.stream.split(':')[1],stream:d.stream,value:d.value,expectedHeads:heads}]));notify('Decision conflict resolved.','success')},'Decision not saved: ')},
  onAssociate:groups=>associateGroups(groups,false),onDistinct:ids=>associateGroups([ids],true),onUndo:reverse,
- onConfigure:()=>go('workspace','management'),onPage:p=>{evidencePage=p;render();byId('evidence-review')?.scrollIntoView({block:'start'})}
+ onRegisterBatch:registerBatch,onMessage:m=>notify(m,'warning'),onConfigure:()=>go('workspace','management'),onPage:p=>{evidencePage=p;render();byId('evidence-review')?.scrollIntoView({block:'start'})}
 }}
 function render(){
  const now=Date.now(),root=byId(section),memory=rememberInteraction(root),blocked=view.blocked||stale||storageFault;
  let evaluation=null;
  try{
   if(['overview','reload','planner'].includes(section)&&blocked){
-   const box=node('div',undefined,'card');box.append(node('h2',stale?'Workspace changed':storageFault?'Workspace unavailable':'Review required','page-title'),node('p',stale?'Reload to view the latest committed workspace.':storageFault?'Stored data could not be validated; no financial recommendations are available.':view.issues.filter(x=>x.blocking).length+' material evidence or decision issues must be reviewed before financial recommendations.','warn'),btn('Review evidence',()=>go('records','evidence-review')),btn('Profiles and cards',()=>go('workspace','management')));root.replaceChildren(box);
+   const box=node('div',undefined,'card');box.append(node('h2',stale?'Workspace changed':storageFault?'Workspace unavailable':'Review required','page-title'),node('p',stale?'Reload to view the latest committed workspace.':storageFault?'Stored data could not be validated; no financial recommendations are available.':view.issues.filter(x=>x.blocking).length+' material evidence or decision issues must be reviewed before financial recommendations.','warn'),btn('Review evidence',()=>go('records','evidence-review')),btn('Profiles and cards',()=>go('workspace','management')));const candidates=!stale&&!storageFault?onboardingCandidates(bundle,view):[];
+   if(candidates.length){const action=btn('Confirm '+candidates.length+' candidate cards',()=>go('records','card-onboarding'));action.className='primary';box.replaceChildren(node('h2','Set up your workspace','page-title'),node('p',bundle.evidence.observations.length+' observations retained · '+candidates.length+' candidate card suffixes','muted'),node('p','Confirm your cards first, then review possible duplicate events and remaining evidence. Financial recommendations remain withheld.','warn'),node('p',coverageSummary(bundle),'muted'),action,btn('Review evidence',()=>go('records','evidence-review')),btn('Profiles and cards',()=>go('workspace','management')))}
+   else if(!stale&&!storageFault&&view.issues.some(x=>x.code==='possible_duplicate')){
+    const count=view.issues.filter(x=>x.code==='possible_duplicate').length,action=btn('Review '+count+' possible duplicate group(s)',()=>go('records','duplicate-review'));action.className='primary';
+    box.append(node('p',coverageSummary(bundle),'muted'),action);
+   }
+   root.replaceChildren(box);
+  }else if(section==='overview'&&!bundle.evidence.observations.length&&!bundle.decisions.length){
+   const box=node('div',undefined,'card'),action=btn('Import evidence or workspace backup',()=>{go('workspace');file.focus();file.scrollIntoView({block:'center'})});action.className='primary';
+   box.append(node('h2','Start your workspace','page-title'),node('p','Import evidence JSON or ZIP, or merge a private workspace backup. Confirm cards and review evidence before planning.','muted'),action,btn('Profiles and cards',()=>go('workspace','management')));root.replaceChildren(box);
   }else if(section==='overview'||section==='reload'||section==='planner'){
    evaluation=createAccountEvaluation(view.data,now);
    if(section==='overview')renderDashboard(root,view,go,view.settings,saveSettings,now,evaluation);
@@ -155,6 +165,16 @@ async function mutate(operation,prefix){
  busy=true;syncControls();
  try{await operation()}catch(e){if(/Workspace changed/.test(e.message))stale=true;if(prefix.startsWith('Import'))importFeedback(prefix+e.message,'warning');else notify(prefix+e.message,'error');if(stale)render()}
  finally{busy=false;syncControls()}
+}
+function registerBatch(rows){
+ if(!window.confirm('Register '+rows.length+' reviewed physical card(s) and selected profiles? Original evidence remains unchanged.'))return;
+ return mutate(async()=>{
+  await persist(w=>appendEvidenceDecisions(w,onboardingActions(w,view,rows).map(a=>reviewedAction(w,a.kind,a.target,a.value))),p=>{
+   if(p.issues.some(x=>['card_identity_review','card_identity_conflict','profile_card_conflict'].includes(x.code)&&!view.issues.some(y=>y.code===x.code&&y.target===x.target)))throw Error('New card identity conflict; review before registering');
+  });
+  notify('Confirmed cards registered; review remaining evidence.','success');
+  const target=byId('card-onboarding')??byId('duplicate-review')??byId('evidence-review');if(target){target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start'})}
+ },'Registration not saved: ');
 }
 function performDecision(kind,target,value,confirmation=null){
  if(confirmation&&!window.confirm(confirmation))return;
