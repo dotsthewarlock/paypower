@@ -24,6 +24,7 @@ function registrationPanel(view,handlers,candidates){
  for(const g of candidates){
   const fieldset=node('fieldset',undefined,'onboarding-candidate');fieldset.append(node('legend','Card •'+g.suffix+' · '+g.count+' observations'));
   if(g.names.length)fieldset.append(node('p','Observed cardholder: '+g.names.join(' / '),'muted'));
+  if(view.historicalReasons?.has(g.suffix))fieldset.append(node('p','Historical reconciliation withheld: '+view.historicalReasons.get(g.suffix).join('; ')+'.','muted'));
   const wrap=(label,input)=>{const l=node('label',label);l.append(input);return l};
   const select=(options,label)=>{const s=node('select');s.setAttribute('aria-label',label+' '+g.suffix);for(const [value,label] of options){const o=node('option',label);o.value=value;s.append(o)}return s};
   const profile=select([['','Choose profile'],['new','Create new local profile'],...view.profiles.filter(p=>!p.archived).map(p=>[p.id,p.label])],'Profile for card');
@@ -74,6 +75,9 @@ export function evidenceReview(bundle,view,handlers,page=0){
    if(rows.length===entries.length&&rows.length>1&&new Set(rows.map(o=>o.evidence_fingerprint)).size===1&&new Set(rows.map(o=>o.source.mailbox_key)).size===rows.length){
     const label=node('label',undefined,'check'),check=node('input');check.type='checkbox';label.append(check,node('span','Include this exact-content, cross-mailbox group in reviewed copy associations'));d.append(label);checks.push(check);exactCopyGroups.push(issue.related);
    }
+  }else if(issue.code==='copy_sender_conflict'){
+   for(const id of issue.related.filter(id=>id!==issue.target))for(const o of groups.get(id)?.observations??[])d.append(sourceSummary(o));
+   d.append(node('p','Known sender disagreement requires explicit review; missing sender is not proof of equivalence.','muted'),button('Confirm all are distinct events',()=>handlers.onDistinct(issue.related)),button('Associate reviewed copies',()=>handlers.onAssociate([issue.related])));
   }else if(issue.code==='exact_copy_decision_conflict'){
    for(const id of issue.related.filter(id=>id!==issue.target))for(const o of groups.get(id)?.observations??[])d.append(sourceSummary(o));
    d.append(node('p','Use Decision history below to review or reverse conflicting decisions.','muted'));
@@ -88,7 +92,7 @@ export function evidenceReview(bundle,view,handlers,page=0){
   }else if(['association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    for(const id of group?.anchors??[issue.target])for(const h of graph.heads.get('association:'+id)??[])d.append(button('Reverse association '+short(id),()=>handlers.onUndo(h.id)));
   }
-  if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','exact_copy_decision_conflict','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
+  if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','copy_sender_conflict','exact_copy_decision_conflict','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    d.append(button('Exclude from financial projection',()=>handlers.onDecision('exclude',group.event_id,true,'Exclude this observation from financial calculations? Evidence is retained; reverse the decision to restore.')));
   }
   (issue.code==='possible_duplicate'?copies:issue.code==='historical_status_only'?historical:outer).append(d);
@@ -103,10 +107,16 @@ export function evidenceReview(bundle,view,handlers,page=0){
   historical.append(button('Configure cards',()=>handlers.onConfigure()));
   outer.append(historical);
  }
+ if(view.enrichedSources?.length){
+  const metadata=detail('Automatically reconciled sender metadata · '+view.enrichedSources.length+' sources');
+  metadata.id='sender-enrichment-review';
+  metadata.append(node('p','All other retained facts match. The populated sender representation is preferred; every original remains in the evidence register.','muted'));
+  outer.append(metadata);
+ }
  if(view.autoCopyGroups?.length){
   const copies=detail('Automatically consolidated exact copies · '+view.autoCopyGroups.length+' groups');
   copies.id='automatic-copy-review';
-  copies.append(node('p','Identical evidence and email timestamps across mailboxes are counted once by policy. Original sources remain retained. Confirm distinct only if these are separate financial events.','muted'));
+  copies.append(node('p','Exact retained facts and email timestamps with compatible sender metadata across mailboxes are counted once by policy. Original sources remain retained. Confirm distinct only if these are separate financial events.','muted'));
   for(const g of view.autoCopyGroups){
    const r=groups.get(g.root),entry=detail(compact(r.observations[0])+' · '+g.anchors.length+' sources');
    for(const o of r.observations)entry.append(sourceSummary(o));
