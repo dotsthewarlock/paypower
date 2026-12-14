@@ -1,0 +1,34 @@
+name: v1.0.2 closure consistency (no deployment)
+on:
+  push:
+    branches: ['verify/paypower-v102-closure']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check documentation-only successor and runtime identity
+        run: |
+          git diff --name-only 79659228964c66a11cee2b57f553da3df8042e3f HEAD
+          node --test tests/foundation-architecture.test.js
+          node tools/build-pwa.mjs --out "$RUNNER_TEMP/pp102-closure"
+          node --input-type=module - <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const m=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/pp102-closure/manifest.json','utf8'));
+          assert.equal(m.release,'0e467dfdf069fdf98f63a4f8a4e3da5207acd0d256c2b90e64ec2a43c445213a');
+          assert.equal(Object.keys(m.assets).length,32);
+          const r=JSON.parse(readFileSync('docs/roadmap.json','utf8'));
+          assert.equal(r.current_release,'1.0.2');assert.equal(r.exact_copy_v102.status,'published_live_verified');assert.deepEqual(r.exact_copy_v102.open_gates,[]);assert.equal(r.exact_copy_v102.publication_authorized_conditionally,false);
+          console.log('CLOSURE_PASS unchanged accepted runtime and current release authority');
+          JS
