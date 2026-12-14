@@ -5,7 +5,7 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('AI-first orientation and active runtime inventory',()=>{
  const roadmap=JSON.parse(read('docs/roadmap.json')), inventory=read('docs/architecture.md'), agents=read('AGENTS.md'), history=read('docs/history.md');
  assert.equal(roadmap.persistence.technology,'localStorage');assert.equal(roadmap.persistence.storage_technology_refactor_planned,false);
- assert.match(roadmap.current_release,/^\d+\.\d+\.\d+$/);assert.equal(roadmap.evidence_first_v100.published,true);assert.ok([roadmap.evidence_first_v100,roadmap.onboarding_v101,roadmap.exact_copy_v102].some(r=>r?.published===true&&r.version===roadmap.current_release));assert.equal(roadmap.acquisition_lifecycle.core.producer_runtime_dependency,false);
+ assert.match(roadmap.current_release,/^\d+\.\d+\.\d+$/);assert.equal(roadmap.evidence_first_v100.published,true);assert.ok([roadmap.evidence_first_v100,roadmap.onboarding_v101,roadmap.exact_copy_v102,roadmap.status_only_v103].some(r=>r?.published===true&&r.version===roadmap.current_release));assert.equal(roadmap.acquisition_lifecycle.core.producer_runtime_dependency,false);
  for(const p of ['docs/roadmap.json','docs/architecture.md',roadmap.development.checkpoint,'docs/history.md'])assert.ok(agents.includes(p),p);
  assert.match(history,/non-normative/);assert.match(history,/Historical source/);
  const assets=JSON.parse(read('tools/pwa-assets.json'));

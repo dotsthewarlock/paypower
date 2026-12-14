@@ -13,6 +13,10 @@ Accepted source 567cb289545d4945ca2d38fca9f5fd4f9647b6bd; accepted Pages 5626293
 
 The [v1.0.1 checkpoint](v101-checkpoint.md) owns exact historical recovery references. Restore the v1.0.0 protected source and Pages trees with separately authorized expected-head forward recovery commits. Both versions share the existing evidence workspace contract; code rollback is not decision or data rollback. Preserve old namespaces, native waiting, and private backups.
 
-## Current v1.0.2 recovery
+## Historical v1.0.2 recovery
 
 The [v1.0.2 checkpoint](v102-checkpoint.md) owns exact recovery identities and constraints. Source and Pages restore the protected v1.0.1 trees by separately authorized expected-head forward recovery. The workspace format and key are unchanged; original evidence and explicit decisions remain intact. Code rollback does not undo workspace decisions. Do not clear site data.
+
+## Current v1.0.3 recovery
+
+The [v1.0.3 checkpoint](v103-checkpoint.md) owns exact recovery identities and constraints. Source and Pages restore the protected v1.0.2 trees by separately authorized expected-head forward recovery. Workspace format and key unchanged; original evidence and explicit decisions remain intact. Code rollback does not undo workspace decisions. Do not clear site data.
