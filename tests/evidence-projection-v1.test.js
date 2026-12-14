@@ -167,7 +167,7 @@ test('compatible same-source sender enrichment and cross-mailbox copies preserve
  assert.equal(v.review[0].observations.find(o=>o.source.message_id==='a').facts.sender,'issuer@example.invalid');
  assert.equal(w.evidence.observations.length,3);assert.equal(encodeEvidenceWorkspace(w),before);
  const reversed=await withCard(rich,b,a);assert.deepEqual((await projectEvidenceWorkspace(reversed)).data.records,v.data.records);
- const old=await withCard(a,b);const merged=(await mergeEvidenceWorkspaces(old,w)).workspace;assert.deepEqual((await projectEvidenceWorkspace(merged)).data.records,v.data.records);
+ const old=await withCard(a,b);const advanced=(await importEvidencePackage(old,packet(rich),{id:uid(4),at})).workspace;const merged=(await mergeEvidenceWorkspaces(old,advanced)).workspace;assert.deepEqual((await projectEvidenceWorkspace(merged)).data.records,v.data.records);
  const original=(await projectEvidenceWorkspace(old)).data.records[0].fingerprint;assert.equal(v.data.records[0].fingerprint,original);
 });
 test('explicit representation selection wins and reversal returns to safe enrichment',async()=>{
@@ -202,4 +202,13 @@ test('incomplete acquisition is not repaired by compatible sender enrichment',as
  const coverage={provider:'gmail',mailbox_key:'synthetic-a',from:'2026-05-01T00:00:00.000Z',through:at,folders:['mail'],query:'synthetic',search_complete:false,counts:{matched:0,retained:0,excluded:0,inaccessible:0,parse_failed:0}};
  const x=(await importEvidencePackage(w,{...packet(),coverage:[coverage]},{id:uid(3),at})).workspace,v=await projectEvidenceWorkspace(x);
  assert.equal(v.enrichedSources.length,1);assert.equal(v.blocked,true);assert.ok(v.issues.some(i=>i.code==='incomplete_search'&&i.blocking));
+});
+
+test('explicit reviewed distinct or association decisions override automatic sender conflict without changing evidence',async()=>{
+ const w=await withCard(exact('a'),exact('b','synthetic-b',{sender:'other@example.invalid'}));
+ const a=await event(w,'a'),b=await event(w,'b','synthetic-b');
+ const distinct=await appendEvidenceDecisions(w,[a,b].map((target,i)=>({kind:'distinct',target,value:true,id:uid(10+i),at})));
+ let v=await projectEvidenceWorkspace(distinct);assert.equal(v.blocked,false);assert.equal(v.data.records.length,2);assert.equal(v.autoCopyGroups.length,0);
+ const associated=await append(w,'associate',b,a,12);
+ v=await projectEvidenceWorkspace(associated);assert.equal(v.blocked,false);assert.equal(v.data.records.length,1);assert.equal(v.data.records[0].fingerprint,a);assert.deepEqual(associated.evidence,w.evidence);
 });

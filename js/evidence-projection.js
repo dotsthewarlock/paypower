@@ -133,13 +133,14 @@ export async function projectEvidenceWorkspace(w){
   const all=rawCohorts.get(key);
   // Check every retained representation, including unresolved and explicitly selected alternatives.
   if(rows.length<2||rows.some(({id,o})=>!alias.has(id)||o.facts.email_timestamp===null))continue;
+  const roots=[...new Set(rows.map(({id})=>alias.get(id)))].sort(cmp);
+  if(roots.length<2)continue;
   if(!compatibleSenders(all)){
-   issue('copy_sender_conflict',rows[0].id,'Matching content has contradictory known senders; automatic association withheld',true,rows.map(r=>r.id));continue;
+   if(!roots.every(root=>manualMembers.get(root).some(id=>active.get('distinct:'+id)?.value===true)))issue('copy_sender_conflict',roots[0],'Matching content has contradictory known senders; automatic association withheld',true,roots);
+   continue;
   }
   if(all.some(o=>!safeSources.has(o.source_id)))continue;
   if(new Set(rows.map(({o})=>o.source.mailbox_key)).size!==rows.length)continue;
-  const roots=[...new Set(rows.map(({id})=>alias.get(id)))].sort(cmp);
-  if(roots.length<2)continue;
   const ids=roots.flatMap(root=>manualMembers.get(root)??[]);
   if(ids.length!==rows.length||ids.some(id=>!selected.has(id)||contentKey(selected.get(id))!==key||conflictTargets.has(id)||active.get('distinct:'+id)?.value===true||graph.heads.has('association:'+id)&&!active.has('association:'+id)))continue;
   const manualRoots=roots.filter(root=>manualMembers.get(root).length>1);
@@ -213,7 +214,7 @@ export async function projectEvidenceWorkspace(w){
   }
   const candidates=cards.filter(c=>c.card_last4===raw.card_last4),assigned=decisions.assignment.value;
   const card=assigned===null?(candidates.length===1?candidates[0]:null):cardMap.get(assigned);
-  if(!card||card.card_last4!==raw.card_last4){issue('unknown_card',root,'Register or explicitly assign the matching physical card',true,candidates.map(c=>c.card_id));continue}
+  if(!card||card.card_last4!==raw.card_last4){issue('unknown_card',root,'Register or explicitly assign the matching physical card'+(historicalReasons.has(raw.card_last4)?'. Historical reconciliation withheld: '+historicalReasons.get(raw.card_last4).join('; '):''),true,candidates.map(c=>c.card_id));continue}
   const type=decisions.classification.value??raw.type;
   if(!type){issue('unclassified',root,'Unrecognized financial description requires review');continue}
   provisional.push({...raw,id:root,ids,type,card_id:card.card_id,evidence_status:'confirmed',scheduled_at:null,scheduled_precision:null,distinct:decisions.distinct.value===true});

@@ -77,7 +77,7 @@ export function evidenceReview(bundle,view,handlers,page=0){
    }
   }else if(issue.code==='copy_sender_conflict'){
    for(const id of issue.related.filter(id=>id!==issue.target))for(const o of groups.get(id)?.observations??[])d.append(sourceSummary(o));
-   d.append(node('p','Known sender disagreement requires explicit review; missing sender is not proof of equivalence.','muted'));
+   d.append(node('p','Known sender disagreement requires explicit review; missing sender is not proof of equivalence.','muted'),button('Confirm all are distinct events',()=>handlers.onDistinct(issue.related)),button('Associate reviewed copies',()=>handlers.onAssociate([issue.related])));
   }else if(issue.code==='exact_copy_decision_conflict'){
    for(const id of issue.related.filter(id=>id!==issue.target))for(const o of groups.get(id)?.observations??[])d.append(sourceSummary(o));
    d.append(node('p','Use Decision history below to review or reverse conflicting decisions.','muted'));
