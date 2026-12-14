@@ -9,6 +9,10 @@ Historical recovery records: [exact archive](https://github.com/dotsthewarlock/p
 
 Accepted source 567cb289545d4945ca2d38fca9f5fd4f9647b6bd; accepted Pages 562629391484d52e4ff65f63633f30b3c4c48a22. Exact previous source tree 767e232818fffcff59e15bb02c5867c01bf9d401 and Pages tree 4b8b7f33ebc4047e584f1ac49e51689b934b08ac. Source recovery branch [rollback/paypower-v100-foundation-source](https://github.com/dotsthewarlock/paypower/tree/rollback/paypower-v100-foundation-source); Pages recovery commit [48f4d31](https://github.com/dotsthewarlock/paypower/commit/48f4d31efbcf0f4ca6d6e49314bce27dcb5b49fe). Reverify the rollback parent against actual current ref (including documentation successors) and exact target tree before any separately authorized guarded rollback. If head advanced, prepare a new forward rollback commit; never force over unrelated changes. Older runtime cannot read v1 workspace; both namespaces remain intact. Public verification and current release identities are in checkpoint/roadmap.
 
-## Current v1.0.1 recovery
+## Historical v1.0.1 recovery
 
-The [v1.0.1 checkpoint](v101-checkpoint.md) owns exact current recovery references. Restore the v1.0.0 protected source and Pages trees with separately authorized expected-head forward recovery commits. Both versions share the existing evidence workspace contract; code rollback is not decision or data rollback. Preserve old namespaces, native waiting, and private backups.
+The [v1.0.1 checkpoint](v101-checkpoint.md) owns exact historical recovery references. Restore the v1.0.0 protected source and Pages trees with separately authorized expected-head forward recovery commits. Both versions share the existing evidence workspace contract; code rollback is not decision or data rollback. Preserve old namespaces, native waiting, and private backups.
+
+## Current v1.0.2 recovery
+
+The [v1.0.2 checkpoint](v102-checkpoint.md) owns exact recovery identities and constraints. Source and Pages restore the protected v1.0.1 trees by separately authorized expected-head forward recovery. The workspace format and key are unchanged; original evidence and explicit decisions remain intact. Code rollback does not undo workspace decisions. Do not clear site data.
