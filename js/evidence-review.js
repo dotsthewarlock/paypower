@@ -1,5 +1,6 @@
 import {node} from './views.js';
 import {decisionGraph} from './evidence-workspace.js';
+import {onboardingCandidates,CARD_STATUSES} from './onboarding.js';
 const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b};
 const detail=(label)=>{const d=node('details',undefined,'notice-item');d.append(node('summary',label));return d};
 const compact=o=>[o.facts.card_last4===null?'No suffix':'•'+o.facts.card_last4,o.facts.transaction_description_text??'Issuer notice',o.facts.transaction_amount_text??'',o.facts.transaction_datetime_text??o.facts.email_timestamp??''].filter(Boolean).join(' · ');
@@ -16,14 +17,45 @@ function classifyControl(eventId,choices,handlers){
  for(const t of choices){const o=node('option',t.replaceAll('_',' '));o.value=t;select.append(o)}
  const actions=node('div',undefined,'actions');actions.append(select,button('Save classification',()=>{if(select.value)handlers.onDecision('classify',eventId,select.value,'Confirm the reviewed financial classification?')}));return actions;
 }
+function registrationPanel(view,handlers,candidates){
+ const panel=node('section',undefined,'onboarding-panel');panel.id='card-onboarding';
+ panel.append(node('h4','Confirm your cards'),node('p',candidates.length+' candidate card suffixes · '+candidates.reduce((n,g)=>n+g.count,0)+' source observations','muted'),node('p','Confirm physical identity and ownership from your own records. Observed names are not verified ownership. Status and reloadability may remain unknown.','muted'));
+ const form=node('form',undefined,'onboarding-form'),readers=[];
+ for(const g of candidates){
+  const fieldset=node('fieldset',undefined,'onboarding-candidate');fieldset.append(node('legend','Card •'+g.suffix+' · '+g.count+' observations'));
+  if(g.names.length)fieldset.append(node('p','Observed cardholder: '+g.names.join(' / '),'muted'));
+  const wrap=(label,input)=>{const l=node('label',label);l.append(input);return l};
+  const select=(options,label)=>{const s=node('select');s.setAttribute('aria-label',label+' '+g.suffix);for(const [value,label] of options){const o=node('option',label);o.value=value;s.append(o)}return s};
+  const profile=select([['','Choose profile'],['new','Create new local profile'],...view.profiles.filter(p=>!p.archived).map(p=>[p.id,p.label])],'Profile for card');
+  const label=node('input');label.maxLength=48;label.setAttribute('aria-label','New profile label '+g.suffix);
+  const labelField=wrap('New local profile label',label);labelField.hidden=true;
+  const status=select(CARD_STATUSES.map(s=>[s,s]),'Status for card');status.value='unknown';
+  const reload=select([['unknown','Unknown'],['true','Reloadable'],['false','Non-reloadable']],'Reloadability for card');
+  const confirm=node('input');confirm.type='checkbox';confirm.setAttribute('aria-label','Confirm card '+g.suffix);
+  const check=node('label',undefined,'check');check.append(confirm,node('span','Confirm this physical card and profile'));
+  const fields=node('div',undefined,'onboarding-fields');fields.append(wrap('Profile',profile),labelField,wrap('Lifecycle status',status),wrap('Reloadability',reload));
+  const update=()=>{labelField.hidden=profile.value!=='new';label.required=confirm.checked&&profile.value==='new';profile.required=confirm.checked};
+  profile.addEventListener('change',update);confirm.addEventListener('change',update);
+  fieldset.append(fields,check);form.append(fieldset);
+  readers.push(()=>confirm.checked?{suffix:g.suffix,targets:g.targets,confirmed:true,profile:profile.value,label:label.value,status:status.value,reloadable:reload.value==='unknown'?null:reload.value==='true'}:null);
+ }
+ const actions=node('div',undefined,'actions'),save=node('button','Register confirmed cards','primary');save.type='submit';actions.append(save);form.append(actions);
+ form.addEventListener('submit',e=>{e.preventDefault();const rows=readers.map(read=>read()).filter(Boolean);if(!rows.length){handlers.onMessage('Confirm at least one candidate card.');return}handlers.onRegisterBatch(rows)});
+ panel.append(form);return panel;
+}
+
 export function evidenceReview(bundle,view,handlers,page=0){
  const outer=node('div',undefined,'card evidence-review'),graph=decisionGraph(bundle.decisions),blocking=view.issues.filter(x=>x.blocking),groups=new Map(view.review.map(r=>[r.event_id,r]));
  outer.id='evidence-review';
  outer.append(node('h3','Evidence review'),node('p',bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+blocking.length+' blocking review items','muted'));
  if(blocking.length)outer.append(node('p','Financial recommendations are withheld until material evidence and decision conflicts are reviewed. Original email evidence is retained.','warn'));
- const exactCopyGroups=[],checks=[];
+ const candidates=onboardingCandidates(bundle,view),grouped=new Set(candidates.flatMap(g=>g.targets));
+ if(candidates.length)outer.append(registrationPanel(view,handlers,candidates));
+ const exactCopyGroups=[],checks=[],copies=node('section',undefined,'onboarding-panel');
  for(const issue of view.issues){
-  const d=detail((issue.blocking?'Review · ':'Notice · ')+issue.code.replaceAll('_',' ')+' · '+short(issue.target));
+  if(issue.code==='unknown_card'&&grouped.has(issue.target))continue;
+  const first=groups.get(issue.target)?.observations[0];
+  const d=detail((issue.blocking?'Review · ':'Notice · ')+issue.code.replaceAll('_',' ')+(first?' · '+compact(first):' · '+short(issue.target)));
   d.append(node('p',issue.message));
   const group=groups.get(issue.target);
   if(group)for(const o of group.observations)d.append(sourceSummary(o));
@@ -53,13 +85,14 @@ export function evidenceReview(bundle,view,handlers,page=0){
   if(group&&issue.blocking&&!['source_conflict','decision_conflict','possible_duplicate','association_cycle','association_incompatible','association_incomplete','alias_decision_conflict'].includes(issue.code)){
    d.append(button('Exclude from financial projection',()=>handlers.onDecision('exclude',group.event_id,true,'Exclude this observation from financial calculations? Evidence is retained; reverse the decision to restore.')));
   }
-  outer.append(d);
+  (issue.code==='possible_duplicate'?copies:outer).append(d);
  }
  if(checks.length){
   const batch=node('div',undefined,'actions');
   batch.append(button('Select all '+checks.length+' exact-copy candidates',()=>checks.forEach(c=>{c.checked=true})),button('Confirm selected reviewed copies',()=>{const selected=exactCopyGroups.filter((_,i)=>checks[i].checked);if(selected.length)handlers.onAssociate(selected)}));
-  outer.append(batch);
+  copies.prepend(node('h4','Review possible duplicate events'),node('p','Select reviewed exact-content cross-mailbox copies together. Other similarities require separate confirmation.','muted'),batch);
  }
+ if(copies.children.length){if(!checks.length)copies.prepend(node('h4','Review possible duplicate events'));outer.append(copies)}
  if(!view.issues.length)outer.append(node('p','No outstanding evidence review items.','muted'));
  const register=detail('Original evidence register · '+bundle.evidence.observations.length);
  register.dataset.disclosure='original-evidence';

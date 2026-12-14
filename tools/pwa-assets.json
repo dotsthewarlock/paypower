@@ -15,6 +15,7 @@
   "js/evidence-persistence.js",
   "js/evidence-projection.js",
   "js/evidence-review.js",
+  "js/onboarding.js",
   "js/evidence-workspace.js",
   "js/evidence.js",
   "js/financial-model.js",

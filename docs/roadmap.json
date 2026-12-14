@@ -14,7 +14,7 @@
     "historical_migration_required": false
   },
   "development": {
-    "standard": "https://github.com/dotsthewarlock/labs-library/blob/990e775ceb1810f94921fe6c2fe01a72824b000e/workflow/STANDARD.md",
+    "standard": "https://github.com/dotsthewarlock/labs-library/blob/1dc958791239b14f28c21866e979538ff08b1001/workflow/STANDARD.md",
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
@@ -140,5 +140,21 @@
     "action": "SPEC",
     "authorization": "read-only until separate explicit GO",
     "core_dependency": false
+  },
+  "onboarding_v101": {
+    "version": "1.0.1",
+    "status": "candidate_pending_hosted_acceptance",
+    "protected_main": "0e072195bda2db111beac70c4efaa0781dfc524c",
+    "protected_pages": "562629391484d52e4ff65f63633f30b3c4c48a22",
+    "checkpoint": "docs/v101-checkpoint.md",
+    "open_gates": [
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G6",
+      "G7"
+    ],
+    "publication_authorized_conditionally": true
   }
 }
