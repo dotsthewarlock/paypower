@@ -1,16 +1,12 @@
 // Derived engine inputs only. Never writes evidence, identities or decisions.
 import {workspaceAnchors,decisionGraph} from './evidence-workspace.js';
-import {evidenceHash,FACT_KEYS} from './evidence.js';
+import {evidenceHash} from './evidence.js';
 import {empty,projectRecord,isPosted,isPending} from './financial-model.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
 import {defaults,validateSettings} from './settings-model.js';
 const cmp=(a,b)=>a<b?-1:a>b?1:0;
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fail=m=>{throw Error(m)};
-// Transient comparison only: persisted evidence fingerprints stay exact.
-const contentKey=o=>JSON.stringify(FACT_KEYS.filter(k=>k!=='sender').map(k=>o.facts[k]));
-const compatibleSenders=rows=>new Set(rows.map(o=>o.facts.sender).filter(s=>s!==null)).size<=1;
-const compatibleRepresentations=rows=>new Set(rows.map(contentKey)).size===1&&compatibleSenders(rows);
 const D=86400000;
 const fee=FINANCIAL_LIMITS.bill_pay.fee_cents;
 const descTypes={'Retail Agent Load':'reload','Bill Payment':'bill_candidate','Account Maintenance':'maintenance_fee','POS Purchase':'purchase','Reissue Card':'reissue_transfer','Acquirer Charges':'acquirer_candidate'};
@@ -79,17 +75,13 @@ export async function projectEvidenceWorkspace(w){
  const {bySource,events}=await workspaceAnchors(w);
  const sourceGroups=new Map();
  for(const o of w.evidence.observations){const a=sourceGroups.get(o.source_id)??[];a.push(o);sourceGroups.set(o.source_id,a)}
- const selected=new Map(),enrichedSources=[],safeSources=new Set(),rawCohorts=new Map();
- const conflictTargets=new Set(graph.conflicts.map(c=>c.stream.split(':')[1]));
+ const selected=new Map();
  for(const [sourceId,rows] of sourceGroups){
-  const choice=active.get('representation:'+sourceId)?.value,compatible=compatibleRepresentations(rows);
-  const o=choice?rows.find(x=>x.evidence_fingerprint===choice):compatible?rows.find(x=>x.facts.sender!==null)??rows[0]:null;
+  const choice=active.get('representation:'+sourceId)?.value;
+  const o=choice?rows.find(x=>x.evidence_fingerprint===choice):rows.length===1?rows[0]:null;
   const id=bySource.get(sourceId);
-  for(const row of rows){const key=contentKey(row),a=rawCohorts.get(key)??[];a.push(row);rawCohorts.set(key,a)}
-  if(!o){issue('source_conflict',sourceId,'Representations differ in retained facts or contradictory known senders; select the reviewed representation',true,rows.map(x=>x.evidence_fingerprint));continue}
+  if(!o){issue('source_conflict',sourceId,'Multiple representations of one email require review',true,rows.map(x=>x.evidence_fingerprint));continue}
   selected.set(id,o);
-  if(compatible&&!conflictTargets.has(sourceId))safeSources.add(sourceId);
-  if(!choice&&rows.length>1&&compatible&&!conflictTargets.has(sourceId))enrichedSources.push({source_id:sourceId,selected:o.evidence_fingerprint,representations:rows.length});
  }
  const cards=[...active.values()].filter(d=>d.kind==='register_card'||d.kind==='update_card').map(d=>d.value).sort((a,b)=>cmp(a.card_id,b.card_id));
  const cardMap=new Map(cards.map(c=>[c.card_id,c]));
@@ -126,23 +118,17 @@ export async function projectEvidenceWorkspace(w){
   if(d.kind==='associate')referenced.add(d.value);
   if(d.kind==='resolve'&&d.value.posted_event!==null)referenced.add(d.value.posted_event);
  }
+ const conflictTargets=new Set(graph.conflicts.map(c=>c.stream.split(':')[1]));
  for(const [id,o] of selected){
-  const key=contentKey(o),a=cohorts.get(key)??[];a.push({id,o});cohorts.set(key,a);
+  const a=cohorts.get(o.evidence_fingerprint)??[];a.push({id,o});cohorts.set(o.evidence_fingerprint,a);
  }
- for(const [key,rows] of cohorts){
-  const all=rawCohorts.get(key);
-  // Check every retained representation, including unresolved and explicitly selected alternatives.
-  if(rows.length<2||rows.some(({id,o})=>!alias.has(id)||o.facts.email_timestamp===null))continue;
+ for(const [fingerprint,rows] of cohorts){
+  if(rows.length<2||rows.some(({id,o})=>!alias.has(id)||o.facts.email_timestamp===null||sourceGroups.get(o.source_id).length!==1))continue;
+  if(new Set(rows.map(({o})=>o.source.mailbox_key)).size!==rows.length)continue;
   const roots=[...new Set(rows.map(({id})=>alias.get(id)))].sort(cmp);
   if(roots.length<2)continue;
-  if(!compatibleSenders(all)){
-   if(!roots.every(root=>manualMembers.get(root).some(id=>active.get('distinct:'+id)?.value===true)))issue('copy_sender_conflict',roots[0],'Matching content has contradictory known senders; automatic association withheld',true,roots);
-   continue;
-  }
-  if(all.some(o=>!safeSources.has(o.source_id)))continue;
-  if(new Set(rows.map(({o})=>o.source.mailbox_key)).size!==rows.length)continue;
   const ids=roots.flatMap(root=>manualMembers.get(root)??[]);
-  if(ids.length!==rows.length||ids.some(id=>!selected.has(id)||contentKey(selected.get(id))!==key||conflictTargets.has(id)||active.get('distinct:'+id)?.value===true||graph.heads.has('association:'+id)&&!active.has('association:'+id)))continue;
+  if(ids.length!==rows.length||ids.some(id=>selected.get(id)?.evidence_fingerprint!==fingerprint||conflictTargets.has(id)||active.get('distinct:'+id)?.value===true||graph.heads.has('association:'+id)&&!active.has('association:'+id)))continue;
   const manualRoots=roots.filter(root=>manualMembers.get(root).length>1);
   if(manualRoots.length>1)continue;
   // Never silently combine independently reviewed incompatible decisions.
@@ -154,34 +140,29 @@ export async function projectEvidenceWorkspace(w){
   const protectedRoots=roots.filter(root=>manualMembers.get(root).some(id=>referenced.has(id)));
   const root=manualRoots[0]??protectedRoots[0]??roots[0];
   for(const id of ids)alias.set(id,root);
-  autoCopyGroups.push({root,roots,anchors:ids.slice().sort(cmp),fingerprint:selected.get(root).evidence_fingerprint});
+  autoCopyGroups.push({root,roots,anchors:ids.slice().sort(cmp),fingerprint});
  }
  // Status-only evidence is historical, not proof of card lifecycle or balance.
  // Inspect the entire immutable suffix cohort, not just selected financial rows.
  const registeredSuffixes=new Set(w.decisions.filter(d=>d.kind==='register_card'||d.kind==='update_card').map(d=>d.value.card_last4));
- const suffixEvidence=new Map(),historicalStatus=new Set(),historicalReasons=new Map();
+ const suffixEvidence=new Map(),historicalStatus=new Set();
  for(const o of w.evidence.observations){
   const suffix=o.facts.card_last4;if(suffix===null||registeredSuffixes.has(suffix))continue;
   const a=suffixEvidence.get(suffix)??[];a.push(o);suffixEvidence.set(suffix,a);
  }
  for(const [suffix,rows] of suffixEvidence){
-  if(!rows.some(o=>(o.facts.notice_text??'').includes('has recently changed.')))continue;
-  const names=new Set(),occurrences=new Set(),seenSources=new Set(),reasons=new Set();
-  for(const o of rows){
+  const names=new Set(),senders=new Set(),occurrences=new Set();
+  const eligible=rows.every(o=>{
    const f=o.facts,id=bySource.get(o.source_id);
-   if(!safeSources.has(o.source_id)||graph.heads.has('representation:'+o.source_id)||referenced.has(id)||conflictTargets.has(id)||!alias.has(id))reasons.add('Source or decision history requires review');
-   if(f.merchant_text!==null||!/^The status of your PayPower Prepaid Mastercard\s*®? ending in \*\d{4} has recently changed\.$/.test((f.notice_text??'').trim()))reasons.add('Additional or non-status evidence');
-   try{const parsed=observationFields(f);if(parsed.type!=='card_status_notice'||parsed.card_last4!==suffix)reasons.add('Additional financial or other notice evidence')}catch{reasons.add('Unrecognized or conflicting issuer fields')}
-   const name=(f.cardholder_text??'').replace(/\u00ad/g,'').trim().replace(/,+$/,'').trim().toLowerCase();
-   if(!name)reasons.add('Missing observed cardholder');else names.add(name);
-   if(!seenSources.has(o.source_id)){
-    seenSources.add(o.source_id);
-    const occurrence=JSON.stringify([o.source.mailbox_key,contentKey(o)]);if(occurrences.has(occurrence))reasons.add('Multiple matching messages in one mailbox');occurrences.add(occurrence);
-   }
-  }
-  if(names.size!==1)reasons.add('Observed cardholder identity is missing or inconsistent');
-  if(!compatibleSenders(rows))reasons.add('Contradictory known senders');
-  if(!reasons.size)historicalStatus.add(suffix);else historicalReasons.set(suffix,[...reasons].sort(cmp));
+   if(sourceGroups.get(o.source_id).length!==1||graph.heads.has('representation:'+o.source_id)||referenced.has(id)||conflictTargets.has(id)||!alias.has(id))return false;
+   if(!f.cardholder_text||!f.sender||f.merchant_text!==null||!/^The status of your PayPower Prepaid Mastercard\s*®? ending in \*\d{4} has recently changed\.$/.test((f.notice_text??'').trim()))return false;
+   try{const parsed=observationFields(f);if(parsed.type!=='card_status_notice'||parsed.card_last4!==suffix)return false}catch{return false}
+   const name=f.cardholder_text.replace(/\u00ad/g,'').trim().replace(/,+$/,'').trim().toLowerCase(),sender=f.sender.trim().toLowerCase();
+   if(!name||!sender)return false;names.add(name);senders.add(sender);
+   const occurrence=JSON.stringify([o.source.mailbox_key,o.evidence_fingerprint]);if(occurrences.has(occurrence))return false;occurrences.add(occurrence);
+   return true;
+  });
+  if(eligible&&names.size===1&&senders.size===1)historicalStatus.add(suffix);
  }
  const groups=new Map();
  for(const id of events){const root=alias.get(id);if(root){const a=groups.get(root)??[];a.push(id);groups.set(root,a)}}
@@ -214,7 +195,7 @@ export async function projectEvidenceWorkspace(w){
   }
   const candidates=cards.filter(c=>c.card_last4===raw.card_last4),assigned=decisions.assignment.value;
   const card=assigned===null?(candidates.length===1?candidates[0]:null):cardMap.get(assigned);
-  if(!card||card.card_last4!==raw.card_last4){issue('unknown_card',root,'Register or explicitly assign the matching physical card'+(historicalReasons.has(raw.card_last4)?'. Historical reconciliation withheld: '+historicalReasons.get(raw.card_last4).join('; '):''),true,candidates.map(c=>c.card_id));continue}
+  if(!card||card.card_last4!==raw.card_last4){issue('unknown_card',root,'Register or explicitly assign the matching physical card',true,candidates.map(c=>c.card_id));continue}
   const type=decisions.classification.value??raw.type;
   if(!type){issue('unclassified',root,'Unrecognized financial description requires review');continue}
   provisional.push({...raw,id:root,ids,type,card_id:card.card_id,evidence_status:'confirmed',scheduled_at:null,scheduled_precision:null,distinct:decisions.distinct.value===true});
@@ -287,5 +268,5 @@ export async function projectEvidenceWorkspace(w){
   return {...p,cards:cs,selected,selectionIssue:!p.archived&&!selected&&candidates.length>0};
  });
  const settings=validateSettings({...defaults(),...Object.fromEntries([...active.values()].filter(d=>d.kind==='setting').map(d=>[d.stream.slice('setting:'.length),d.value]))});
- return {data,profiles:profileList,settings,issues,review,alias,autoCopyGroups,enrichedSources,historicalReasons,blocked:issues.some(x=>x.blocking)};
+ return {data,profiles:profileList,settings,issues,review,alias,autoCopyGroups,blocked:issues.some(x=>x.blocking)};
 }
