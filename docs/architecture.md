@@ -43,3 +43,6 @@ Release status: see roadmap and checkpoint; this inventory describes the v1 runt
 ## Operational boundaries
 
 Evidence and workspace contracts own input/output semantics; financial contracts and exact selected implementation own domain rules. Core localStorage is authoritative and portable workspace JSON/ZIP is its transport representation, not a second ledger. One active snapshot, one mutation path, no automatic sync. The controller sees write capability and change notifications, not storage internals. Same-origin trust is unchanged; namespacing does not isolate secrets. Projection errors before commit reject the mutation, stale-state errors require reload. Existing advanced historical financial algorithms are retained unless equivalence is demonstrated. No speculative storage backend or plugin framework.
+
+## Active v1.1 planning candidate
+`forwardSchedulingEvents` / `createForwardSchedulingEvaluation` and `forwardSchedulingForecast` share the existing window, funding and reload calculators. The active path uses posted history, observed cash and live inventory, with funding-bounded inferred exposure. Legacy prospective/adaptive adapters remain explicit regression and compatibility paths; they are not operational scheduling authority. See [v1.1 checkpoint](v110-checkpoint.md).
