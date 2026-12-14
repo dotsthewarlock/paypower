@@ -29,6 +29,6 @@ jobs:
           assert.equal(m.release,'cb398f01dafec6150dc7c08719905c32af61df486c77d16a95223f5588b2635d');
           assert.equal(Object.keys(m.assets).length,32);
           const r=JSON.parse(readFileSync('docs/roadmap.json','utf8'));
-          assert.equal(r.current_release,'1.0.5');assert.equal(r.forward_v110.status,'published_live_verified');assert.deepEqual(r.forward_v110.open_gates,['G7']);assert.equal(r.forward_v110.publication_authorized_conditionally,false);assert.match(r.forward_v110.operational_acceptance,/G7 HOLD/);assert.equal(r.candidate,null);assert.equal(r.stages.R7.authorized,false);assert.equal(r.stages.R8.authorized,false);
+          assert.equal(r.current_release,'1.1.0');assert.equal(r.forward_v110.status,'published_live_verified');assert.deepEqual(r.forward_v110.open_gates,['G7']);assert.equal(r.forward_v110.publication_authorized_conditionally,false);assert.match(r.forward_v110.operational_acceptance,/G7 HOLD/);assert.equal(r.candidate,null);assert.equal(r.stages.R7.authorized,false);assert.equal(r.stages.R8.authorized,false);
           console.log('CLOSURE_PASS unchanged accepted runtime and current release authority');
           JS
