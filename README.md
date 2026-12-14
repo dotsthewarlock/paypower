@@ -2,7 +2,7 @@
 
 Decision-first local financial planning workspace. Immutable email evidence, reversible typed decisions, account-isolated financial projections, one localStorage workspace and portable JSON/ZIP backup/merge. No backend, automatic synchronization or payment execution. [Open production](https://dotsthewarlock.github.io/paypower/).
 
-Start AI development with [AGENTS.md](AGENTS.md). The [roadmap](docs/roadmap.json) is the sole current release/priority record; [architecture](docs/architecture.md) maps active modules; [checkpoint](docs/v100-checkpoint.md) records exact acceptance and outstanding work.
+Start AI development with [AGENTS.md](AGENTS.md). The [roadmap](docs/roadmap.json) is the sole current release/priority record; [architecture](docs/architecture.md) maps active modules; [checkpoint](docs/v101-checkpoint.md) records exact acceptance and outstanding work.
 
 | Topic | Authority |
 |---|---|
@@ -12,7 +12,7 @@ Start AI development with [AGENTS.md](AGENTS.md). The [roadmap](docs/roadmap.jso
 | Privacy/import | [policy](docs/import-export-policy.md) |
 | PWA | [delivery contract](docs/PWA.md) |
 | Recovery | [migration/rollback](docs/migration-rollback.md) |
-| Current SPEC / validation | [spec](docs/v100-spec.md), [validation index](docs/validation.md) |
+| Foundation SPEC / current validation | [spec](docs/v100-spec.md), [validation index](docs/validation.md) |
 | Historical context | [history index](docs/history.md) |
 | Labs | [adoption](docs/library-adoption.md) |
 
