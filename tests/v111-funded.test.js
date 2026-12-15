@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fundedCreationUpper,forwardSchedulingEvents,createForwardSchedulingEvaluation,localMidnight,paymentDay,D,H} from '../js/engine.js';
 import {forwardSchedulingForecast} from '../js/decisions.js';
-import {billPayPreview} from '../js/views.js';
+import {billPayPreview,reconciliationPresentation} from '../js/views.js';
 import {defaults} from '../js/settings-model.js';
 const t=s=>Date.parse(s+'Z'),N=t('2026-12-14T15:00:00'),P=100000,F=195,iso=x=>new Date(x).toISOString();
 const card=(id,suffix)=>({card_id:id,card_last4:suffix,account_id:id,status:'active',reloadable:true,evidence_status:'confirmed',replacement_card_id:null,status_effective_at:null});
@@ -50,4 +50,12 @@ test('R1/R5 missing monetary evidence and differing reported checkpoint never in
 test('R6 issuer schedule and conditional opportunities are semantically distinct',()=>{
  const s=state([r(A,'reload',210000,N-2*H,210000)],[A],[inventory(A,N-H,[{day:'2026-12-20',amount_cents:P}])]);
  const d=f(s);assert.ok(billPayPreview(d,N).some(x=>x.state==='scheduled'));assert.equal(d.exposure.physicalCash,210000);assert.equal(d.exposure.aggregateExposure.upper,P+F);
+});
+
+test('R1/R6/R7 conditional review stays live; scenario override is not evidence cash',()=>{
+ const s=state([r(A,'reload',160000,N-2*H,160000),creation(A,N-H),creation(A,N-H/2)]);
+ const e=createForwardSchedulingEvaluation(s,N).evidence(A.account_id),review=reconciliationPresentation(e);
+ assert.ok(review.conditional.length+review.awaiting.length>0);assert.equal(review.historical.filter(x=>x.status==='ambiguous').length,0);
+ const d=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,balanceOverride:200000});
+ assert.equal(d.exposure.physicalCash,null);assert.equal(d.exposure.conditionalSurplus,null);
 });

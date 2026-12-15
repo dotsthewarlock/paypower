@@ -67,7 +67,7 @@ function field(label, input, wide = false) {
 export function reconciliationPresentation(evidence,recommendations=[]){
  if(evidence.forwardModel){
   const out={exceptions:[],conditional:[],scheduled:[],awaiting:[],historical:[],reconciled:[],groups:[],nsf:[],warnings:[]};
-  for(const e of evidence.reconciliation.entries){if(e.status==='pending'&&!e.inventoryCovered)out.scheduled.push(e);else if(e.status==='awaiting_capture'&&!e.inventoryCovered)out.awaiting.push(e);else if(e.status==='unknown')out.conditional.push(e);else out.historical.push(e)}
+  for(const e of evidence.reconciliation.entries){if(e.status==='pending'&&!e.inventoryCovered)out.scheduled.push(e);else if(e.status==='awaiting_capture'&&!e.inventoryCovered)out.awaiting.push(e);else if(e.status==='unknown'||e.status==='ambiguous')out.conditional.push(e);else out.historical.push(e)}
   out.warnings=[...new Set([...evidence.warnings.filter(w=>/Future-dated posted|Uncertain payment evidence|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)),...recommendations.filter(r=>r.at===null&&r.reason).map(r=>r.reason)])];return out;
  }
  const recent=new Set(evidence.recentUncertain.map(e=>e.record.fingerprint)),unresolvedIds=new Set((evidence.uncertain??evidence.recentUncertain).map(e=>e.record.fingerprint)),inventoryIds=new Set((evidence.inventory??[]).flatMap(x=>x.ids));
@@ -428,7 +428,7 @@ export function urgencyStage(deadline,now){
  return deadline-now<=48*3600000?'act':deadline-now<=7*86400000?'prepare':'anticipate';
 }
 export function billPayPreview(d,now){
- if(d.forwardScheduling){const past=(d.recent??[]).slice(0,5).map(r=>({state:'completed',at:r.timestamp_precision==='date'?localMidnight(r.occurred_at.slice(0,10)):Date.parse(r.occurred_at),amount:-r.amount_cents})).sort((a,b)=>a.at-b.at);const future=d.rows.filter(r=>Date.parse(r.latest??r.at)>=now).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(0,5).map(r=>({state:r.kind==='commitment'?(r.snapshot?'scheduled':'inferred'):r.funded&&!r.standard_reload_count?'ready':d.exposure.reason?'opportunity':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,conditional:r.kind!=='commitment'||!r.snapshot,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));return [...future,...past];}
+ if(d.forwardScheduling){const past=(d.recent??[]).slice(0,5).map(r=>({state:'completed',at:r.timestamp_precision==='date'?localMidnight(r.occurred_at.slice(0,10)):Date.parse(r.occurred_at),amount:-r.amount_cents})).sort((a,b)=>a.at-b.at);const future=d.rows.filter(r=>Date.parse(r.latest??r.at)>=now).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(0,5).map(r=>({state:r.kind==='commitment'?(r.snapshot?'scheduled':'inferred'):r.funded&&!r.standard_reload_count?'ready':(d.exposure.reason||!r.funded&&r.standard_reload_count===null)?'opportunity':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,conditional:r.kind!=='commitment'||!r.snapshot,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));return [...future,...past];}
 
  if(d.prospective){
   const posted=d.recent?.[0],past=posted?[{state:'completed',at:Date.parse(posted.occurred_at),amount:-posted.amount_cents}]:[];
@@ -466,7 +466,7 @@ export function billPayPreview(d,now){
  return [...past,...[...scheduled,...forecast].sort((a,b)=>a.at-b.at||(a.state==='scheduled'?-1:1)).slice(0,4)];
 }
 const previewIcons={opportunity:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v6 M9 15h6',completed:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M7 12l3 3 7-7',scheduled:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M8 15l3 3 5-5',ready:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v7 M8.5 15.5h7',funding:'M3 6h17v14H3z M3 6l12-3 1 3 M15 11h7v5h-7z M17 13.5h.1',unknown:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M9 9a3 3 0 1 1 5 2.2c-2 1.3-2 2.3-2 3 M12 18h.1'};
-const previewLabels={opportunity:'Limit-only opportunity · funding unverified',inferred:'Potential commitment',completed:'Completed',modeled:'Modeled elapsed',scheduled:'Scheduled',ready:'Ready to schedule',funding:'Needs funds',unknown:'Funding unknown'};
+const previewLabels={opportunity:'Limit-only opportunity',inferred:'Potential commitment',completed:'Completed',modeled:'Modeled elapsed',scheduled:'Scheduled',ready:'Ready to schedule',funding:'Needs funds',unknown:'Funding unknown'};
 function previewIcon(state){
  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('preview-icon');
  const p=document.createElementNS(NS,'path');p.setAttribute('d',previewIcons[state]??previewIcons.scheduled);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;
@@ -729,7 +729,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const item=card(profile.label+' · •'+c.card_last4);
     item.append(node('p',projection.fundedComplete?'Modeled funded schedule':'Funding incomplete or unknown',projection.exposure.reason?'warn':'muted'),
       row('Month-end potential',money(projection.capacity.available)),
-      row('Scheduled allocations',money(projection.knownReserve)),row('Unresolved exposure',money(projection.unknownExposure)),row('Available funds',money(projection.availableFunds)),
+      row('Scheduled allocations',money(projection.knownReserve)),row('Unresolved exposure',money(projection.unknownExposure)),row('Evidence cash',money(projection.exposure.physicalCash)),row('Aggregate potential reserve',money(projection.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(projection.exposure.conditionalSurplus)),row('Available funds (scenario)',money(projection.availableFunds)),
       row('Modeled payment opportunities',String(projection.projected.length)),
       row('Weekly planning target','$2,000 (not a cap)'),evidenceDetails(projection,null));
     overview.append(item);
@@ -747,7 +747,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const day=shortDate(r.at);if(day!==previous){schedule.append(node('h4',day,'timeline-day'));previous=day}
     const item=node('details',undefined,'timeline-item '+(r.kind==='commitment'?'reserved-event':r.kind==='load'?'load-event':'suggested-event'));item.dataset.disclosure='event-'+r.profile+'-'+r.kind+'-'+r.at+'-'+(r.deadline??r.amount);
     const summary=node('summary',undefined,'event-summary');
-    summary.append(node('span',(r.kind==='commitment'&&r.basis==='inferred'?'Overnight ET (forecast)':r.kind==='projection'&&r.latest?'00:30–05:40 ET (assumed)':r.kind==='commitment'&&r.precision==='date'?'Time unknown':shortTime(r.at))+' · '+r.profile+' •'+r.card,'muted'),node('strong',r.kind==='load'?'Advance reload · '+r.count+' × $500':(r.kind==='commitment'?(r.legacy?'Historical local plan':'Scheduled at issuer (pending)'):'Hypothetical payment')+' · '+money(r.amount)));
+    summary.append(node('span',(r.kind==='commitment'&&r.basis==='inferred'?'Overnight ET (forecast)':r.kind==='projection'&&r.latest?'00:30–05:40 ET (assumed)':r.kind==='commitment'&&r.precision==='date'?'Time unknown':shortTime(r.at))+' · '+r.profile+' •'+r.card,'muted'),node('strong',r.kind==='load'?'Advance reload · '+r.count+' × $500':(r.kind==='commitment'?(r.legacy?'Historical local plan':r.snapshot?'Issuer-observed schedule':'Potential commitment (inferred)'):(r.funded?'Hypothetical payment':'Limit-only opportunity'))+' · '+money(r.amount)));
     if(r.kind!=='load'&&!r.funded)summary.append(node('span','Funding not established','caution-text'));
     item.append(summary);
     if(r.kind==='load')item.append(row('Needed by',date(r.deadline)),row('Estimated reload fees',money(r.fee)));

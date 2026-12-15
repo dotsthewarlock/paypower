@@ -505,7 +505,7 @@ function forwardExposure(evidence,report,cardId,now,state){
    if(!evidence.forwardScheduling){if(Date.parse(r.occurred_at)<=at)continue;if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    const i=interval(r.occurred_at,r.timestamp_precision);
    if(i.hi<=checkpointHi)continue;
-   if(i.lo<=checkpointHi||i.lo>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
+   if(i.lo<=checkpointHi||i.hi>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    lower+=r.amount_cents;upper+=r.amount_cents;
   }
  }
@@ -527,7 +527,7 @@ function forwardExposure(evidence,report,cardId,now,state){
   if(evidence.prospective){for(const [fingerprint,debit] of possible){const funded=lower>=debit;if(funded)lower-=debit;modeledOutcomes.push({fingerprint,debit:funded?debit:0,status:funded?'modeled_completed':'modeled_nsf',balance:lower})}}
   else lower=Math.max(0,lower-possibleHistoricalDebitCents);
  }
- const cashReason=reason??(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(at)||at>now?'Balance unavailable or future-dated':!Number.isSafeInteger(lower)||lower<0||upper>BALANCE_CAP||lower!==upper?'Uncertain physical cash after issuer report':null);
+ const cashReason=report.hypotheticalBalance?'Illustrative balance override, not evidence cash':reason??(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(at)||at>now?'Balance unavailable or future-dated':!Number.isSafeInteger(lower)||lower<0||upper>BALANCE_CAP||lower!==upper?'Uncertain physical cash after issuer report':null);
  const physicalCash=cashReason?null:lower;
  let accountUncertainUpper=0,unboundedExposure=false;
  for(const e of evidence.uncertain){
