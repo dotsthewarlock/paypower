@@ -1000,7 +1000,36 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.1.0-forward-scheduling.1';
+export const FORWARD_SCHEDULING_REVISION='1.1.1-funded-exposure.1';
+// An aggregate upper bound on unresolved creations, not an attribution of
+// outcomes. At each proven creation checkpoint, the owner funding premise
+// constrains all still-live earlier creations plus the new principal and fee.
+// Unknown checkpoints cannot reduce exposure; a contradicted premise falls back.
+export function fundedCreationUpper(group,availableAt){
+ let upper=0,total=0,contradicted=false;
+ for(const {p,cash} of group){
+  const debit=p.amount_cents+FEE;total+=debit;upper+=debit;
+  const available=availableAt(p,cash);
+  if(available===null)continue;
+  if(!Number.isSafeInteger(available)||available<debit){contradicted=true;continue;}
+  upper=Math.min(upper,available);
+ }
+ if(contradicted)return {upper:total,total,contradicted};
+ if(group.length&&group.every(x=>x.p.amount_cents===group[0].p.amount_cents)){
+  const unit=group[0].p.amount_cents+FEE;upper=Math.floor(upper/unit)*unit;
+ }
+ return {upper,total,contradicted};
+}
+// Derived review candidate only: an exact unique reissue transfer in the
+// existing logical account does not establish obligation transfer or closure.
+function forwardLineageCandidates(cards,rows,now){
+ const trusted=c=>c&&['confirmed','user'].includes(c.evidence_status)&&(!c.status_effective_at||Date.parse(c.status_effective_at)<=now);
+ const pairs=transfers({cards,records:rows.filter(r=>r.type==='reissue_transfer'&&interval(r.occurred_at,r.timestamp_precision).hi<=now)},true).pairs;
+ return pairs.filter(({from,to,linked})=>{
+  const old=cards.find(c=>c.card_id===from.card_id),next=cards.find(c=>c.card_id===to.card_id);
+  return linked&&trusted(old)&&trusted(next)&&old.status==='retired'&&old.reloadable===false&&!old.replacement_card_id&&next.status==='active'&&next.reloadable===true&&!next.replacement_card_id&&from.reported_balance_cents===0&&to.reported_balance_cents!==null&&from.timestamp_precision!=='date'&&to.timestamp_precision!=='date'&&from.occurred_at===to.occurred_at&&pairs.filter(x=>x.from.card_id===from.card_id).length===1&&pairs.filter(x=>x.to.card_id===to.card_id).length===1;
+ }).map(({from,to,amount})=>({from:from.card_id,to:to.card_id,amount,at:from.occurred_at,refs:[from.fingerprint,to.fingerprint],status:'review_candidate'}));
+}
 export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY){
  if(!Number.isSafeInteger(now)||!state.cards.some(c=>c.account_id===account))throw Error('Invalid forward evaluation scope');
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
@@ -1008,7 +1037,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  const all=state.records.filter(r=>ids.has(r.card_id)),rows=all.filter(r=>observed(r)<=now).sort(order);
  const posts=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)),asEvent=r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents,kind:'posted',card_id:r.card_id,fingerprint:r.fingerprint});
  const events=posts.map(asEvent).filter(e=>paymentExpiry(e,policyLimits(policy).at(-1))>now);
- const entries=[],commitments=[],uncertain=[],attemptEvents=[],inventory=[],inventorySettled=[],warnings=[],matches=[],usedPosts=new Set(),usedCancels=new Set(),coveredThrough=new Map();
+ const entries=[],commitments=[],uncertain=[],attemptEvents=[],inventory=[],inventorySettled=[],warnings=[],matches=[],usedPosts=new Set(),usedCancels=new Set(),coveredThrough=new Map(),fundingGroups=[];
  const scope=evidenceScope({...state,cards,coverage:[]},rows,now),links=verifiedReplacementLinks(state,account,now),plans=rows.filter(isPending),byPost=new Map(posts.map(p=>[p.fingerprint,p]));
  const manual=new Map(state.resolutions.filter(r=>Date.parse(r.resolved_at)<=now).map(r=>[r.pending_fingerprint,r]));
  const budget={transitions:0},spend=n=>{budget.transitions+=n;if(budget.transitions>FORWARD_MODEL.budget.transition_evaluations_per_account)throw RECONCILIATION_BUDGET};
@@ -1098,8 +1127,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    spend(posts.length);
    const corroborated=bound&&(actual.some(q=>q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo)||intervalEligibility(actual.map(asEvent),{...bound,amount:p.amount_cents},policy).safe);
    if(f&&f.hi<now&&bound&&bound.hi<now&&subsequent&&corroborated){terminal(p,bound,'Bounded elapsed planning window with later balance checkpoint; actual outcome not inferred');continue;}
-   if(!f||f.hi<now){const e=entry(p,'awaiting_capture',bound??f,'Possible live obligation; refresh complete issuer inventory');entries.push(e);reserve(e);continue;}
-   const group=inferred.get(p.card_id)??[];group.push({p,f,cash});inferred.set(p.card_id,group);
+   const group=inferred.get(p.card_id)??[];group.push({p,f:bound??f,forecast:f,cash,elapsed:!f||f.hi<now});inferred.set(p.card_id,group);
   }
   // Explicit plans cannot be silently released by the owner's funding premise.
   for(const p of explicitPending){const f=explicit(p);
@@ -1111,22 +1139,20 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    else {entries.push(entry(p,'pending',f,'Explicit plan, not issuer-confirmed unless inventoried'));commit(p,f);}
   }
   for(const [card,group] of inferred){
-   let cap=0,total=0,conflict=false;
-   // Bound combinations at creation, never assume current cash was present then.
-   // If the premise is contradicted or a checkpoint is missing, retain full exposure.
-   for(const {p,cash} of group){const debit=p.amount_cents+FEE;total+=debit;
+   const {upper:cap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
+    if(cash===null)return null;
+    // Deduct only reservations known to have existed at the checkpoint.
     const known=commitments.filter(c=>c.card_id===card&&(c.snapshot?Date.parse(c.snapshot_at)<=observed(p):plans.some(z=>z.fingerprint===c.fingerprint&&observed(z)<=observed(p)))).reduce((v,c)=>v+c.amount+c.fee,0);
-    const available=cash===null?null:cash-known;
-    if(available===null||available<debit){conflict=true;cap+=debit;}else cap=Math.min(cap+debit,Math.max(cap,available));
-   }
-   if(conflict)cap=total;
-   if(group.every(x=>x.p.amount_cents===group[0].p.amount_cents)){const unit=group[0].p.amount_cents+FEE;cap=Math.floor(cap/unit)*unit;}
-   if(group.length>1&&cap<total||conflict){
-    for(const {p,f} of group)entries.push(entry(p,'ambiguous',f,'Funding bounds limit simultaneous unresolved commitments; surviving identity/date unverified'));
+    return cash-known;
+   });
+   const unresolved=group.some(x=>x.elapsed||x.cash===null)||cap<total||contradicted;
+   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,members:group.map(x=>x.p.fingerprint)});
+   if(unresolved){
+    for(const {p,f,elapsed,cash} of group)entries.push(entry(p,elapsed?'awaiting_capture':'ambiguous',f,contradicted?'Creation funding premise contradicted; full exposure retained':cash===null?'Creation cash unverified; retain bounded exposure':'Aggregate funding bound; identity and timing unverified'));
     const e=entries.at(-1);reserve(e,cap);warnings.push('Review funding-constrained upcoming inventory');continue;
    }
-   // Only genuinely future candidates enter the forward queue.
-   for(const {p,f} of group){
+   // Only genuinely future candidates with known funding enter the forward queue.
+   for(const {p,forecast:f} of group){
     const live={...f,lo:Math.max(now,f.lo)},n=live.lo<=live.hi&&intervalEligibility(events,{...live,amount:p.amount_cents},policy).safe?{at:live.lo,lo:live.lo,hi:live.hi}:nextOvernight(events,Math.max(now+1,localMidnight(f.day)),p.amount_cents,now+policy.projection.horizon_days*D,policy);
     if(n.at===null){const e=entry(p,'unknown',f,'No limit-eligible future window');entries.push(e);reserve(e);continue;}
     const future={lo:n.lo,hi:n.hi,day:paymentDay(n.lo),basis:'inferred'};
@@ -1137,7 +1163,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  }catch(error){if(error!==RECONCILIATION_BUDGET)throw error;warnings.push('Unbounded reconciliation work; funding unavailable');}
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const capture={through:scope.capture===null?null:new Date(scope.capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:false,completeness_established:false,knowledge_as_of_exact:false};
- const e={prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:[],lineage:[...links].map(([from,x])=>({from,...x})),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
+ const e={prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
  Object.defineProperty(e,'sourceState',{value:state});return e;
 }
 export function createForwardSchedulingEvaluation(state,now,policy=DURABLE_POLICY){return createProspectiveEvaluation(state,now,policy,forwardSchedulingEvents);}

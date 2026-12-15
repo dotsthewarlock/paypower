@@ -505,7 +505,7 @@ function forwardExposure(evidence,report,cardId,now,state){
    if(!evidence.forwardScheduling){if(Date.parse(r.occurred_at)<=at)continue;if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    const i=interval(r.occurred_at,r.timestamp_precision);
    if(i.hi<=checkpointHi)continue;
-   if(i.lo<=checkpointHi||i.lo>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
+   if(i.lo<=checkpointHi||i.hi>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    lower+=r.amount_cents;upper+=r.amount_cents;
   }
  }
@@ -527,8 +527,13 @@ function forwardExposure(evidence,report,cardId,now,state){
   if(evidence.prospective){for(const [fingerprint,debit] of possible){const funded=lower>=debit;if(funded)lower-=debit;modeledOutcomes.push({fingerprint,debit:funded?debit:0,status:funded?'modeled_completed':'modeled_nsf',balance:lower})}}
   else lower=Math.max(0,lower-possibleHistoricalDebitCents);
  }
+ const cashReason=report.hypotheticalBalance?'Illustrative balance override, not evidence cash':reason??(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(at)||at>now?'Balance unavailable or future-dated':!Number.isSafeInteger(lower)||lower<0||upper>BALANCE_CAP||lower!==upper?'Uncertain physical cash after issuer report':null);
+ const physicalCash=cashReason?null:lower;
+ let accountUncertainUpper=0,unboundedExposure=false;
  for(const e of evidence.uncertain){
   const p=e.record;
+  const upperReserve=e.reserve_cents??p.amount_cents+FEE;
+  if(!Number.isSafeInteger(upperReserve)||upperReserve<0||!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000)unboundedExposure=true;else accountUncertainUpper+=upperReserve;
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
   if(!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000){reason='Unbounded payment exposure';continue}
   reserve+=evidence.forwardScheduling?(e.reserve_cents??p.amount_cents+FEE):p.amount_cents+FEE;
@@ -542,10 +547,14 @@ function forwardExposure(evidence,report,cardId,now,state){
  if(!reason&&(cashBeforeTerminalSensitivity<0||lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
  if(!reason&&lower<knownReserve)reason=possibleHistoricalDebitCents&&cashBeforeTerminalSensitivity>=knownReserve?'Balance checkpoint needs refresh before funding scheduled principal and fees':'Reported balance does not cover scheduled principal and fees; reconcile issuer evidence';
  if(!reason&&lower<knownReserve+reserve)reason=possibleHistoricalDebitCents&&cashBeforeTerminalSensitivity>=knownReserve+reserve?'Balance checkpoint needs refresh before funding post-cutoff exposure and commitments':'Reported balance does not cover bounded post-cutoff exposure and commitments';
+ const accountReserveUpper=accountUncertainUpper+sum(evidence.commitments,c=>c.amount+c.fee);
+ const materialConflict=unboundedExposure||!Number.isSafeInteger(accountReserveUpper)||evidence.warnings.some(w=>/Future-dated posted|Uncertain payment evidence|Conflicting replacement ownership|Unbounded reconciliation work/.test(w));
+ const conditionalSurplus=evidence.forwardScheduling&&physicalCash!==null&&!materialConflict&&physicalCash>=accountReserveUpper?physicalCash-accountReserveUpper:null;
+ const aggregateExposure=evidence.forwardScheduling?{upper:materialConflict?null:accountReserveUpper,otherCard:evidence.uncertain.some(e=>e.record.card_id!==cardId)||evidence.commitments.some(c=>c.card_id!==cardId),shortfall:physicalCash===null||materialConflict?null:Math.max(0,accountReserveUpper-physicalCash),conditional:true}:null;
  const velocityBounds=paymentProgress(events,now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const sensitivity=paymentProgress([...events,...evidence.attemptEvents],now).map(({hours,used,count,cap,countCap})=>({hours,principalUpper:used,countUpper:count,principalLimit:cap,countLimit:countCap}));
  const provenance={modelRevision:evidence.forwardModel,...(evidence.prospective?{accountScope:evidence.accountScope}:{}),asOf:new Date(now).toISOString(),capture:evidence.reconciliation.capture,reportedBalance:report.balance,balanceCheckpoint:report.as_of,balanceLower:lower,balanceUpper:upper,possibleHistoricalDebitCents,modeledOutcomes,knownReserve,possibleReserve:reserve,conditionalReserve:reserve,velocityBounds,failedAttemptVelocity:sensitivity,possibleAttempts:evidence.attemptEvents.length,shortfall:Number.isSafeInteger(lower)?Math.max(0,knownReserve+reserve-lower):null,reason,conditionalNotActionable:true,timingEvidence:{historicalRelease:null,unresolvedFuture:evidence.uncertain.length>0},historicalProofs:[],assumptions:['Terminal/no-retry/no-hold owner premise; issuer enforcement not independently verified',evidence.forwardScheduling?'Posted payments establish historical velocity; possible failed attempts are sensitivity only':evidence.prospective?'Observed postings plus modeled scheduled attempts consume velocity at original intervals; NSF consumption is a conservative premise':'Observed posting velocity is primary; failed attempts sensitivity only','Cash allocations are planning, not issuer holds']};
- return {reserve,knownReserve,provenance,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events,conditional:true,corroborated,noticeCount:evidence.uncertain.length,historicalCount:evidence.reconciliation.entries.filter(e=>e.status==='historical_modeled').length};
+ return {reserve,knownReserve,provenance,physicalCash,cashReason,conditionalSurplus,aggregateExposure,available:reason?null:lower-knownReserve-reserve,lower,upper,headroomOffset:upper-lower,reason,events,conditional:true,corroborated,noticeCount:evidence.uncertain.length,historicalCount:evidence.reconciliation.entries.filter(e=>e.status==='historical_modeled').length};
 }
 // One operational result, shared across views and the portable forward adapter.
 export function forwardForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createForwardEvaluation(state,now)}={}){
