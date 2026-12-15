@@ -46,3 +46,6 @@ Evidence and workspace contracts own input/output semantics; financial contracts
 
 ## Active v1.1 forward scheduling
 `forwardSchedulingEvents` / `createForwardSchedulingEvaluation` and `forwardSchedulingForecast` share the existing window, funding and reload calculators. The active path uses posted history, observed cash and live inventory, with funding-bounded inferred exposure. Legacy prospective/adaptive adapters remain explicit regression and compatibility paths; they are not operational scheduling authority. See [v1.1 checkpoint](v110-checkpoint.md).
+
+## v1.1.1 candidate affected boundary
+Active forward scheduling uses the pure fundedCreationUpper chronological cap over unresolved creations, same scoped evaluation and legacy compatibility paths. Evidence cash, aggregate conditional surplus and actionable funding remain separate. Reissue candidates are derived review-only; persistence and producer contracts unchanged. See v111-checkpoint.md.

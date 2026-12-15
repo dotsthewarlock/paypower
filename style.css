@@ -396,3 +396,7 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 .bill-preview .timeline-label{font-size:.75rem;font-weight:500}
 .bill-preview .date-placeholder{min-width:0}
 .overnight-dates .preview-inferred{color:var(--muted);background:var(--container)}
+
+/* Funded exposure: distinguish limit-only opportunities from commitments. */
+.overnight-dates .preview-opportunity{color:var(--primary);background:var(--container)}
+.cash-evidence{font-size:.75rem;text-align:end;max-width:100%}

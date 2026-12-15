@@ -1,3 +1,5 @@
 # Validation — current evidence index
 
 The [current checkpoint](v110-checkpoint.md) records v1.1.0 acceptance, exact runtime artifacts, verified delivery and outstanding native G7. [Roadmap](roadmap.json) is the current release authority. [Hosted 49337294859](https://github.com/dotsthewarlock/paypower/actions/runs/49337294859): 268/268; [Pages 49347436527](https://github.com/dotsthewarlock/paypower/actions/runs/49347436527); [live bytes 49347446902](https://github.com/dotsthewarlock/paypower/actions/runs/49347446902). Prior [v1.0.5](v105-checkpoint.md), [v1.0.4](v104-checkpoint.md), [v1.0.3](v103-checkpoint.md), [v1.0.2](v102-checkpoint.md), [v1.0.1](v101-checkpoint.md) and [v1.0.0](v100-checkpoint.md) evidence retained. Synthetic and public byte verification do not establish native producer or forecast acceptance.
+
+- v1.1.1 funded exposure: see [candidate checkpoint](v111-checkpoint.md); targeted synthetic cases plus protected regression and hosted PWA integration/visual acceptance. Native G7 and publication held.

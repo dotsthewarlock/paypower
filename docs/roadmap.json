@@ -2,7 +2,14 @@
   "schema_version": 2,
   "project": "PayPower RWA",
   "current_release": "1.1.0",
-  "candidate": null,
+  "candidate": {
+    "version": "1.1.1",
+    "milestone": "Funded Exposure Reconciliation",
+    "branch": "candidate/v111-funded-exposure",
+    "checkpoint": "docs/v111-checkpoint.md",
+    "status": "implementation_candidate",
+    "publication_authorized": false
+  },
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -18,7 +25,7 @@
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
-    "checkpoint": "docs/v110-checkpoint.md",
+    "checkpoint": "docs/v111-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {
@@ -136,9 +143,9 @@
   },
   "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
   "next": {
-    "milestone": "R7 independent Gmail script companion",
-    "action": "SPEC",
-    "authorization": "read-only until separate explicit GO",
+    "milestone": "v1.1.1 Funded Exposure Reconciliation",
+    "action": "GO hosted acceptance",
+    "authorization": "implementation and hosted validation only; publication HOLD",
     "core_dependency": false
   },
   "onboarding_v101": {
@@ -327,5 +334,23 @@
       "pages_commit": "ae139f8e1ffebd40511cdb7b4be9bd92f689dcf0"
     },
     "operational_acceptance": "G7 HOLD; native P1/P2 accuracy and commitment classification not observed; v1.0.5 historical coverage recovery native acceptance not claimed; R7/R8 unchanged"
+  },
+  "funded_v111": {
+    "version": "1.1.1",
+    "status": "candidate_unvalidated",
+    "protected_main": "4420c424ba88f895d194a369114958406f335f83",
+    "protected_pages": "781ebda8958abb0272e345fd49703f218d28e946",
+    "checkpoint": "docs/v111-checkpoint.md",
+    "open_gates": [
+      "G1",
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G6",
+      "G7"
+    ],
+    "publication_authorized_conditionally": false,
+    "published": false
   }
 }
