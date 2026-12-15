@@ -7,7 +7,7 @@
     "milestone": "Funded Exposure Reconciliation",
     "branch": "candidate/v111-funded-exposure",
     "checkpoint": "docs/v111-checkpoint.md",
-    "status": "implementation_candidate",
+    "status": "hosted_accepted_publication_hold",
     "publication_authorized": false
   },
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
@@ -337,20 +337,24 @@
   },
   "funded_v111": {
     "version": "1.1.1",
-    "status": "candidate_unvalidated",
+    "status": "hosted_accepted_publication_hold",
     "protected_main": "4420c424ba88f895d194a369114958406f335f83",
     "protected_pages": "781ebda8958abb0272e345fd49703f218d28e946",
     "checkpoint": "docs/v111-checkpoint.md",
     "open_gates": [
-      "G1",
-      "G2",
-      "G3",
-      "G4",
-      "G5",
       "G6",
       "G7"
     ],
     "publication_authorized_conditionally": false,
-    "published": false
+    "published": false,
+    "candidate_runtime": "c20cb5d514fe97b1b313ab77fc4688860937db20",
+    "candidate_tree": "be503bae99a0b63de8141a5b85fd81ad0fa7304a",
+    "acceptance_run": 49429944656,
+    "regression_tests": 275,
+    "visual_artifact": 16827589004,
+    "runtime_artifact": 16828841023,
+    "runtime_zip_sha256": "4886d9f5dcea9c40016ba39fda4b3702162e35f58e2e49a26ad696764d23103d",
+    "runtime_release": "d89d3007b260efc4cc1c782147085bd0ea239fe6da80b5d1f787336e383d46cc",
+    "operational_acceptance": "native G7 unobserved; publication HOLD; acquisition and container HOLD unchanged"
   }
 }
