@@ -42,3 +42,5 @@ jobs:
               time.sleep(10)
           
           PY
+
+# Verify promoted Pages revision 0c50433b7c202d1abd731df2abd704bd3af635f1
