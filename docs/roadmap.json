@@ -1,15 +1,8 @@
 {
   "schema_version": 2,
   "project": "PayPower RWA",
-  "current_release": "1.1.0",
-  "candidate": {
-    "version": "1.1.1",
-    "milestone": "Funded Exposure Reconciliation",
-    "branch": "candidate/v111-funded-exposure",
-    "checkpoint": "docs/v111-checkpoint.md",
-    "status": "implementation_candidate",
-    "publication_authorized": false
-  },
+  "current_release": "1.1.1",
+  "candidate": null,
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -87,8 +80,8 @@
       "permanent_parallel_operation": false
     },
     "gmail_script": {
-      "status": "transitional_candidate_native_unverified",
-      "candidate_ref": "eaae59a6850ff1d6eb4f4fdbbd113f5045a00b4c",
+      "status": "v1.0.1_installation_delivery_verified_native_unverified",
+      "candidate_ref": "6180beca9e67598f88707d017f863abf96910fed",
       "next_acquisition_priority": true,
       "independently_versioned": true,
       "independent_acceptance": true,
@@ -97,7 +90,13 @@
       "retire": "optional_after_validated_oauth_or_native_replacement",
       "implementation_authorized": false,
       "live_gmail_authorized": false,
-      "publication_authorized": false
+      "publication_authorized": false,
+      "delivery_ref": "8c9d16a1227d6b0d6a919951005a0755d80d5c45",
+      "checkpoint": "https://github.com/dotsthewarlock/paypower/blob/5a3f111fd99488b00912f56427c41d009c4c9d17/extractor-v1/checkpoint.md",
+      "open_gates": [
+        "G8",
+        "G9"
+      ]
     },
     "oauth": {
       "status": "reserved_option",
@@ -125,7 +124,7 @@
       "authorized": false,
       "allow_implementation": false,
       "allow_gmail_authorization": false,
-      "status": "separate_authorization_required_native_unverified",
+      "status": "installation_delivery_verified_native_G8_G9_hold",
       "priority": "next_acquisition_milestone_after_core_release",
       "core_release_dependency": false,
       "contract": "docs/evidence-contract.md"
@@ -139,13 +138,13 @@
     "companion_implementation_and_permissions": "separate authorization",
     "automatic_sync": "hold",
     "container_security": "hold",
-    "publication": "v1.1.0 authorization consumed; later release requires separate scope and authority"
+    "publication": "v1.1.1 authorization consumed; later release requires separate scope and authority"
   },
   "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
   "next": {
-    "milestone": "v1.1.1 Funded Exposure Reconciliation",
-    "action": "GO hosted acceptance",
-    "authorization": "implementation and hosted validation only; publication HOLD",
+    "milestone": "Core G7 native accuracy / independent R7 G8 pilot",
+    "action": "EVAL",
+    "authorization": "read-only until separate explicit GO; no owner-local QA",
     "core_dependency": false
   },
   "onboarding_v101": {
@@ -337,20 +336,37 @@
   },
   "funded_v111": {
     "version": "1.1.1",
-    "status": "candidate_unvalidated",
+    "status": "published_live_verified",
     "protected_main": "4420c424ba88f895d194a369114958406f335f83",
     "protected_pages": "781ebda8958abb0272e345fd49703f218d28e946",
     "checkpoint": "docs/v111-checkpoint.md",
     "open_gates": [
-      "G1",
-      "G2",
-      "G3",
-      "G4",
-      "G5",
-      "G6",
       "G7"
     ],
     "publication_authorized_conditionally": false,
-    "published": false
+    "published": true,
+    "candidate_runtime": "c20cb5d514fe97b1b313ab77fc4688860937db20",
+    "candidate_tree": "be503bae99a0b63de8141a5b85fd81ad0fa7304a",
+    "acceptance_run": 49429944656,
+    "regression_tests": 275,
+    "visual_artifact": 16827589004,
+    "runtime_artifact": 16828841023,
+    "runtime_zip_sha256": "4886d9f5dcea9c40016ba39fda4b3702162e35f58e2e49a26ad696764d23103d",
+    "runtime_release": "d89d3007b260efc4cc1c782147085bd0ea239fe6da80b5d1f787336e383d46cc",
+    "operational_acceptance": "G7 HOLD; native financial accuracy unobserved; G8/G9 companion, R8 and container HOLD unchanged",
+    "pages_commit": "0c50433b7c202d1abd731df2abd704bd3af635f1",
+    "pages_tree": "202986b865919ee506b7d0159ede20ff2a1a7e4d",
+    "pages_deployment_run": 50168910247,
+    "live_verification_run": 50169005867,
+    "live_public_assets_verified": 31,
+    "release_enforcement": "explicit PayPower-specific procedural release; branch metadata unprotected, rulesets empty, detailed protection API unavailable",
+    "rollback": {
+      "source_branch": "rollback/paypower-v111-source",
+      "pages_branch": "rollback/paypower-v111-pages",
+      "source_commit": "4420c424ba88f895d194a369114958406f335f83",
+      "pages_commit": "781ebda8958abb0272e345fd49703f218d28e946",
+      "source_tree": "1927c6d732f7e6415966e20ee16ade8cab062456",
+      "pages_tree": "d3a39590cf084e21f4bcd1ead440fffaf9ed9806"
+    }
   }
 }
