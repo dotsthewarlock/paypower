@@ -49,3 +49,6 @@ Evidence and workspace contracts own input/output semantics; financial contracts
 
 ## v1.1.1 candidate affected boundary
 Active forward scheduling uses the pure fundedCreationUpper chronological cap over unresolved creations, same scoped evaluation and legacy compatibility paths. Evidence cash, aggregate conditional surplus and actionable funding remain separate. Reissue candidates are derived review-only; persistence and producer contracts unchanged. See v111-checkpoint.md.
+
+## v1.2.0 candidate
+Typed issuer-limit streams use the workspace graph and projection. engine.js owns reverse reconciliation, settlement and window-scoped bounds. decisions.js applies them before forward funding and exposes verification requirements. app.js provides issuer entry and compatible export. views.js presents the same assessment on decision surfaces. See v120-checkpoint.md.

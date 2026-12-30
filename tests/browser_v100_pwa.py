@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_role('button',name='Register card',exact=True).click()
    page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.some(d=>d.kind==='register_card')",arg=KEY,timeout=10000)
    page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-   if VERSION in ('1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1'):
+   if VERSION in ('1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0'):
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
     auto=page.locator('#automatic-copy-review')
     expect(auto.locator('summary').first).to_have_text('Automatically consolidated exact copies · 1 groups')
@@ -150,7 +150,7 @@ with tempfile.TemporaryDirectory() as tmp:
     page.get_by_role('button',name='Confirm selected reviewed copies').click()
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
    page.screenshot(path=str(OUT/'100-evidence-mobile.png'),animations='disabled')
-   if VERSION in ('1.1.0','1.1.1'):
+   if VERSION in ('1.1.0','1.1.1','1.2.0'):
     page.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
     expect(page.locator('#notice')).not_to_be_visible(timeout=10000)
     for width,theme in [(320,'light'),(390,'dark'),(1280,'light')]:
@@ -160,7 +160,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(tile.locator('ol[aria-label="Previous Bill Pay"] > li')).to_have_count(5)
      expect(tile.locator('.posted-dates time')).to_have_count(1)
      expect(tile.locator('.posted-dates svg')).to_have_count(0)
-     if VERSION=='1.1.1':
+     if VERSION in ('1.1.1','1.2.0'):
       expect(page.locator('#overview .cash-evidence').first).to_contain_text('Evidence cash')
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
      page.screenshot(path=str(OUT/f'110-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(p2.locator('#import-result')).to_contain_text('Workspace merged')
    assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
    p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
-   if VERSION in ('1.1.0','1.1.1'):
+   if VERSION in ('1.1.0','1.1.1','1.2.0'):
     prior=[]
     for i,(stamp,bal) in enumerate([('11-28-2026 10:00 AM (GMT)','CAD 305.85'),('12-01-2026 10:00 AM (GMT)','CAD 203.90'),('12-04-2026 10:00 AM (GMT)','CAD 101.95'),('12-06-2026 10:00 AM (GMT)','CAD 0.00')]):
      prior.extend([obs(f'hp{i}','synthetic-a','Bill Payment','CAD -100.00',bal,stamp),obs(f'hf{i}','synthetic-a','Bill Payment','CAD -1.95',bal,stamp)])
@@ -198,10 +198,22 @@ with tempfile.TemporaryDirectory() as tmp:
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
      p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
     print('V110_FULL_TIMELINE_PASS',flush=True)
+   if VERSION=='1.2.0':
+    p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
+    form=p2.locator('#management form[data-window="24"]').first
+    form.evaluate("(el)=>{for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
+    form.get_by_label('Remaining CAD').fill('0')
+    form.get_by_role('button',name='Save verified limit').click()
+    expect(form.get_by_role('button',name='Undo limit')).to_be_visible()
+    assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    p2.screenshot(path=str(OUT/'120-issuer-limits-dark.png'),animations='disabled',full_page=True)
+    p2.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
+    expect(p2.locator('#overview [data-verification]').first).to_be_visible()
+    print('V120_VERIFICATION_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
-   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1'):
+   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0'):
     onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
     op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
     expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
@@ -242,7 +254,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
     assert saved['evidence']==json.loads(before_onboarding)['evidence']
     op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
-    if VERSION in ('1.0.5','1.1.0','1.1.1'):
+    if VERSION in ('1.0.5','1.1.0','1.1.1','1.2.0'):
      start='2026-01-01T12:00:00.000Z';end='2026-05-01T12:00:00.000Z'
      counts={'matched':0,'retained':0,'excluded':0,'inaccessible':0,'parse_failed':0}
      legacy=[{'provider':'gmail','mailbox_key':'synthetic-'+m,'from':start,'through':end,'folders':['mail'],'search_complete':False,'query':'newer_than:120d {paypower "pay power"} subject:"Cardholder Alert"','counts':counts} for m in ('a','b','c')]
@@ -270,12 +282,12 @@ with tempfile.TemporaryDirectory() as tmp:
      assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
      op.screenshot(path=str(OUT/'105-coverage-repaired-desktop.png'),animations='disabled')
      print('COVERAGE_PASS three historical intervals retained, complete fixed retry clears only coverage blockers',flush=True)
-    if VERSION in ('1.0.3','1.0.4','1.0.5','1.1.0','1.1.1'):
+    if VERSION in ('1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0'):
      notices=[]
      for i,suffix in enumerate(('8001','8002','8003')):
       item=obs('historical-'+str(i),'synthetic-a',None,None,None,None)
       item['facts'].update(card_last4=suffix,cardholder_text='Synthetic Holder',notice_text='The status of your PayPower Prepaid Mastercard® ending in *'+suffix+' has recently changed.')
-      if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1'): item['facts']['sender']=None
+      if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0'): item['facts']['sender']=None
       notices.append(item)
      op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
      upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':notices})
@@ -309,7 +321,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(op.locator('#historical-status-review').locator('summary').first).to_have_text('Historical status-only evidence · 2 notices')
      assert json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))['decisions']==saved['decisions']
      print('STATUS_ONLY_PASS three nonblocking notices, no registration, immutable decisions, later activity restores review',flush=True)
-     if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1'):
+     if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0'):
       enriched=dict(notices[1]);enriched['facts']=dict(enriched['facts'],sender='issuer@example.invalid')
       copy=dict(notices[1]);copy['source']=dict(copy['source'],mailbox_key='synthetic-b',message_id='copy-status')
       op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()

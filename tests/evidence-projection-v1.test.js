@@ -36,9 +36,14 @@ test('copies remain evidence; explicit association prevents double financial cou
  w=await append(w,'associate',b,a,3);v=await projectEvidenceWorkspace(w);
  assert.equal(v.blocked,false);assert.equal(v.data.records.length,1);assert.equal(v.data.records[0].fingerprint,a);assert.equal(v.alias.get(b),a);assert.equal(w.evidence.observations.length,2);
 });
-test('ambiguous bill and unknown card fail closed; correction never changes event identity',async()=>{
+test('A02-A05 standalone principal anchors velocity, isolated fee and unknown card fail closed',async()=>{
  let w=await withCard(reload,principal),p=await event(w,'principal');let v=await projectEvidenceWorkspace(w);
- assert.equal(v.blocked,true);assert.equal(v.issues.some(x=>x.code==='ambiguous_bill_type'),true);
+ assert.equal(v.blocked,false);assert.equal(v.data.records.find(r=>r.type==='bill_payment').fingerprint,p);
+ const isolated=await projectEvidenceWorkspace(await withCard(reload,fee));
+ assert.ok(isolated.blocked&&isolated.issues.some(x=>x.code==='ambiguous_bill_type'));
+ const late=await projectEvidenceWorkspace((await importEvidencePackage(w,packet(fee),{id:uid(9),at})).workspace);
+ assert.equal(late.blocked,false);assert.equal(late.data.records.filter(r=>r.type==='bill_payment').length,1);
+ assert.equal(balances(late.data)[0].balance,39805);assert.equal(balances(v.data)[0].balance,39805);
  w=await append(w,'classify',p,'bill_payment',3);v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,false);assert.equal(v.data.records.find(r=>r.type==='bill_payment').fingerprint,p);
  w=await append(w,'classify',p,'other_debit',4,[uid(3)]);v=await projectEvidenceWorkspace(w);assert.equal(v.data.records.find(r=>r.type==='other_debit').fingerprint,p);
  const wrong=await withCard(observation('foreign','Retail Agent Load','CAD 500.00','CAD 500.00',time,'synthetic-a','0002'));
@@ -245,4 +250,18 @@ test('one complete mailbox retry cannot repair others or waive a distinct materi
  const v=await projectEvidenceWorkspace(w);assert.equal(v.blocked,true);assert.equal(v.issues.filter(i=>i.code==='incomplete_search'&&i.blocking).length,2);
  const next=(await importEvidencePackage(w,{...packet(),coverage:cs.slice(1).map(c=>completeCoverage(c))},{id:uid(2),at})).workspace;
  const result=await projectEvidenceWorkspace(next);assert.equal(result.blocked,true);assert.equal(result.issues.filter(i=>i.code==='incomplete_search'&&i.blocking).length,0);assert.ok(result.issues.some(i=>i.code==='unknown_card'&&i.blocking));
+});
+
+test('A09/A10 limit observation schema, merge, conflict, reversal, invalid scope and timestamp',async()=>{
+ const w=await withCard(reload),value={basis:'issuer_remaining',remaining:25000,count:1,observed_at:at};
+ const a=await append(w,'limit_24','account-A',value,3);
+ const b=await append(w,'limit_24','account-A',{...value,remaining:10000},4);
+ const merged=await mergeEvidenceWorkspaces(w,JSON.parse(encodeEvidenceWorkspace(a)));
+ assert.equal((await projectEvidenceWorkspace(merged.workspace)).data.limitObservations[0].remaining,25000);
+ assert.ok((await projectEvidenceWorkspace((await mergeEvidenceWorkspaces(a,b)).workspace)).blocked);
+ const undone=await appendEvidenceDecision(a,{kind:'reverse',stream:'limit_24:account-A',expectedHeads:[uid(3)],value:{restore:null},id:uid(5),at});
+ assert.equal((await projectEvidenceWorkspace(undone)).data.limitObservations.length,0);
+ await assert.rejects(append(w,'limit_24','foreign',value,6));
+ await assert.rejects(append(w,'limit_24','account-A',{...value,remaining:100001},7));
+ await assert.rejects(append(w,'limit_24','account-A',{...value,observed_at:'2027-01-01T00:00:00.000Z'},8));
 });

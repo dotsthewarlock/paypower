@@ -611,7 +611,7 @@ function prospectiveRecommendation(d,now){
 export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  if(!card||evaluation.sourceState!==state||evaluation.asOf!==now)throw Error('Mismatched analytical account scope');
- const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id);
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety);
  assertProspectiveScope(state,card,now,sharedEvidence,sharedReport,sharedLoads);
  const d=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
  d.recommendation=prospectiveRecommendation(d,now);d.currentProgress=paymentProgress(d.exposure.events,now);d.events=d.exposure.events;
