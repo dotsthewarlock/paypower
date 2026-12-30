@@ -1214,14 +1214,28 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    else {entries.push(entry(p,'pending',f,'Explicit plan, not issuer-confirmed unless inventoried'));commit(p,f);}
   }
   for(const [card,group] of inferred){
-   const {upper:cap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
+   const {upper:fundedCap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
     if(cash===null)return null;
     // Deduct only reservations known to have existed at the checkpoint.
     const known=commitments.filter(c=>c.card_id===card&&(c.snapshot?Date.parse(c.snapshot_at)<=observed(p):plans.some(z=>z.fingerprint===c.fingerprint&&observed(z)<=observed(p)))).reduce((v,c)=>v+c.amount+c.fee,0);
     return cash-known;
    });
+   // Coincident equal-amount creations can share a single compatible
+   // settlement without choosing which creation survived. Require the
+   // same original interval, all created before it, and no outside claimant.
+   let cap=fundedCap,aggregateSettlement=null;
+   const first=group[0],window=first.forecast;
+   if(group.length>1&&window&&window.hi<now&&group.every(x=>x.forecast?.lo===window.lo&&x.forecast.hi===window.hi&&x.p.amount_cents===first.p.amount_cents&&observed(x.p)<window.lo)){
+    spend(plans.length+posts.length);
+    const members=new Set(group.map(x=>x.p.fingerprint));
+    const qs=posts.filter(q=>!usedPosts.has(q.fingerprint)&&q.card_id===card&&exactAmount(first.p,q)&&q.timestamp_precision!=='date'&&observed(q)>=window.lo&&observed(q)<=window.hi);
+    if(qs.length===1&&!plans.some(z=>z.card_id===card&&!members.has(z.fingerprint)&&!closed.has(z.fingerprint)&&exactAmount(z,qs[0])&&chronological(z,qs[0]))){
+     aggregateSettlement=qs[0].fingerprint;usedPosts.add(aggregateSettlement);
+     cap=Math.min(cap,total-first.p.amount_cents-FEE);
+    }
+   }
    const unresolved=group.some(x=>x.elapsed||x.cash===null)||cap<total||contradicted;
-   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,members:group.map(x=>x.p.fingerprint)});
+   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,aggregateSettlement,members:group.map(x=>x.p.fingerprint)});
    if(unresolved){
     for(const {p,f,elapsed,cash} of group)entries.push(entry(p,elapsed?'awaiting_capture':'ambiguous',f,contradicted?'Creation funding premise contradicted; full exposure retained':cash===null?'Creation cash unverified; retain bounded exposure':'Aggregate funding bound; identity and timing unverified'));
     const e=entries.at(-1);reserve(e,cap);warnings.push('Review funding-constrained upcoming inventory');continue;

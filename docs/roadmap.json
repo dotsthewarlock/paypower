@@ -18,7 +18,8 @@
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
-    "checkpoint": "docs/v120-checkpoint.md",
+    "checkpoint": "docs/v111-checkpoint.md",
+    "candidate_checkpoint": "docs/v120-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {
