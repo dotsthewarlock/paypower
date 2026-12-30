@@ -1,3 +1,4 @@
+import {anchorIndex,jointLimits} from './reconciliation-bounds.js';
 import {isMoney,isPosted,isPending} from './financial-model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
 import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL,PROSPECTIVE_MODEL} from './contracts.js';
@@ -20,6 +21,7 @@ const expiry=paymentExpiry;
 // candidate members can occupy the window. Pointwise maxima are sufficient
 // for universal safety across all windows; no single witness is asserted.
 export function velocitySpans(e,w){
+ if(e.onlyHours&&e.onlyHours!==w.hours||e.excludeHours?.includes(w.hours))return [];
  const alternatives=e.alternatives;
  if(!Array.isArray(alternatives)||!alternatives.length||alternatives.length>128)return [{lo:e.lo,hi:expiry(e,w)}];
  const points=new Map();
@@ -155,7 +157,7 @@ export function intervalEligibility(events,c,policy=DURABLE_POLICY){
   let release=0;const reasons=new Set();
   for(const t of points){
    const active=spans.filter(x=>x.spans.some(s=>s.lo<=t&&s.hi>t)).map(x=>x.e);
-   const amount=active.reduce((n,e)=>n+e.amount,0)+c.amount,count=active.length+1;
+   const amount=active.reduce((n,e)=>n+e.amount,0)+c.amount,count=active.reduce((n,e)=>n+(e.units??1),1);
    if(amount>w.amount)reasons.add('principal');
    if(count>w.count)reasons.add('count');
    if(amount>w.amount||count>w.count)release=Math.max(release,...active.flatMap(e=>velocitySpans(e,w).filter(s=>s.lo<=t&&s.hi>t).map(s=>s.hi)));
@@ -1000,7 +1002,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.1.1-funded-exposure.1';
+export const FORWARD_SCHEDULING_REVISION='1.2.1-reconciliation.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1030,6 +1032,116 @@ function forwardLineageCandidates(cards,rows,now){
   return linked&&trusted(old)&&trusted(next)&&old.status==='retired'&&old.reloadable===false&&!old.replacement_card_id&&next.status==='active'&&next.reloadable===true&&!next.replacement_card_id&&from.reported_balance_cents===0&&to.reported_balance_cents!==null&&from.timestamp_precision!=='date'&&to.timestamp_precision!=='date'&&from.occurred_at===to.occurred_at&&pairs.filter(x=>x.from.card_id===from.card_id).length===1&&pairs.filter(x=>x.to.card_id===to.card_id).length===1;
  }).map(({from,to,amount})=>({from:from.card_id,to:to.card_id,amount,at:from.occurred_at,refs:[from.fingerprint,to.fingerprint],status:'review_candidate'}));
 }
+// Only projection metadata is derived here. Never persist inferred movements.
+export const LIMIT_FRESH_MS=15*60000;
+// Independent rows overlapping the latest issuer checkpoint may precede
+// or follow it. Only a row reporting that balance is absorbed unconditionally.
+export function checkpointOverlap(records,report,through){
+ const at=Date.parse(report.as_of);
+ const relevant=records.filter(r=>isMoney(r)&&r.card_id===report.card.card_id&&Date.parse(r.occurred_at)<=through);
+ const checkpoint=relevant.filter(r=>r.occurred_at===report.as_of&&r.reported_balance_cents===report.balance&&r.evidence_status==='confirmed');
+ const hi=Math.max(at,...checkpoint.map(r=>interval(r.occurred_at,r.timestamp_precision).hi));
+ let debit=0,credit=0;
+ for(const r of relevant){
+  const time=interval(r.occurred_at,r.timestamp_precision);
+  if(time.hi<at||time.lo>hi||checkpoint.includes(r))continue;
+  if(r.amount_cents>0)credit+=r.amount_cents;
+  else debit-=r.amount_cents;
+  if(r.type==='bill_payment'&&!relevant.some(q=>q.type==='bill_fee'&&isPosted(q)&&q.occurred_at===r.occurred_at))debit+=FEE;
+ }
+ return {debit,credit,hi};
+}
+
+function reconcileBackward(state,account,cards,rows,events,now,spend){
+ const checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
+ for(const x of state.limitObservations??[]){
+  if(x.account!==account)continue;
+  const at=Date.parse(x.observed_at);
+  if(at>now||!Number.isFinite(at)){checks.add('Verify the timestamp of the issuer limit');continue}
+  const fresh=now-at<LIMIT_FRESH_MS;
+  observations.set(x.window,{...x,at,fresh});
+  if(!fresh&&at>now-(x.window==='reload'?31*D:Number(x.window)*H))checks.add('Refresh '+(x.window==='reload'?'rolling reload':x.window+'h payment')+' availability');
+ }
+ const reload=observations.get('reload'),policy=FINANCIAL_LIMITS.reload,cap=policy.rolling.principal_limit_cents;
+ const history=rows.filter(r=>r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents}));
+ const sum=a=>a.reduce((n,e)=>n+e.amount,0);
+ const within=(a,t)=>a.filter(e=>e.hi<=t&&e.lo>t-31*D);
+ const recorded=reload?sum(within(history,reload.at)):0;
+ if(reload&&cap-reload.remaining<recorded)checks.add('Verify rolling reload limit against confirmed loads');
+ // All active postings are mandatory. Older anchors matter only while their
+ // windows can intersect a still-relevant gap or a limit reading.
+ const anchors=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents})).filter(a=>a.hi>=now-65*D);
+ const index=anchorIndex(anchors,LIMITS,spend);
+ if(index.conflict)checks.add('Verify policy limits against conflicting confirmed payment history');
+ const live=jointLimits(anchors,LIMITS,observations,now,checks,spend);
+ const byCard=new Map(cards.map(c=>[c.card_id,[]]));
+ for(const r of rows)if(isMoney(r))byCard.get(r.card_id).push(r);
+ for(const card of cards){
+  const records=byCard.get(card.card_id);
+  const report=balances({cards:[card],records})[0];
+  const checkpoints=new Map();
+  let previous=null;
+  for(const r of records)if(r.reported_balance_cents!==null&&r.evidence_status==='confirmed'&&!checkpoints.has(r.occurred_at)){
+   const stamp=interval(r.occurred_at,r.timestamp_precision);
+   checkpoints.set(r.occurred_at,{lo:previous?.lo??stamp.lo,hi:Math.min(now,stamp.hi)});
+   previous=stamp;
+  }
+  for(let i=report.discrepancies.length-1;i>=0;i--){
+   const g=report.discrepancies[i],span=checkpoints.get(g.at);
+   if(!span)continue;
+   if(span.hi+31*D<=now)break;
+   if(g.type!=='balance_gap'){
+    if(['uncertain_order','conflicting_balance','uncertain_reconciliation'].includes(g.type))checks.add('Verify affected movements between ambiguous balance reports');
+    continue;
+   }
+   spend(records.length+history.length);
+   const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
+   if(g.delta===-FEE&&same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
+   // A single payment, or a payment plus a compensating credit. Keep
+   // disjoint possible intervals. Neither explanation creates a posting.
+   const debit=-g.delta-FEE;
+   const single=debit>0&&debit<=100000?index.feasible(span,debit):[];
+   const maxCredit=g.delta+100000+FEE;
+   const minCredit=Math.max(policy.minimum_load_cents,g.delta+FEE+1);
+   // Loads in the intersection of every possible rolling window constrain
+   // all instants in this interval. A later snapshot covers only its own span.
+   let room=Math.max(0,cap-sum(within(history,span.lo).filter(r=>r.lo>span.hi-31*D)));
+   const covered=reload?.fresh&&reload.at>=span.hi&&reload.at-31*D<span.lo;
+   if(covered&&cap-reload.remaining>=recorded)room=Math.min(room,cap-reload.remaining-recorded);
+   const credit=Math.min(room,maxCredit),principal=credit-g.delta-FEE;
+   const mixed=g.delta<0&&credit>=minCredit?index.feasible(span,principal):[];
+   // If the largest alternative fails, a smaller reload may still fit.
+   const smaller=g.delta<0&&credit>minCredit&&!mixed.length?index.feasible(span,minCredit-g.delta-FEE):[];
+   const parts=[...single,...mixed,...smaller];
+   const upper=mixed.length||smaller.length?principal:single.length?debit:0;
+   if(parts.length)possible.push({parts,amount:upper,count:1});
+   const load=Math.max(g.delta>0?Math.min(room,g.delta):0,mixed.length||smaller.length?credit:0);
+   if(load>0)reloadMargins.push({...span,amount:load,confirmed:false,margin:true});
+   gaps.push({card:card.card_id,at:g.at,delta:g.delta,single,mixed,smaller,load,upper});
+   if(!covered&&room>0)checks.add('Verify remaining reload capacity after the balance gap');
+   for(const w of LIMITS)if(span.hi+w.hours*H>now){
+    const b=live.bands.find(x=>x.fresh&&x.hours===w.hours&&x.lo<=span.lo&&x.hi>=span.hi);
+    if(!b||b.count===null)checks.add('Verify '+w.hours+'h payment amount and count after the balance gap');
+   }
+  }
+ }
+ const bounds=[];
+ for(const w of LIMITS){
+  const active=events.filter(e=>e.kind==='posted'&&velocityActive(e,w,now));
+  const base=sum(active),units=active.length;
+  const amount=live.bounds(w,'amount',possible),count=live.bounds(w,'count',possible);
+  const conflict=base+amount.lower>w.amount||units+count.lower>w.count;
+  if(conflict)checks.add('Verify conflicting '+w.hours+'h payment limits');
+  // A shared ceiling applies once, even if many gaps could consume it.
+  const extra=conflict||index.conflict?amount.upper:Math.min(amount.upper,Math.max(0,w.amount-base));
+  const more=conflict||index.conflict?count.upper:Math.min(count.upper,Math.max(0,w.count-units));
+  const latest=Math.max(amount.latest,count.latest);
+  if(extra||more)events.push({kind:'uncertain',margin:true,onlyHours:w.hours,lo:latest,hi:latest,amount:extra,units:more});
+  bounds.push({hours:w.hours,lower:base+amount.lower,upper:base+extra,countLower:units+count.lower,countUpper:units+more});
+ }
+ return {gaps,reloadMargins,reload,checks:[...checks],observations:[...observations.values()],bounds};
+}
+
 export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY){
  if(!Number.isSafeInteger(now)||!state.cards.some(c=>c.account_id===account))throw Error('Invalid forward evaluation scope');
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
@@ -1056,10 +1168,12 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
   spend(rows.length);
   const b=balances({cards:cards.filter(c=>c.card_id===card),records:rr})[0];
   if(!b||!Number.isSafeInteger(b.balance))return null;
+  const overlap=checkpointOverlap(rr,b,t);
+  if(overlap.credit||overlap.debit)return null;
   let cash=b.balance;
   const anchors=rr.filter(r=>r.occurred_at===b.as_of&&r.reported_balance_cents===b.balance&&r.evidence_status==='confirmed');
   const end=anchors.length?Math.max(...anchors.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):Date.parse(b.as_of);
-  for(const r of rr){const i=interval(r.occurred_at,r.timestamp_precision);if(r.occurred_at===b.as_of||i.hi<=end)continue;if(i.lo<=end||!isPosted(r))return null;cash+=r.amount_cents;}
+  for(const r of rr){const i=interval(r.occurred_at,r.timestamp_precision);if(r.occurred_at===b.as_of||i.hi<=end)continue;if(i.lo<=end||!isPosted(r)||r.type==='bill_payment'&&r.reported_balance_cents===null)return null;cash+=r.amount_cents;}
   // Precision-overlapping activity may change creation-time funding.
   if(rows.some(r=>r.card_id===card&&isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=t&&interval(r.occurred_at,r.timestamp_precision).hi>=t))return null;
   return Number.isSafeInteger(cash)&&cash>=0?cash:null;
@@ -1087,7 +1201,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    for(const [index,r] of s.rows.entries()){
     const f={lo:localMidnight(r.day),hi:localMidnight(r.day,1)-1,date:r.day,day:r.day,basis:'explicit'};
     spend(later.length);
-    const q=trusted?later.find(q=>!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi&&!plans.some(p=>p.card_id===s.card_id&&p.amount_cents===r.amount_cents&&observed(p)>at&&observed(p)<=observed(q))):null;
+    const q=trusted?later.find(q=>!usedPosts.has(q.fingerprint)&&!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi&&!plans.some(p=>p.card_id===s.card_id&&p.amount_cents===r.amount_cents&&observed(p)>at&&observed(p)<=observed(q))):null;
     if(q){claimed.add(q.fingerprint);usedPosts.add(q.fingerprint);inventorySettled.push({card_id:s.card_id,day:r.day,amount:r.amount_cents,posted_fingerprint:q.fingerprint});continue;}
     pending.push({p:{card_id:s.card_id,card_last4:cards.find(c=>c.card_id===s.card_id).card_last4,fingerprint:'inventory-'+s.id+'-'+index,amount_cents:r.amount_cents,scheduled_at:r.day+'T00:00:00.000Z',scheduled_precision:'date',type:'bill_created',occurred_at:s.observed_at,evidence_status:'confirmed'},f});
    }
@@ -1120,13 +1234,20 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
     }else if(!(cash!==null&&cash>=debit&&earlier.every(x=>x.p.amount_cents===p.amount_cents)&&cash<2*debit))bound=null;
    }
    const slots=creationSlots.get(p.card_id)??[];slots.push({p,f:bound??f,bounded:!!bound});creationSlots.set(p.card_id,slots);
-   // No age-only release or forward retry. A later checkpoint and a bounded
-   // elapsed window consistent with observed history are required.
-   const subsequent=bound&&checkpoints.get(p.card_id).some(r=>interval(r.occurred_at,r.timestamp_precision).lo>bound.hi);
-   const actual=bound?posts.filter(q=>observed(q)<=bound.hi&&paymentExpiry(paymentInterval(q.occurred_at,q.timestamp_precision),policyLimits(policy).at(-1))>bound.lo):[];
-   spend(posts.length);
-   const corroborated=bound&&(actual.some(q=>q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo)||intervalEligibility(actual.map(asEvent),{...bound,amount:p.amount_cents},policy).safe);
-   if(f&&f.hi<now&&bound&&bound.hi<now&&subsequent&&corroborated){terminal(p,bound,'Bounded elapsed planning window with later balance checkpoint; actual outcome not inferred');continue;}
+   // An elapsed estimate is not settlement. Only a unique eligible posting
+   // may discharge this notice. A competing notice keeps the match unresolved.
+   if(bound&&bound.hi<now){
+    spend(posts.length+plans.length);
+    const candidates=posts.filter(q=>!usedPosts.has(q.fingerprint)&&q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo&&observed(q)<=bound.hi);
+    if(candidates.length===1){
+     const q=candidates[0];
+     const competing=plans.some(z=>z!==p&&!closed.has(z.fingerprint)&&z.card_id===p.card_id&&z.amount_cents===p.amount_cents&&chronological(z,q)&&!(z.type==='bill_created'&&observed(z)<=(coveredThrough.get(z.card_id)??-Infinity)));
+     if(!competing){
+      usedPosts.add(q.fingerprint);closed.add(p.fingerprint);
+      entries.push(entry(p,'matched',bound,'Unique compatible posted principal',{match:{posted_fingerprint:q.fingerprint}}));continue;
+     }
+    }
+   }
    const group=inferred.get(p.card_id)??[];group.push({p,f:bound??f,forecast:f,cash,elapsed:!f||f.hi<now});inferred.set(p.card_id,group);
   }
   // Explicit plans cannot be silently released by the owner's funding premise.
@@ -1139,14 +1260,28 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    else {entries.push(entry(p,'pending',f,'Explicit plan, not issuer-confirmed unless inventoried'));commit(p,f);}
   }
   for(const [card,group] of inferred){
-   const {upper:cap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
+   const {upper:fundedCap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
     if(cash===null)return null;
     // Deduct only reservations known to have existed at the checkpoint.
     const known=commitments.filter(c=>c.card_id===card&&(c.snapshot?Date.parse(c.snapshot_at)<=observed(p):plans.some(z=>z.fingerprint===c.fingerprint&&observed(z)<=observed(p)))).reduce((v,c)=>v+c.amount+c.fee,0);
     return cash-known;
    });
+   // Coincident equal-amount creations can share a single compatible
+   // settlement without choosing which creation survived. Require the
+   // same original interval, all created before it, and no outside claimant.
+   let cap=fundedCap,aggregateSettlement=null;
+   const first=group[0],window=first.forecast;
+   if(group.length>1&&window&&window.hi<now&&group.every(x=>x.forecast?.lo===window.lo&&x.forecast.hi===window.hi&&x.p.amount_cents===first.p.amount_cents&&observed(x.p)<window.lo)){
+    spend(plans.length+posts.length);
+    const members=new Set(group.map(x=>x.p.fingerprint));
+    const qs=posts.filter(q=>!usedPosts.has(q.fingerprint)&&q.card_id===card&&exactAmount(first.p,q)&&q.timestamp_precision!=='date'&&observed(q)>=window.lo&&observed(q)<=window.hi);
+    if(qs.length===1&&!plans.some(z=>z.card_id===card&&!members.has(z.fingerprint)&&!closed.has(z.fingerprint)&&exactAmount(z,qs[0])&&chronological(z,qs[0]))){
+     aggregateSettlement=qs[0].fingerprint;usedPosts.add(aggregateSettlement);
+     cap=Math.min(cap,total-first.p.amount_cents-FEE);
+    }
+   }
    const unresolved=group.some(x=>x.elapsed||x.cash===null)||cap<total||contradicted;
-   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,members:group.map(x=>x.p.fingerprint)});
+   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,aggregateSettlement,members:group.map(x=>x.p.fingerprint)});
    if(unresolved){
     for(const {p,f,elapsed,cash} of group)entries.push(entry(p,elapsed?'awaiting_capture':'ambiguous',f,contradicted?'Creation funding premise contradicted; full exposure retained':cash===null?'Creation cash unverified; retain bounded exposure':'Aggregate funding bound; identity and timing unverified'));
     const e=entries.at(-1);reserve(e,cap);warnings.push('Review funding-constrained upcoming inventory');continue;
@@ -1163,7 +1298,14 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  }catch(error){if(error!==RECONCILIATION_BUDGET)throw error;warnings.push('Unbounded reconciliation work; funding unavailable');}
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const capture={through:scope.capture===null?null:new Date(scope.capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:false,completeness_established:false,knowledge_as_of_exact:false};
- const e={prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
+ let safety;
+ try{safety=reconcileBackward(state,account,cards,rows,events,now,spend)}
+ catch(error){
+  if(error!==RECONCILIATION_BUDGET)throw error;
+  warnings.push('Unbounded reconciliation work; funding unavailable');
+  safety={checks:['Verify issuer limits and cash. Reconciliation work limit reached'],observations:[],reloadMargins:[],bounds:[],gaps:[],exhausted:true};
+ }
+ const e={safety,prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
  Object.defineProperty(e,'sourceState',{value:state});return e;
 }
 export function createForwardSchedulingEvaluation(state,now,policy=DURABLE_POLICY){return createProspectiveEvaluation(state,now,policy,forwardSchedulingEvents);}

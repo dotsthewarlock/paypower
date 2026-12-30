@@ -254,6 +254,7 @@ export async function projectEvidenceWorkspace(w){
   const fees=rows.filter(r=>r.amount_cents===-fee),principals=rows.filter(r=>r.amount_cents!==-fee&&r.amount_cents<0);
   for(const r of rows.filter(r=>r.type==='bill_candidate')){
    if(r.reported_balance_cents!==null&&fees.length===1&&principals.length===1&&rows.length===2&&(fees[0].type==='bill_candidate'||fees[0].type==='bill_fee')&&(principals[0].type==='bill_candidate'||principals[0].type==='bill_payment'))r.type=r===fees[0]?'bill_fee':'bill_payment';
+   else if(rows.length===1&&principals.length===1&&r.amount_cents>=-100000&&r.posted)r.type='bill_payment';
    else{blocked.add(r.id);issue('ambiguous_bill_type',r.id,'Principal and fee cannot be distinguished from this evidence alone')}
   }
  }
@@ -280,6 +281,12 @@ export async function projectEvidenceWorkspace(w){
   const resolved_at=ds.map(d=>d.at).sort(cmp).at(-1);
   resolutions.push({pending_fingerprint:root,status:r.status,posted_fingerprint:r.posted_event,evidence_status:'user',resolved_at});
  }
+ const limitObservations=[];
+ for(const d of active.values())if(d.kind.startsWith('limit_')){
+  const account=d.stream.split(':')[1];
+  if(!cards.some(c=>c.account_id===account)){issue('limit_account',account,'Review limit observation account');continue}
+  limitObservations.push({...d.value,account,window:d.kind.slice(6),id:d.id,stream:d.stream});
+ }
  const data={...empty(),cards,records,resolutions,coverage:w.evidence.coverage.filter(c=>c.search_complete).map(c=>({from:c.from,through:c.through,source:'email',complete:false}))};
  for(const c of w.evidence.coverage.filter(c=>!c.search_complete)){
   const repaired=w.evidence.coverage.some(x=>coversIncompleteSearch(c,x));
@@ -293,6 +300,7 @@ export async function projectEvidenceWorkspace(w){
   if(!asOf&&autoCopyGroups.some(g=>{const record=records.find(r=>r.fingerprint===g.root);return record&&cardMap.get(record.card_id)?.account_id===cardMap.get(card_id)?.account_id}))issue('snapshot_basis_review',card_id,'Upcoming snapshot basis changed; refresh the reviewed issuer snapshot before relying on it',false);
   snapshots.push({format:'paypower.upcoming.v1',card_id,observed_at:v.observed_at,timezone:'America/Toronto',complete:true,basis:v.basis,rows:v.rows,id:d.id,basisValid:exact,basisAsOf:asOf});
  }
+ Object.defineProperty(data,'limitObservations',{value:limitObservations,enumerable:false});
  Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
  const profiles=new Map(cards.map(c=>[c.account_id,{id:c.account_id,label:c.account_id,archived:false,current:null}]));
  for(const d of [...active.values()].filter(d=>d.kind==='profile')){const id=d.stream.slice('profile:'.length);profiles.set(id,{id,...d.value})}

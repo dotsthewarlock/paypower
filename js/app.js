@@ -7,7 +7,7 @@ import {onboardingCandidates,onboardingActions,coverageSummary} from './onboardi
 import {download} from '../lib/storage.js';
 import {readImportText} from './zip-import.js';
 import {DURABLE_POLICY,durablePolicyText,parsePolicy,POLICY_BYTES} from './policy.js';
-import {forwardSchedulingEvents as accountEvents,createForwardSchedulingEvaluation as createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
+import {LIMIT_FRESH_MS,forwardSchedulingEvents as accountEvents,createForwardSchedulingEvaluation as createAccountEvaluation,overnightSchedule,paymentDay} from './engine.js';
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderRecords,renderManagement,renderPlanningSettings} from './views.js';
 import {defaults,validateSettings} from './settings-model.js';
 const byId=id=>document.getElementById(id);
@@ -76,14 +76,19 @@ function syncControls(){
  file.disabled=blocked;byId('export').disabled=busy||storageFault;
  byId('evidence-summary').textContent=bundle.evidence.observations.length+' observations · '+bundle.imports.length+' acquisition sessions · '+view.issues.filter(x=>x.blocking).length+' review items'+(!store?.canWrite()?' · read/export only: exclusive locking unavailable':'');
 }
-function decisionPage(){return section==='overview'||section==='reload'}
+function decisionPage(){return section==='overview'||section==='reload'||section==='planner'}
 function queueRefresh(){
   clearTimeout(refreshTimer);if(!initialized||!decisionPage()||document.hidden)return;
   const now=Date.now(),boundaries=[now+60000-now%60000];
+  for(const x of view.data.limitObservations??[]){const expiry=Date.parse(x.observed_at)+LIMIT_FRESH_MS;if(expiry>now)boundaries.push(expiry)}
   for(const e of byId(section).querySelectorAll('[data-refresh-at],[data-reset-at]'))for(const v of [e.dataset.refreshAt,e.dataset.resetAt]){const t=Number(v);if(Number.isFinite(t)&&t>now)boundaries.push(t+1)}
   refreshTimer=setTimeout(refreshDecision,Math.max(20,Math.min(...boundaries)-now));
 }
-function refreshDecision(){if(!initialized||document.hidden||!decisionPage())return;if(!busy)render();else queueRefresh()}
+function refreshDecision(){
+ if(!initialized||document.hidden||!decisionPage())return;
+ if(busy){queueRefresh();return}
+ render(true);
+}
 function rememberInteraction(root){
   const open=[...root.querySelectorAll('details[data-disclosure][open]')].map(d=>d.dataset.disclosure);
   const active=document.activeElement;
@@ -110,7 +115,7 @@ function reviewHandlers(){return {
  onAssociate:groups=>associateGroups(groups,false),onDistinct:ids=>associateGroups([ids],true),onUndo:reverse,
  onRegisterBatch:registerBatch,onMessage:m=>notify(m,'warning'),onConfigure:()=>go('workspace','management'),onPage:p=>{evidencePage=p;render();byId('evidence-review')?.scrollIntoView({block:'start'})}
 }}
-function render(){
+function render(refresh=false){
  const now=Date.now(),root=byId(section),memory=rememberInteraction(root),blocked=view.blocked||stale||storageFault;
  let evaluation=null;
  try{
@@ -130,9 +135,16 @@ function render(){
    box.append(node('h2','Start your workspace','page-title'),node('p','Import evidence JSON or ZIP, or merge a private workspace backup. Confirm cards and review evidence before planning.','muted'),action,btn('Profiles and cards',()=>go('workspace','management')));root.replaceChildren(box);
   }else if(section==='overview'||section==='reload'||section==='planner'){
    evaluation=createAccountEvaluation(view.data,now);
-   if(section==='overview')renderDashboard(root,view,go,view.settings,saveSettings,now,evaluation);
-   else if(section==='reload')renderReload(root,view,view.settings,saveSettings,go,now,evaluation);
-   else renderSchedule(root,view,scenario,{onScenario:setScenario},view.settings,now,evaluation);
+   // Always recompute safety at time boundaries. Preserve unchanged rendered
+   // advice (and any unsubmitted form values) on a background refresh.
+   const target=refresh?root.cloneNode(false):root;
+   if(section==='overview')renderDashboard(target,view,go,view.settings,saveSettings,now,evaluation);
+   else if(section==='reload')renderReload(target,view,view.settings,saveSettings,go,now,evaluation);
+   else renderSchedule(target,view,scenario,{onScenario:setScenario},view.settings,now,evaluation);
+   if(refresh){
+    for(const d of target.querySelectorAll('details[data-disclosure]'))d.open=memory.open.includes(d.dataset.disclosure);
+    if(!target.isEqualNode(root))root.replaceChildren(...target.childNodes);
+   }
   }else if(section==='records'){
    if(blocked){root.replaceChildren(node('h2','Activity','page-title'));root.append(evidenceReview(bundle,view,reviewHandlers(),evidencePage));const table=node('div');renderRecords(table,view.data,selected,v=>{selected=v;render()});root.append(table,node('p','Partial projection only; financial recommendations are withheld.','muted'))}
    else{
@@ -145,6 +157,7 @@ function render(){
    renderManagement(byId('management'),view,{onProfile:d=>performDecision('profile',d.account,{label:d.label,archived:d.archived,current:d.current},d.archived?'Archive profile while retaining history?':null),
     onRegister:c=>performDecision('register_card',c.card_id,c,'Register this physical card from your own evidence?'),
     onCard:(before,after)=>performDecision('update_card',before.card_id,after,'Apply this card identity/lifecycle correction? Original evidence stays unchanged.')});
+   renderLimits(byId('management'),now);
   }
  }catch(e){root.replaceChildren(node('p','View could not be rendered; workspace remains committed.','warn'));notify('View could not be rendered: '+e.message,'error')}
  finally{root.dataset.accountReconstructions=String(evaluation?.reconstructions??0);restoreInteraction(root,memory);queueRefresh();syncControls()}
@@ -218,6 +231,45 @@ function reopen(r){
  return mutate(async()=>{
   await persist(w=>{const g=decisionGraph(w.decisions),actions=[];for(const [stream,heads] of g.heads){if(!stream.startsWith('resolution:'))continue;const id=stream.slice(11);if((view.alias.get(id)??id)!==r.pending_fingerprint)continue;if(heads.length!==1)throw Error('Review the relationship revision first');actions.push({kind:'reverse',stream,value:{restore:null},expectedHeads:[heads[0].id]})}if(!actions.length)throw Error('Review the relationship revision first');return appendEvidenceDecisions(w,actions)});notify('Notice reopened.','success')
  },'Reopen not saved: ');
+}
+function renderLimits(root,now){
+ const graph=decisionGraph(bundle.decisions);
+ for(const profile of view.profiles.filter(p=>!p.archived&&p.selected)){
+  const account=profile.selected.account_id,box=node('details',undefined,'disclosure');
+  box.dataset.disclosure='issuer-'+account;
+  box.append(node('summary',profile.label+' · Verified limits'),node('p','Enter remaining capacity shown by the issuer now. Each window is independent. Refresh after 15 minutes.','muted'));
+  for(const [key,label,cap,max] of [['24','24h payment',1000,5],['168','168h payment',2500,10],['720','720h payment',5000,15],['reload','Rolling reload',10000,0]]){
+   const kind='limit_'+key,stream=decisionStream(kind,account),heads=graph.heads.get(stream)??[],old=graph.active.get(stream);
+   const form=node('form',undefined,'card');form.dataset.window=key;
+   const amount=node('input'),count=node('input');
+   const field=(input,title,step,upper)=>{
+    const lab=node('label',title);input.type='number';input.min='0';input.max=String(upper);input.step=step;input.inputMode=step==='1'?'numeric':'decimal';lab.append(input);form.append(lab);
+   };
+   form.append(node('strong',label));
+   if(old){
+    const x=old.value;
+    form.append(node('p','$'+(x.remaining/100).toFixed(2)+(x.count===null?'':' · '+x.count+' left')+' · '+new Date(x.observed_at).toLocaleString('en-CA',{timeZone:'America/Toronto'})+' ET'+(now-Date.parse(x.observed_at)>=LIMIT_FRESH_MS?' · Refresh required':''),'muted'));
+    form.append(btn('Undo limit',()=>reverse(heads[0].id)));
+   }
+   if(heads.length>1)form.append(node('p','Conflicting observations. Verify and replace all versions.','warn'));
+   field(amount,'Remaining CAD','0.01',cap);amount.required=true;
+   if(max)field(count,'Remaining count (optional)','1',max);
+   const submit=node('button','Save verified limit');submit.type='submit';form.append(submit);
+   form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!window.confirm('Confirm current '+label+' limit for '+profile.label+'? This replaces prior readings for this window.'))return;
+    const value={remaining:Math.round(amount.valueAsNumber*100),count:count.value===''?null:count.valueAsNumber,observed_at:new Date().toISOString(),basis:'issuer_remaining'};
+    return mutate(async()=>{await persist(w=>appendEvidenceDecisions(w,[{kind,target:account,value,expectedHeads:heads.map(h=>h.id)}]));notify('Limit saved. Forecast updated.','success')},'Limit not saved: ');
+   });box.append(form);
+  }
+  root.append(box);
+ }
+ if(bundle.decisions.some(d=>d.stream.startsWith('limit_'))){
+  root.append(node('p','Full backups with limit history require v1.2. Keep a full backup before rollback.','muted'),btn('Export v1.1 compatible copy',()=>{
+   const copy={...bundle,decisions:bundle.decisions.filter(d=>!d.stream.startsWith('limit_'))};
+   download('paypower-v111-without-limits.json',encodeEvidenceWorkspace(copy));
+  }));
+ }
 }
 function saveUpcoming(card,rows){
  if(view.blocked||!window.confirm('Save complete issuer-observed Upcoming inventory? No payment is created or cancelled.'))return;

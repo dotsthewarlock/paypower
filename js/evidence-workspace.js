@@ -24,7 +24,8 @@ const list=(v,max)=>Array.isArray(v)&&v.length<=max?v:fail('Workspace list excee
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const TYPES=['reload','bill_payment','bill_fee','maintenance_fee','purchase','reissue_transfer','reissue_fee','other_credit','other_debit','bill_created','bill_cancelled','card_status_notice','card_order_notice'];
 const SETTINGS=['mode','filter','rolling','calendar','cobaltAssumed','cobalt'];
-const STREAMS={classify:'classification',associate:'association',resolve:'resolution',register_card:'card',update_card:'card',profile:'profile',exclude:'exclusion',plan:'plan',upcoming:'upcoming',assign_card:'assignment',select_representation:'representation',distinct:'distinct',setting:'setting'};
+const observationCaps={"24":[100000,5],"168":[250000,10],"720":[500000,15],"reload":[1000000,0]};
+const STREAMS={...Object.fromEntries(Object.keys(observationCaps).map(k=>['limit_'+k,'limit_'+k])),classify:'classification',associate:'association',resolve:'resolution',register_card:'card',update_card:'card',profile:'profile',exclude:'exclusion',plan:'plan',upcoming:'upcoming',assign_card:'assignment',select_representation:'representation',distinct:'distinct',setting:'setting'};
 const EVENT_STREAMS=['classification','association','resolution','exclusion','assignment','distinct','plan'];
 export function decisionStream(kind,target){
  if(!Object.hasOwn(STREAMS,kind))fail('Unknown decision type');
@@ -59,6 +60,13 @@ function upcomingValue(v){
  shape(v,['observed_at','basis','rows']);return {observed_at:stamp(v.observed_at),basis:hex(v.basis),rows:list(v.rows,20).map(r=>{shape(r,['day','amount_cents']);return {day:day(r.day),amount_cents:bounded(r.amount_cents,1,100000)}}).sort((a,b)=>cmp(a.day,b.day)||a.amount_cents-b.amount_cents)};
 }
 function decisionValue(kind,target,v,at){
+ if(kind.startsWith('limit_')&&Object.hasOwn(observationCaps,kind.slice(6))){
+  const [cap,count]=observationCaps[kind.slice(6)];
+  shape(v,['observed_at','remaining','count','basis']);
+  const observed_at=stamp(v.observed_at);
+  if(observed_at>at||v.basis!=='issuer_remaining'||(!count&&v.count!==null))fail('Invalid limit observation');
+  return {observed_at,remaining:bounded(v.remaining,0,cap),count:v.count===null?null:bounded(v.count,0,count),basis:v.basis};
+ }
  switch(kind){
   case 'classify':return one(v,TYPES);
   case 'associate':if(hex(v)===target)fail('Self association');return v;
@@ -139,6 +147,7 @@ async function referenceCheck(w){
  const reps=new Set(w.evidence.observations.map(o=>o.source_id+':'+o.evidence_fingerprint));
  for(const d of w.decisions){
   const {prefix,target}=streamOf(d.stream);
+  if(prefix.startsWith('limit_')&&!w.decisions.some(x=>['register_card','update_card'].includes(x.kind)&&x.value.account_id===target))fail('Unknown account reference');
   if(EVENT_STREAMS.includes(prefix)&&!events.has(target))fail('Unknown event anchor');
   if(d.kind==='plan'&&!d.parents.length&&target!==await planAnchor(d.id))fail('Manual plan anchor must derive from creation UUID');
   if(prefix==='representation'&&!bySource.has(target))fail('Unknown source occurrence');

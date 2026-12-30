@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation,createForwardSchedulingEvaluation} from './engine.js';
+import {checkpointOverlap,LIMIT_FRESH_MS,accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation,createForwardSchedulingEvaluation} from './engine.js';
 import {isMoney,isPosted} from './financial-model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
@@ -26,7 +26,7 @@ const positive=n=>Math.max(0,n);
 export function blockedSpans(events,w,amount){
   const points=new Map();
   function delta(t,a,c){const p=points.get(t)??[0,0];p[0]+=a;p[1]+=c;points.set(t,p)}
-  for(const e of events)for(const s of velocitySpans(e,w)){delta(s.lo,e.amount,1);delta(s.hi,-e.amount,-1)}
+  for(const e of events)for(const s of velocitySpans(e,w)){delta(s.lo,e.amount,e.units??1);delta(s.hi,-e.amount,-(e.units??1))}
   const times=[...points.keys()].sort((a,b)=>a-b);let used=0,count=0,out=[];
   for(let i=0;i<times.length-1;i++){
     const t=times[i],p=points.get(t);used+=p[0];count+=p[1];
@@ -98,15 +98,31 @@ export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='
     return {hours:w.hours,used,count,cap:w.amount,countCap:w.count,remaining:positive(w.amount-used),remainingCount:positive(w.count-count)};
   }),fixedConflict:LIMITS.some(w=>blockedSpans(events,w,0).some(s=>s.hi>now&&s.lo<=horizon))};
 }
-export function reloadEvents(state,account){
+export function reloadEvents(state,account,safety=null){
   const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
   const rows=state.records.filter(r=>ids.has(r.card_id)&&r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents,confirmed:isPosted(r)}));
+  if(safety){
+   rows.push(...safety.reloadMargins);
+   const x=safety.reload;
+   if(x){
+    const covered=rows.filter(r=>r.hi<=x.at&&loadExpiry(r)>x.at);
+    const recorded=sum(covered.filter(r=>!r.margin),r=>r.amount);
+    const missing=positive(RELOAD_CAP-x.remaining-recorded);
+    // Retain the expiry of every known load. Only the unlocated residual
+    // needs the conservative release bound at the observation boundary.
+    const uncertain=covered.filter(r=>r.margin);
+    if(x.fresh||missing>=sum(uncertain,r=>r.amount)){
+     for(const r of uncertain)r.ignoreRolling=true;
+     if(missing)rows.push({lo:x.at,hi:x.at,amount:missing,confirmed:false,rollingOnly:true});
+    }
+   }
+  }
   Object.defineProperties(rows,{accountScope:{value:account},sourceState:{value:state}});return rows;
 }
 function loadUsage(events,t){
   const month=monthBounds(t),key=dayKey(t),day=localMidnight(key),nextDay=localMidnight(key,1);
   let rolling=0,monthly=0,daily=0;
-  for(const e of events){if(e.lo>t)continue;if(loadExpiry(e)>t)rolling+=e.amount;if(e.hi>=month.start&&e.lo<month.end)monthly+=e.amount;if(e.hi>=day&&e.lo<nextDay)daily+=e.amount}
+  for(const e of events){if(e.lo>t)continue;if(!e.ignoreRolling&&loadExpiry(e)>t)rolling+=e.amount;if(e.rollingOnly)continue;if(e.hi>=month.start&&e.lo<month.end)monthly+=e.amount;if(e.hi>=day&&e.lo<nextDay)daily+=e.amount}
   return {rolling,monthly,daily};
 }
 export function reloadRoom(events,t,balance,settings){
@@ -368,6 +384,15 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const report=sharedReport??(evidence.prospective?createProspectiveEvaluation(state,now).report(cardId):balances(state).find(b=>b.card.card_id===cardId)),balance=balanceOverride??report.balance;
   if(evidence.prospective)assertProspectiveScope(state,card,now,evidence,report,sharedLoads);
   const exposure=planningExposure(evidence,{...report,balance,as_of:balanceOverride!==null&&!report.as_of?new Date(now).toISOString():report.as_of,hypotheticalBalance:balanceOverride!==null},cardId,now,balanceOverride!==null?null:state);
+  if(evidence.forwardScheduling&&exposure.lower!==exposure.upper&&exposure.reason===null){
+   const reserved=exposure.knownReserve+exposure.reserve;
+   const needed=cash=>Math.ceil(positive(amount+FEE+reserved-cash)/LOAD_UNIT);
+   if(needed(exposure.lower)!==needed(exposure.upper)){
+    exposure.reason='Verify independent debit or credit at the balance timestamp before reloading or paying';
+    exposure.available=null;
+   }
+  }
+  if(evidence.safety?.reload)settings={...settings,rolling:true};
   const schedule=evidence.prospective?prospectiveSchedule(exposure.events,evidence.commitments,now,amount,end,mode):paymentSchedule(exposure.events,now,amount,end,mode),midnight=mode==='midnight'?schedule.first:mode==='hybrid'?{at:schedule.dates[1]?Date.parse(schedule.dates[1].at):null}:nextMidnightPayment(exposure.events,now+1,amount,end);
   const warnings=[...evidence.warnings];
   if(mode!=='immediate')warnings.push('Overnight 00:30–05:40 ET processing envelope is an empirical assumption; not guaranteed');
@@ -469,8 +494,8 @@ export function recommendPayment(state,cardId,settings,{now=Date.now(),amount=10
 export function paymentProgress(events,at,suggestion=null){
  const all=suggestion?[...events,suggestion]:events;
  return LIMITS.map(w=>{
-  const active=all.filter(e=>velocityActive(e,w,at)),parts=(all.some(e=>e.kind==='modeled')?['posted','pending','modeled','uncertain','suggestion']:['posted','pending','uncertain','suggestion']).map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:active.filter(e=>e.kind===kind).length}));
-  return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:active.length,parts};
+  const active=all.filter(e=>velocityActive(e,w,at)),parts=(all.some(e=>e.kind==='modeled')?['posted','pending','modeled','uncertain','suggestion']:['posted','pending','uncertain','suggestion']).map(kind=>({kind,amount:sum(active.filter(e=>e.kind===kind),e=>e.amount),count:sum(active.filter(e=>e.kind===kind),e=>e.units??1)}));
+  return {hours:w.hours,cap:w.amount,countCap:w.count,used:sum(active,e=>e.amount),count:sum(active,e=>e.units??1),parts};
  });
 }
 
@@ -498,15 +523,18 @@ function forwardExposure(evidence,report,cardId,now,state){
  let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;const modeledOutcomes=[];
  const at=Date.parse(report.as_of),events=evidence.events.slice(),corroborated=[];
  if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at)){
-  const checkpointRows=evidence.forwardScheduling?state.records.filter(r=>r.card_id===cardId&&isMoney(r)&&r.occurred_at===report.as_of&&r.reported_balance_cents===report.balance&&r.evidence_status==='confirmed'):[];
-  const checkpointHi=checkpointRows.length?Math.max(...checkpointRows.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):at;
+
+  const overlap=evidence.forwardScheduling?checkpointOverlap(state.records,report,now):{debit:0,credit:0,hi:at};
+  const checkpointHi=overlap.hi;
+  lower-=overlap.debit;upper+=overlap.credit;
   for(const r of state.records){
    if(r.card_id!==cardId||!isMoney(r)||Date.parse(r.occurred_at)>now||r.occurred_at===report.as_of)continue;
    if(!evidence.forwardScheduling){if(Date.parse(r.occurred_at)<=at)continue;if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    const i=interval(r.occurred_at,r.timestamp_precision);
-   if(i.hi<=checkpointHi)continue;
+   if(i.lo<=checkpointHi)continue;
    if(i.lo<=checkpointHi||i.hi>now||!isPosted(r)){reason='Uncertain activity after balance checkpoint; refresh issuer balance';if(r.amount_cents<0)lower+=r.amount_cents;else upper+=r.amount_cents;continue;}
    lower+=r.amount_cents;upper+=r.amount_cents;
+   if(r.type==='bill_payment'&&r.reported_balance_cents===null&&!state.records.some(q=>q.card_id===cardId&&q.type==='bill_fee'&&isPosted(q)&&q.occurred_at===r.occurred_at))lower-=FEE;
   }
  }
  // Use the earliest possible time of the reported checkpoint, including
@@ -560,7 +588,7 @@ function forwardExposure(evidence,report,cardId,now,state){
 export function forwardForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createForwardEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  if(!card)throw Error('Unknown card');
- const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id);
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety);
  const data=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
  data.recommendation=recommendPayment(state,cardId,settings,{now,amount,method,sharedEvidence,sharedReport,sharedLoads,sharedSchedule:data.schedule,sharedExposure:data.exposure});
  data.currentProgress=paymentProgress(data.exposure.events,now);data.events=data.exposure.events;
@@ -597,7 +625,7 @@ function prospectiveRecommendation(d,now){
 export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  if(!card||evaluation.sourceState!==state||evaluation.asOf!==now)throw Error('Mismatched analytical account scope');
- const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id);
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety);
  assertProspectiveScope(state,card,now,sharedEvidence,sharedReport,sharedLoads);
  const d=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
  d.recommendation=prospectiveRecommendation(d,now);d.currentProgress=paymentProgress(d.exposure.events,now);d.events=d.exposure.events;
@@ -611,6 +639,44 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  const d=prospectiveForecast(state,cardId,settings,{now,evaluation,...options}),e=evaluation.evidence(d.accountScope);
  if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
  d.forwardScheduling=true;
+ const checks=[...e.safety.checks];
+ // The conservative schedule covers the whole prefix. A lower-usage replay
+ // can establish that an earlier date or cheaper load plan is still possible.
+ const projected=x=>x.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D).slice(0,3);
+ const prefix=projected(d);
+ let stable=prefix.length;
+ const cashRange=d.exposure.upper!==d.exposure.lower;
+ if(cashRange&&d.exposure.reason)checks.push('Verify the balance after overlapping movements');
+ if(!d.exposure.reason&&!e.safety.exhausted&&(cashRange||e.safety.gaps.length||e.events.some(r=>r.margin))){
+  const relaxed={...e,sourceState:state,events:e.events.filter(r=>!r.margin)};
+  const loads=reloadEvents(state,e.accountScope);
+  const relaxedSettings=e.safety.reload?{...settings,rolling:true}:settings;
+  const other=decisions(state,cardId,relaxedSettings,{mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,sharedEvidence:relaxed,sharedReport:evaluation.report(cardId),sharedLoads:loads,
+   ...(cashRange?{balanceOverride:d.exposure.upper}:{})});
+  const best=projected(other);
+  stable=0;
+  for(let i=0;i<Math.min(prefix.length,best.length);i++){
+   const key=(plan,row)=>JSON.stringify([row.at,row.amount,row.fee,row.earliest,row.latest,plan.loads.filter(l=>l.deadline===row.at).map(l=>[l.at,l.amount,l.fee])]);
+   if(key(d,prefix[i])!==key(other,best[i]))break;
+   stable++;
+  }
+  if(!stable&&(prefix.length||best.length))checks.push(cashRange?'Verify balance before committing funds':'Confirm remaining limits before using the projected date');
+ }
+ d.stablePrefix=stable;
+ d.decisionBounds=e.safety.bounds;
+ if(e.safety.observations.some(x=>x.fresh&&x.window!=='reload'&&x.count===null))checks.push('Confirm remaining payment count for windows with amount-only readings');
+ if(e.safety.observations.some(x=>x.fresh&&d.recommendation.at!==null&&d.recommendation.at>=x.at+LIMIT_FRESH_MS))checks.push('Refresh issuer limits before the projected payment');
+ if(e.commitments.some(c=>c.basis==='inferred'))checks.push('Confirm inferred commitments in Upcoming before paying');
+ if(options.balanceOverride!=null)checks.push('Illustrative cash only. Verify actual balance');
+ if(e.warnings.some(w=>w.includes('inventory evidence needs refresh')))checks.push('Refresh Upcoming inventory');
+ if(e.attemptEvents.length)checks.push('Verify payment limits after possible prior attempts');
+ if(e.uncertain.length)checks.push('Confirm outstanding payments and reserved fees in Upcoming');
+ if(d.refreshRecommended)checks.push('Verify available balance and recent activity');
+ if(d.exposure.reason)checks.push(d.exposure.reason);
+ d.verification={status:d.recommendation.at===null&&!e.uncertain.length&&!cashRange&&!e.safety.exhausted&&!e.safety.gaps.length?'Blocked':checks.length?'Verify first':d.recommendation.at===null?'Blocked':'Eligible',checks:[...new Set(checks)]};
+ d.totals31={principal:sum(d.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D),r=>r.amount)};
+ d.nextThree=prefix;
+ d.prefixStatus=prefix.map((r,i)=>i>=stable||e.safety.observations.some(x=>Date.parse(r.at)>=x.at+LIMIT_FRESH_MS)?'Verify first':d.verification.status);
  if(e.attemptEvents.length){const possible=[...d.exposure.events,...e.attemptEvents];d.failedAttemptSensitivity={attempts:e.attemptEvents.length,at:nextPayment(possible,now,options.amount??100000,now+30*D).at,windows:paymentProgress(possible,now),limitOnly:true};}
  d.refreshRecommended=d.refreshRecommended||e.uncertain.length>0||e.warnings.some(w=>w.includes('inventory evidence needs refresh'));
  return d;
