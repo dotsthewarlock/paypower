@@ -20,6 +20,7 @@ const expiry=paymentExpiry;
 // candidate members can occupy the window. Pointwise maxima are sufficient
 // for universal safety across all windows; no single witness is asserted.
 export function velocitySpans(e,w){
+ if(e.onlyHours&&e.onlyHours!==w.hours||e.excludeHours?.includes(w.hours))return [];
  const alternatives=e.alternatives;
  if(!Array.isArray(alternatives)||!alternatives.length||alternatives.length>128)return [{lo:e.lo,hi:expiry(e,w)}];
  const points=new Map();
@@ -155,7 +156,7 @@ export function intervalEligibility(events,c,policy=DURABLE_POLICY){
   let release=0;const reasons=new Set();
   for(const t of points){
    const active=spans.filter(x=>x.spans.some(s=>s.lo<=t&&s.hi>t)).map(x=>x.e);
-   const amount=active.reduce((n,e)=>n+e.amount,0)+c.amount,count=active.length+1;
+   const amount=active.reduce((n,e)=>n+e.amount,0)+c.amount,count=active.reduce((n,e)=>n+(e.units??1),1);
    if(amount>w.amount)reasons.add('principal');
    if(count>w.count)reasons.add('count');
    if(amount>w.amount||count>w.count)release=Math.max(release,...active.flatMap(e=>velocitySpans(e,w).filter(s=>s.lo<=t&&s.hi>t).map(s=>s.hi)));
@@ -1030,6 +1031,73 @@ function forwardLineageCandidates(cards,rows,now){
   return linked&&trusted(old)&&trusted(next)&&old.status==='retired'&&old.reloadable===false&&!old.replacement_card_id&&next.status==='active'&&next.reloadable===true&&!next.replacement_card_id&&from.reported_balance_cents===0&&to.reported_balance_cents!==null&&from.timestamp_precision!=='date'&&to.timestamp_precision!=='date'&&from.occurred_at===to.occurred_at&&pairs.filter(x=>x.from.card_id===from.card_id).length===1&&pairs.filter(x=>x.to.card_id===to.card_id).length===1;
  }).map(({from,to,amount})=>({from:from.card_id,to:to.card_id,amount,at:from.occurred_at,refs:[from.fingerprint,to.fingerprint],status:'review_candidate'}));
 }
+// Only projection metadata is derived here. Never persist inferred movements.
+export const LIMIT_FRESH_MS=15*60000;
+function reconcileBackward(state,account,cards,rows,events,now){
+ const checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[];
+ for(const x of state.limitObservations??[]){
+  if(x.account!==account)continue;
+  const at=Date.parse(x.observed_at);
+  if(at>now||!Number.isFinite(at)){checks.add('Verify the timestamp of the issuer limit');continue}
+  const fresh=now-at<LIMIT_FRESH_MS;
+  observations.set(x.window,{...x,at,fresh});
+  if(!fresh&&at>now-(x.window==='reload'?31*D:Number(x.window)*H))checks.add('Refresh '+(x.window==='reload'?'rolling reload':x.window+'h payment')+' availability');
+ }
+ // Adjacent reported balances already include every movement at the checkpoint.
+ // Walk newest gaps first. An older anchor can bound a recent interval.
+ const byCard=new Map(cards.map(c=>[c.card_id,[]]));
+ for(const r of rows)if(isMoney(r))byCard.get(r.card_id).push(r);
+ for(const card of cards){
+  const records=byCard.get(card.card_id);
+  const report=balances({cards:[card],records})[0];
+  const precision=new Map(records.map(r=>[r.occurred_at,r.timestamp_precision]));
+  for(let i=report.discrepancies.length-1;i>=0;i--){
+   const g=report.discrepancies[i],stamp=interval(g.at,precision.get(g.at));
+   if(stamp.hi+31*D<=now)break;
+   if(g.type!=='balance_gap')continue;
+   const debit=-g.delta-FEE;
+   if(g.delta===-FEE)continue; // a fee alone consumes no principal
+   gaps.push({card:card.card_id,at:g.at,delta:g.delta});
+   if(g.delta>0&&g.delta%50000===0){
+    reloadMargins.push({...stamp,amount:g.delta,confirmed:false,margin:true});
+   }else if(debit>0&&debit<=100000){
+    if(paymentExpiry(stamp,LIMITS.at(-1))>now)events.push({...stamp,amount:debit,kind:'uncertain',margin:true,card_id:card.card_id});
+   }else{
+    // A net residual does not safely identify its component transactions.
+    if(!observations.get('reload')?.fresh||observations.get('reload').at<stamp.hi)checks.add('Verify remaining reload room after an unexplained balance change');
+    for(const w of LIMITS)if(paymentExpiry(stamp,w)>now){
+     const x=observations.get(String(w.hours));
+     if(!x?.fresh||x.at<stamp.hi||x.count===null)checks.add('Verify '+w.hours+'h payment amount and count after an unexplained balance change');
+    }
+   }
+  }
+ }
+ for(const w of LIMITS){
+  const x=observations.get(String(w.hours));
+  const prior=events.filter(e=>e.kind!=='pending'&&!e.onlyHours&&velocityActive(e,w,now));
+  if(prior.some(e=>e.margin&&(!x?.fresh||e.hi>x.at||x.count===null)))checks.add('Verify '+w.hours+'h remaining payment capacity and count');
+  if(!x||x.at+w.hours*H<=now)continue;
+  const covered=prior.filter(e=>e.hi<=x.at);
+  const amount=w.amount-x.remaining,count=x.count===null?null:w.count-x.count;
+  const represented=covered.reduce((n,e)=>n+e.amount,0);
+  // Equal totals preserve known individual expiry times. With unequal totals
+  // no release earlier than the full window can be assumed for unknown usage.
+  const replaceAmount=x.fresh?represented!==amount:amount>=represented;
+  const replaceCount=count!==null&&(x.fresh?count!==covered.length:count>=covered.length);
+  if(!replaceAmount&&!replaceCount)continue;
+  {
+   for(const e of covered)(e.excludeHours??=[]).push(w.hours);
+   for(const e of covered)if(!replaceAmount||!replaceCount)events.push({...e,excludeHours:[],onlyHours:w.hours,amount:replaceAmount?0:e.amount,units:replaceCount?0:1});
+  }
+  const spent=replaceAmount?amount:0;
+  const used=replaceCount?count:0;
+  if(spent||used)events.push({lo:x.at,hi:x.at,onlyHours:w.hours,amount:spent,units:used,kind:'uncertain',observedLimit:true,stale:!x.fresh});
+ }
+ const reload=observations.get('reload');
+ if(reloadMargins.some(e=>!reload?.fresh||e.hi>reload.at))checks.add('Verify remaining rolling reload capacity');
+ return {gaps,reloadMargins,reload,checks:[...checks],observations:[...observations.values()]};
+}
+
 export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY){
  if(!Number.isSafeInteger(now)||!state.cards.some(c=>c.account_id===account))throw Error('Invalid forward evaluation scope');
  const cards=state.cards.filter(c=>c.account_id===account),ids=new Set(cards.map(c=>c.card_id));
@@ -1087,7 +1155,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    for(const [index,r] of s.rows.entries()){
     const f={lo:localMidnight(r.day),hi:localMidnight(r.day,1)-1,date:r.day,day:r.day,basis:'explicit'};
     spend(later.length);
-    const q=trusted?later.find(q=>!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi&&!plans.some(p=>p.card_id===s.card_id&&p.amount_cents===r.amount_cents&&observed(p)>at&&observed(p)<=observed(q))):null;
+    const q=trusted?later.find(q=>!usedPosts.has(q.fingerprint)&&!claimed.has(q.fingerprint)&&-q.amount_cents===r.amount_cents&&q.timestamp_precision!=='date'&&observed(q)>=f.lo&&observed(q)<=f.hi&&!plans.some(p=>p.card_id===s.card_id&&p.amount_cents===r.amount_cents&&observed(p)>at&&observed(p)<=observed(q))):null;
     if(q){claimed.add(q.fingerprint);usedPosts.add(q.fingerprint);inventorySettled.push({card_id:s.card_id,day:r.day,amount:r.amount_cents,posted_fingerprint:q.fingerprint});continue;}
     pending.push({p:{card_id:s.card_id,card_last4:cards.find(c=>c.card_id===s.card_id).card_last4,fingerprint:'inventory-'+s.id+'-'+index,amount_cents:r.amount_cents,scheduled_at:r.day+'T00:00:00.000Z',scheduled_precision:'date',type:'bill_created',occurred_at:s.observed_at,evidence_status:'confirmed'},f});
    }
@@ -1120,13 +1188,20 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
     }else if(!(cash!==null&&cash>=debit&&earlier.every(x=>x.p.amount_cents===p.amount_cents)&&cash<2*debit))bound=null;
    }
    const slots=creationSlots.get(p.card_id)??[];slots.push({p,f:bound??f,bounded:!!bound});creationSlots.set(p.card_id,slots);
-   // No age-only release or forward retry. A later checkpoint and a bounded
-   // elapsed window consistent with observed history are required.
-   const subsequent=bound&&checkpoints.get(p.card_id).some(r=>interval(r.occurred_at,r.timestamp_precision).lo>bound.hi);
-   const actual=bound?posts.filter(q=>observed(q)<=bound.hi&&paymentExpiry(paymentInterval(q.occurred_at,q.timestamp_precision),policyLimits(policy).at(-1))>bound.lo):[];
-   spend(posts.length);
-   const corroborated=bound&&(actual.some(q=>q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo)||intervalEligibility(actual.map(asEvent),{...bound,amount:p.amount_cents},policy).safe);
-   if(f&&f.hi<now&&bound&&bound.hi<now&&subsequent&&corroborated){terminal(p,bound,'Bounded elapsed planning window with later balance checkpoint; actual outcome not inferred');continue;}
+   // An elapsed estimate is not settlement. Only a unique eligible posting
+   // may discharge this notice. A competing notice keeps the match unresolved.
+   if(bound&&bound.hi<now){
+    spend(posts.length+plans.length);
+    const candidates=posts.filter(q=>!usedPosts.has(q.fingerprint)&&q.card_id===p.card_id&&exactAmount(p,q)&&observed(q)>=bound.lo&&observed(q)<=bound.hi);
+    if(candidates.length===1){
+     const q=candidates[0];
+     const competing=plans.some(z=>z!==p&&!closed.has(z.fingerprint)&&z.card_id===p.card_id&&z.amount_cents===p.amount_cents&&chronological(z,q)&&!(z.type==='bill_created'&&observed(z)<=(coveredThrough.get(z.card_id)??-Infinity)));
+     if(!competing){
+      usedPosts.add(q.fingerprint);closed.add(p.fingerprint);
+      entries.push(entry(p,'matched',bound,'Unique compatible posted principal',{match:{posted_fingerprint:q.fingerprint}}));continue;
+     }
+    }
+   }
    const group=inferred.get(p.card_id)??[];group.push({p,f:bound??f,forecast:f,cash,elapsed:!f||f.hi<now});inferred.set(p.card_id,group);
   }
   // Explicit plans cannot be silently released by the owner's funding premise.
@@ -1163,7 +1238,8 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  }catch(error){if(error!==RECONCILIATION_BUDGET)throw error;warnings.push('Unbounded reconciliation work; funding unavailable');}
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const capture={through:scope.capture===null?null:new Date(scope.capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:false,completeness_established:false,knowledge_as_of_exact:false};
- const e={prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
+ const safety=reconcileBackward(state,account,cards,rows,events,now);
+ const e={safety,prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
  Object.defineProperty(e,'sourceState',{value:state});return e;
 }
 export function createForwardSchedulingEvaluation(state,now,policy=DURABLE_POLICY){return createProspectiveEvaluation(state,now,policy,forwardSchedulingEvents);}
