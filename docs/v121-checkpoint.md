@@ -1,0 +1,4 @@
+# v1.2.1 reconciliation safety candidate
+Base a667c58f2be813ee21402ce1ace90e338a793e7a and prior run 52662412185. Candidate branch candidate/v121-reconciliation. Use the exact validation run head and packaged manifest source for identity. The v121-reconciliation workflow covers C01–C28, existing regression, browser, backup, offline and rollback checks. Acceptance requires successful G1–G6 with artifact verification. Native G7, publication, acquisition, companion and container security remain held.
+
+Main 0b24a5ae6dc92cc71ea9117341090720997dc117 and Pages 0c50433b7c202d1abd731df2abd704bd3af635f1 remain v1.1.1. No workspace migration. Preserve full v1.2 backups. Use a separate v1.1-compatible copy only for clean older workspaces. Never replace a workspace or delete its decision history for rollback. Prefer forward recovery using a compatible reader.

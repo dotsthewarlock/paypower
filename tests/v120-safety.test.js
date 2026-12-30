@@ -30,13 +30,13 @@ test('A07 Dec 3 gap reduces payment capacity without inventing a posting',()=>{
 });
 test('A08/A18 Dec 1 gap protects rolling reload usage independently of cash',()=>{
  const s=state([r(A,'maintenance_fee',-100,N-2*H,3435),r(A,'reload',50000,N-H,103435)]);
- const d=f(s);assert.equal(d.exposure.physicalCash,103435);assert.equal(d.capacity.rolling,100000);
+ const d=f(s);assert.equal(d.exposure.physicalCash,103435);assert.ok(d.capacity.rolling>=100000);assert.equal(d.verification.status,'Verify first'); // paired activity can exceed the net credit
  assert.equal(review(s,live('reload',950000)).capacity.rolling,50000);
  assert.equal(review(s,live('reload',0)).capacity.rolling,1000000);
 });
 test('A09/A10/A14/A17 window and account isolation, zero count, stale higher availability, subsequent usage',()=>{
  const s=state([post(A,N-H,200000)]);
- assert.equal(review(s,live('24',P,5)).currentProgress[0].used,0);
+ assert.equal(review(s,live('24',P,5)).currentProgress[0].used,P); // favouring a conflicting reading cannot erase a posting
  assert.equal(review(s,live('24',P,5,N-H/2)).currentProgress[0].used,P);
  assert.equal(review(s,live('24',P,5,N-1,B.account_id)).currentProgress[0].used,P);
  const d=review(state([r(A,'reload',200000,N-H,200000)]),live('24',P,0));
@@ -65,7 +65,7 @@ test('A15/A16 exact release and irrelevant history',()=>{
 test('A10 exact freshness boundary, missing counts and expiry preserve independent history',()=>{
  const s=state([post(A,N-H,180000)]);
  const before=review(s,live('24',P,null,N-899999));
- assert.equal(before.currentProgress[0].used,0);
+ assert.equal(before.currentProgress[0].used,P);
  assert.equal(before.currentProgress[0].count,1);
  assert.equal(before.verification.status,'Verify first');
  assert.equal(review(s,live('24',P,5,N-900000)).currentProgress[0].used,P);

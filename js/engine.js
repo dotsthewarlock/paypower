@@ -1,3 +1,4 @@
+import {anchorIndex,jointLimits} from './reconciliation-bounds.js';
 import {isMoney,isPosted,isPending} from './financial-model.js';
 import {DURABLE_POLICY,policyLimits} from './policy.js';
 import {FINANCIAL_LIMITS,ADAPTIVE_MODEL,FORWARD_MODEL,PROSPECTIVE_MODEL} from './contracts.js';
@@ -1001,7 +1002,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.2.0-forecast-safety.1';
+export const FORWARD_SCHEDULING_REVISION='1.2.1-reconciliation.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1033,8 +1034,26 @@ function forwardLineageCandidates(cards,rows,now){
 }
 // Only projection metadata is derived here. Never persist inferred movements.
 export const LIMIT_FRESH_MS=15*60000;
-function reconcileBackward(state,account,cards,rows,events,now){
- const checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[];
+// Independent rows overlapping the latest issuer checkpoint may precede
+// or follow it. Only a row reporting that balance is absorbed unconditionally.
+export function checkpointOverlap(records,report,through){
+ const at=Date.parse(report.as_of);
+ const relevant=records.filter(r=>isMoney(r)&&r.card_id===report.card.card_id&&Date.parse(r.occurred_at)<=through);
+ const checkpoint=relevant.filter(r=>r.occurred_at===report.as_of&&r.reported_balance_cents===report.balance&&r.evidence_status==='confirmed');
+ const hi=Math.max(at,...checkpoint.map(r=>interval(r.occurred_at,r.timestamp_precision).hi));
+ let debit=0,credit=0;
+ for(const r of relevant){
+  const time=interval(r.occurred_at,r.timestamp_precision);
+  if(time.hi<at||time.lo>hi||checkpoint.includes(r))continue;
+  if(r.amount_cents>0)credit+=r.amount_cents;
+  else debit-=r.amount_cents;
+  if(r.type==='bill_payment'&&!relevant.some(q=>q.type==='bill_fee'&&isPosted(q)&&q.occurred_at===r.occurred_at))debit+=FEE;
+ }
+ return {debit,credit,hi};
+}
+
+function reconcileBackward(state,account,cards,rows,events,now,spend){
+ const checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
  for(const x of state.limitObservations??[]){
   if(x.account!==account)continue;
   const at=Date.parse(x.observed_at);
@@ -1043,66 +1062,84 @@ function reconcileBackward(state,account,cards,rows,events,now){
   observations.set(x.window,{...x,at,fresh});
   if(!fresh&&at>now-(x.window==='reload'?31*D:Number(x.window)*H))checks.add('Refresh '+(x.window==='reload'?'rolling reload':x.window+'h payment')+' availability');
  }
- // Adjacent reported balances already include every movement at the checkpoint.
- // Walk newest gaps first. An older anchor can bound a recent interval.
+ const reload=observations.get('reload'),policy=FINANCIAL_LIMITS.reload,cap=policy.rolling.principal_limit_cents;
+ const history=rows.filter(r=>r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents}));
+ const sum=a=>a.reduce((n,e)=>n+e.amount,0);
+ const within=(a,t)=>a.filter(e=>e.hi<=t&&e.lo>t-31*D);
+ const recorded=reload?sum(within(history,reload.at)):0;
+ if(reload&&cap-reload.remaining<recorded)checks.add('Verify rolling reload limit against confirmed loads');
+ // All active postings are mandatory. Older anchors matter only while their
+ // windows can intersect a still-relevant gap or a limit reading.
+ const anchors=rows.filter(r=>r.type==='bill_payment'&&isPosted(r)).map(r=>({...paymentInterval(r.occurred_at,r.timestamp_precision),amount:-r.amount_cents})).filter(a=>a.hi>=now-65*D);
+ const index=anchorIndex(anchors,LIMITS,spend);
+ if(index.conflict)checks.add('Verify policy limits against conflicting confirmed payment history');
+ const live=jointLimits(anchors,LIMITS,observations,now,checks,spend);
  const byCard=new Map(cards.map(c=>[c.card_id,[]]));
  for(const r of rows)if(isMoney(r))byCard.get(r.card_id).push(r);
  for(const card of cards){
   const records=byCard.get(card.card_id);
   const report=balances({cards:[card],records})[0];
-  const precision=new Map(records.map(r=>[r.occurred_at,r.timestamp_precision]));
+  const checkpoints=new Map();
+  let previous=null;
+  for(const r of records)if(r.reported_balance_cents!==null&&r.evidence_status==='confirmed'&&!checkpoints.has(r.occurred_at)){
+   const stamp=interval(r.occurred_at,r.timestamp_precision);
+   checkpoints.set(r.occurred_at,{lo:previous?.lo??stamp.lo,hi:Math.min(now,stamp.hi)});
+   previous=stamp;
+  }
   for(let i=report.discrepancies.length-1;i>=0;i--){
-   const g=report.discrepancies[i],stamp=interval(g.at,precision.get(g.at));
-   if(stamp.hi+31*D<=now)break;
-   if(g.type!=='balance_gap')continue;
-   const debit=-g.delta-FEE;
-   if(g.delta===-FEE){
-    // Only explain a fee-sized residual where an unpaired principal exists
-    // at this checkpoint. Other gaps still require verification.
-    const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
-    if(same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
-    checks.add('Verify the unmatched fee-sized balance change');
+   const g=report.discrepancies[i],span=checkpoints.get(g.at);
+   if(!span)continue;
+   if(span.hi+31*D<=now)break;
+   if(g.type!=='balance_gap'){
+    if(['uncertain_order','conflicting_balance','uncertain_reconciliation'].includes(g.type))checks.add('Verify affected movements between ambiguous balance reports');
     continue;
    }
-   gaps.push({card:card.card_id,at:g.at,delta:g.delta});
-   if(g.delta>0&&g.delta%50000===0){
-    reloadMargins.push({...stamp,amount:g.delta,confirmed:false,margin:true});
-   }else if(debit>0&&debit<=100000){
-    if(paymentExpiry(stamp,LIMITS.at(-1))>now)events.push({...stamp,amount:debit,kind:'uncertain',margin:true,card_id:card.card_id});
-   }else{
-    // A net residual does not safely identify its component transactions.
-    if(!observations.get('reload')?.fresh||observations.get('reload').at<stamp.hi)checks.add('Verify remaining reload room after an unexplained balance change');
-    for(const w of LIMITS)if(paymentExpiry(stamp,w)>now){
-     const x=observations.get(String(w.hours));
-     if(!x?.fresh||x.at<stamp.hi||x.count===null)checks.add('Verify '+w.hours+'h payment amount and count after an unexplained balance change');
-    }
+   spend(records.length+history.length);
+   const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
+   if(g.delta===-FEE&&same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
+   // A single payment, or a payment plus a compensating credit. Keep
+   // disjoint possible intervals. Neither explanation creates a posting.
+   const debit=-g.delta-FEE;
+   const single=debit>0&&debit<=100000?index.feasible(span,debit):[];
+   const maxCredit=g.delta+100000+FEE;
+   const minCredit=Math.max(policy.minimum_load_cents,g.delta+FEE+1);
+   // Loads in the intersection of every possible rolling window constrain
+   // all instants in this interval. A later snapshot covers only its own span.
+   let room=Math.max(0,cap-sum(within(history,span.lo).filter(r=>r.lo>span.hi-31*D)));
+   const covered=reload?.fresh&&reload.at>=span.hi&&reload.at-31*D<span.lo;
+   if(covered&&cap-reload.remaining>=recorded)room=Math.min(room,cap-reload.remaining-recorded);
+   const credit=Math.min(room,maxCredit),principal=credit-g.delta-FEE;
+   const mixed=credit>=minCredit?index.feasible(span,principal):[];
+   // If the largest alternative fails, a smaller reload may still fit.
+   const smaller=credit>minCredit&&!mixed.length?index.feasible(span,minCredit-g.delta-FEE):[];
+   const parts=[...single,...mixed,...smaller];
+   const upper=mixed.length||smaller.length?principal:single.length?debit:0;
+   if(parts.length)possible.push({parts,amount:upper,count:1});
+   const load=Math.max(g.delta>0?Math.min(room,g.delta):0,mixed.length||smaller.length?credit:0);
+   if(load>0)reloadMargins.push({...span,amount:load,confirmed:false,margin:true});
+   gaps.push({card:card.card_id,at:g.at,delta:g.delta,single,mixed,smaller,load,upper});
+   if(!covered&&room>0)checks.add('Verify remaining reload capacity after the balance gap');
+   for(const w of LIMITS)if(span.hi+w.hours*H>now){
+    const b=live.bands.find(x=>x.fresh&&x.hours===w.hours&&x.lo<=span.lo&&x.hi>=span.hi);
+    if(!b||b.count===null)checks.add('Verify '+w.hours+'h payment amount and count after the balance gap');
    }
   }
  }
+ const bounds=[];
  for(const w of LIMITS){
-  const x=observations.get(String(w.hours));
-  const prior=events.filter(e=>e.kind!=='pending'&&!e.onlyHours&&velocityActive(e,w,now));
-  if(prior.some(e=>e.margin&&(!x?.fresh||e.hi>x.at||x.count===null)))checks.add('Verify '+w.hours+'h remaining payment capacity and count');
-  if(!x||x.at+w.hours*H<=now)continue;
-  const covered=prior.filter(e=>e.hi<=x.at);
-  const amount=w.amount-x.remaining,count=x.count===null?null:w.count-x.count;
-  const represented=covered.reduce((n,e)=>n+e.amount,0);
-  // Equal totals preserve known individual expiry times. With unequal totals
-  // no release earlier than the full window can be assumed for unknown usage.
-  const replaceAmount=x.fresh?represented!==amount:amount>=represented;
-  const replaceCount=count!==null&&(x.fresh?count!==covered.length:count>=covered.length);
-  if(!replaceAmount&&!replaceCount)continue;
-  {
-   for(const e of covered)(e.excludeHours??=[]).push(w.hours);
-   for(const e of covered)if(!replaceAmount||!replaceCount)events.push({...e,excludeHours:[],onlyHours:w.hours,amount:replaceAmount?0:e.amount,units:replaceCount?0:1});
-  }
-  const spent=replaceAmount?amount:0;
-  const used=replaceCount?count:0;
-  if(spent||used)events.push({lo:x.at,hi:x.at,onlyHours:w.hours,amount:spent,units:used,kind:'uncertain',observedLimit:true,stale:!x.fresh});
+  const active=events.filter(e=>e.kind==='posted'&&velocityActive(e,w,now));
+  const base=sum(active),units=active.length;
+  const amount=live.bounds(w,'amount',possible),count=live.bounds(w,'count',possible);
+  const conflict=base+amount.lower>w.amount||units+count.lower>w.count;
+  if(conflict)checks.add('Verify conflicting '+w.hours+'h payment limits');
+  // A shared ceiling applies once, even if many gaps could consume it.
+  const extra=conflict||index.conflict?amount.upper:Math.min(amount.upper,Math.max(0,w.amount-base));
+  const more=conflict||index.conflict?count.upper:Math.min(count.upper,Math.max(0,w.count-units));
+  const latest=Math.max(amount.latest,count.latest);
+  if(extra||more)events.push({kind:'uncertain',margin:true,onlyHours:w.hours,lo:latest,hi:latest,amount:extra,units:more});
+  bounds.push({hours:w.hours,lower:base+amount.lower,upper:base+extra,countLower:units+count.lower,countUpper:units+more});
  }
- const reload=observations.get('reload');
- if(reloadMargins.some(e=>!reload?.fresh||e.hi>reload.at))checks.add('Verify remaining rolling reload capacity');
- return {gaps,reloadMargins,reload,checks:[...checks],observations:[...observations.values()]};
+ return {gaps,reloadMargins,reload,checks:[...checks],observations:[...observations.values()],bounds};
 }
 
 export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY){
@@ -1131,6 +1168,8 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
   spend(rows.length);
   const b=balances({cards:cards.filter(c=>c.card_id===card),records:rr})[0];
   if(!b||!Number.isSafeInteger(b.balance))return null;
+  const overlap=checkpointOverlap(rr,b,t);
+  if(overlap.credit||overlap.debit)return null;
   let cash=b.balance;
   const anchors=rr.filter(r=>r.occurred_at===b.as_of&&r.reported_balance_cents===b.balance&&r.evidence_status==='confirmed');
   const end=anchors.length?Math.max(...anchors.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):Date.parse(b.as_of);
@@ -1259,7 +1298,13 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  }catch(error){if(error!==RECONCILIATION_BUDGET)throw error;warnings.push('Unbounded reconciliation work; funding unavailable');}
  commitments.sort((a,b)=>a.at.localeCompare(b.at)||a.fingerprint.localeCompare(b.fingerprint));
  const capture={through:scope.capture===null?null:new Date(scope.capture).toISOString(),observed_through:scope.observedThrough===null?null:new Date(scope.observedThrough).toISOString(),query_scope_known:false,completeness_established:false,knowledge_as_of_exact:false};
- const safety=reconcileBackward(state,account,cards,rows,events,now);
+ let safety;
+ try{safety=reconcileBackward(state,account,cards,rows,events,now,spend)}
+ catch(error){
+  if(error!==RECONCILIATION_BUDGET)throw error;
+  warnings.push('Unbounded reconciliation work; funding unavailable');
+  safety={checks:['Verify issuer limits and cash. Reconciliation work limit reached'],observations:[],reloadMargins:[],bounds:[],gaps:[],exhausted:true};
+ }
  const e={safety,prospective:true,forwardScheduling:true,accountScope:account,asOf:now,forwardModel:FORWARD_SCHEDULING_REVISION,tier:'conditional',events,warnings:[...new Set(warnings)],commitments,uncertain,recentUncertain:uncertain,pending:entries.filter(e=>e.status==='pending').map(e=>e.record),attemptEvents,historicalCashCandidates:[],inventory,inventorySettled,inventoryFallback:[],historicalProofs:[],fundingAliases:[],residualGroups:[],residualCovered:[],reconciliation:{entries,matches,groups:fundingGroups,lineage:[...links].map(([from,x])=>({from,...x})),lineageCandidates:forwardLineageCandidates(cards,rows,now),workCounters:budget,budgetFallback:warnings.some(w=>w.startsWith('Unbounded reconciliation')),capture}};
  Object.defineProperty(e,'sourceState',{value:state});return e;
 }

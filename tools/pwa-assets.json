@@ -23,6 +23,7 @@
   "js/policy-data.js",
   "js/policy.js",
   "js/pwa.js",
+  "js/reconciliation-bounds.js",
   "js/settings-model.js",
   "js/views.js",
   "js/zip-import.js",

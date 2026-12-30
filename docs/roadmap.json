@@ -2,7 +2,7 @@
   "schema_version": 2,
   "project": "PayPower RWA",
   "current_release": "1.1.1",
-  "candidate": "1.2.0",
+  "candidate": "1.2.1",
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -19,7 +19,7 @@
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
     "checkpoint": "docs/v111-checkpoint.md",
-    "candidate_checkpoint": "docs/v120-checkpoint.md",
+    "candidate_checkpoint": "docs/v121-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {

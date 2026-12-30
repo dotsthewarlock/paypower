@@ -52,3 +52,6 @@ Active forward scheduling uses the pure fundedCreationUpper chronological cap ov
 
 ## v1.2.0 candidate
 Typed issuer-limit streams use the workspace graph and projection. engine.js owns reverse reconciliation, settlement and window-scoped bounds. decisions.js applies them before forward funding and exposes verification requirements. app.js provides issuer entry and compatible export. views.js presents the same assessment on decision surfaces. See v120-checkpoint.md.
+
+## v1.2.1 reconciliation safety
+js/reconciliation-bounds.js provides pure interval sweeps and bounded cross-window calculations. engine.js supplies scoped anchors, cash checkpoints and the existing work budget. decisions.js compares funded prefixes and keeps the conservative plan. views.js presents verification per action. See v121-checkpoint.md.
