@@ -626,6 +626,9 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
  d.forwardScheduling=true;
  const checks=[...e.safety.checks];
+ if(options.balanceOverride!=null)checks.push('Illustrative cash only. Verify actual balance');
+ if(e.warnings.some(w=>w.includes('inventory evidence needs refresh')))checks.push('Refresh Upcoming inventory');
+ if(e.attemptEvents.length)checks.push('Verify payment limits after possible prior attempts');
  if(e.uncertain.length)checks.push('Confirm outstanding payments and reserved fees in Upcoming');
  if(d.refreshRecommended)checks.push('Verify available balance and recent activity');
  if(d.exposure.reason)checks.push(d.exposure.reason);

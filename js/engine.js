@@ -1001,7 +1001,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.1.1-funded-exposure.1';
+export const FORWARD_SCHEDULING_REVISION='1.2.0-forecast-safety.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1127,7 +1127,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
   let cash=b.balance;
   const anchors=rr.filter(r=>r.occurred_at===b.as_of&&r.reported_balance_cents===b.balance&&r.evidence_status==='confirmed');
   const end=anchors.length?Math.max(...anchors.map(r=>interval(r.occurred_at,r.timestamp_precision).hi)):Date.parse(b.as_of);
-  for(const r of rr){const i=interval(r.occurred_at,r.timestamp_precision);if(r.occurred_at===b.as_of||i.hi<=end)continue;if(i.lo<=end||!isPosted(r))return null;cash+=r.amount_cents;}
+  for(const r of rr){const i=interval(r.occurred_at,r.timestamp_precision);if(r.occurred_at===b.as_of||i.hi<=end)continue;if(i.lo<=end||!isPosted(r)||r.type==='bill_payment'&&r.reported_balance_cents===null)return null;cash+=r.amount_cents;}
   // Precision-overlapping activity may change creation-time funding.
   if(rows.some(r=>r.card_id===card&&isMoney(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=t&&interval(r.occurred_at,r.timestamp_precision).hi>=t))return null;
   return Number.isSafeInteger(cash)&&cash>=0?cash:null;
