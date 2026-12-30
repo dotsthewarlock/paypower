@@ -1,5 +1,5 @@
 // Pure decision model. All monetary values are integer CAD cents, time is UTC milliseconds.
-import {accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation,createForwardSchedulingEvaluation} from './engine.js';
+import {LIMIT_FRESH_MS,accountEvents,balances,interval,localMidnight,LIMITS,BUFFER,D,FEE,unresolved,paymentExpiry,paymentInterval,midnightAtOrAfter,nextOvernight,overnightSchedule,overnightInterval,intervalEligibility,velocitySpans,velocityActive,executionAlternatives,createForwardEvaluation,createProspectiveEvaluation,createForwardSchedulingEvaluation} from './engine.js';
 import {isMoney,isPosted} from './financial-model.js';
 import {DURABLE_POLICY} from './policy.js';
 import {FINANCIAL_LIMITS} from './contracts.js';
@@ -626,6 +626,9 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
  d.forwardScheduling=true;
  const checks=[...e.safety.checks];
+ if(e.safety.observations.some(x=>x.fresh&&x.window!=='reload'&&x.count===null))checks.push('Confirm remaining payment count for windows with amount-only readings');
+ if(e.safety.observations.some(x=>x.fresh&&d.recommendation.at!==null&&d.recommendation.at>=x.at+LIMIT_FRESH_MS))checks.push('Refresh issuer limits before the projected payment');
+ if(e.commitments.some(c=>c.basis==='inferred'))checks.push('Confirm inferred commitments in Upcoming before paying');
  if(options.balanceOverride!=null)checks.push('Illustrative cash only. Verify actual balance');
  if(e.warnings.some(w=>w.includes('inventory evidence needs refresh')))checks.push('Refresh Upcoming inventory');
  if(e.attemptEvents.length)checks.push('Verify payment limits after possible prior attempts');

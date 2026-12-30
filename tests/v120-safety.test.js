@@ -61,3 +61,21 @@ test('A15/A16 exact release and irrelevant history',()=>{
  const b=f(state([...s.records,post(A,N-80*D,230000)]));
  assert.equal(a.recommendation.at,b.recommendation.at);assert.equal(a.availableFunds,b.availableFunds);
 });
+
+test('A10 exact freshness boundary, missing counts and expiry preserve independent history',()=>{
+ const s=state([post(A,N-H,180000)]);
+ const before=review(s,live('24',P,null,N-899999));
+ assert.equal(before.currentProgress[0].used,0);
+ assert.equal(before.currentProgress[0].count,1);
+ assert.equal(before.verification.status,'Verify first');
+ assert.equal(review(s,live('24',P,5,N-900000)).currentProgress[0].used,P);
+ assert.equal(review(s,live('24',0,0,N-D)).currentProgress[0].count,1);
+});
+test('A16/A17 payment and reload plans agree with the funded prefix inside 31 days',()=>{
+ const s=state([r(A,'reload',200000,N-H,200000)]);
+ const d=f(s),rows=d.projected.filter(x=>x.funded&&Date.parse(x.at)<=N+31*D);
+ assert.deepEqual(d.nextThree,rows.slice(0,3));
+ assert.equal(d.totals31.principal,rows.reduce((v,x)=>v+x.amount,0));
+ assert.equal(d.nextThree[0].amount,P);assert.equal(d.recommendation.at,Date.parse(d.nextThree[0].at));
+ assert.equal(review(s,live('24',0,0)).verification.status,'Verify first');
+});

@@ -1056,7 +1056,14 @@ function reconcileBackward(state,account,cards,rows,events,now){
    if(stamp.hi+31*D<=now)break;
    if(g.type!=='balance_gap')continue;
    const debit=-g.delta-FEE;
-   if(g.delta===-FEE)continue; // a fee alone consumes no principal
+   if(g.delta===-FEE){
+    // Only explain a fee-sized residual where an unpaired principal exists
+    // at this checkpoint. Other gaps still require verification.
+    const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
+    if(same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
+    checks.add('Verify the unmatched fee-sized balance change');
+    continue;
+   }
    gaps.push({card:card.card_id,at:g.at,delta:g.delta});
    if(g.delta>0&&g.delta%50000===0){
     reloadMargins.push({...stamp,amount:g.delta,confirmed:false,margin:true});

@@ -206,9 +206,20 @@ with tempfile.TemporaryDirectory() as tmp:
     form.get_by_role('button',name='Save verified limit').click()
     expect(form.get_by_role('button',name='Undo limit')).to_be_visible()
     assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    full=json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))
+    assert any(d['kind']=='limit_24' and d['value']['remaining']==0 for d in full['decisions'])
+    with p2.expect_download() as compatible:
+     p2.get_by_role('button',name='Export v1.1 compatible copy').click()
+    clean=json.loads(pathlib.Path(compatible.value.path()).read_text())
+    assert clean=={**full,'decisions':[d for d in full['decisions'] if not d['stream'].startswith('limit_')]}
+    assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==full
+    p2.set_viewport_size({'width':390,'height':844})
+    assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth')
     p2.screenshot(path=str(OUT/'120-issuer-limits-dark.png'),animations='disabled',full_page=True)
     p2.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
     expect(p2.locator('#overview [data-verification]').first).to_be_visible()
+    if p2.locator('#overview [data-verification="Verify first"]').count():
+     expect(p2.locator('#overview .action-summary')).to_contain_text('Verify first')
     print('V120_VERIFICATION_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))

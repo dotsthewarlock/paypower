@@ -84,7 +84,11 @@ function queueRefresh(){
   for(const e of byId(section).querySelectorAll('[data-refresh-at],[data-reset-at]'))for(const v of [e.dataset.refreshAt,e.dataset.resetAt]){const t=Number(v);if(Number.isFinite(t)&&t>now)boundaries.push(t+1)}
   refreshTimer=setTimeout(refreshDecision,Math.max(20,Math.min(...boundaries)-now));
 }
-function refreshDecision(){if(!initialized||document.hidden||!decisionPage())return;if(!busy)render();else queueRefresh()}
+function refreshDecision(){
+ if(!initialized||document.hidden||!decisionPage())return;
+ if(busy){queueRefresh();return}
+ render(true);
+}
 function rememberInteraction(root){
   const open=[...root.querySelectorAll('details[data-disclosure][open]')].map(d=>d.dataset.disclosure);
   const active=document.activeElement;
@@ -111,7 +115,7 @@ function reviewHandlers(){return {
  onAssociate:groups=>associateGroups(groups,false),onDistinct:ids=>associateGroups([ids],true),onUndo:reverse,
  onRegisterBatch:registerBatch,onMessage:m=>notify(m,'warning'),onConfigure:()=>go('workspace','management'),onPage:p=>{evidencePage=p;render();byId('evidence-review')?.scrollIntoView({block:'start'})}
 }}
-function render(){
+function render(refresh=false){
  const now=Date.now(),root=byId(section),memory=rememberInteraction(root),blocked=view.blocked||stale||storageFault;
  let evaluation=null;
  try{
@@ -131,9 +135,16 @@ function render(){
    box.append(node('h2','Start your workspace','page-title'),node('p','Import evidence JSON or ZIP, or merge a private workspace backup. Confirm cards and review evidence before planning.','muted'),action,btn('Profiles and cards',()=>go('workspace','management')));root.replaceChildren(box);
   }else if(section==='overview'||section==='reload'||section==='planner'){
    evaluation=createAccountEvaluation(view.data,now);
-   if(section==='overview')renderDashboard(root,view,go,view.settings,saveSettings,now,evaluation);
-   else if(section==='reload')renderReload(root,view,view.settings,saveSettings,go,now,evaluation);
-   else renderSchedule(root,view,scenario,{onScenario:setScenario},view.settings,now,evaluation);
+   // Always recompute safety at time boundaries. Preserve unchanged rendered
+   // advice (and any unsubmitted form values) on a background refresh.
+   const target=refresh?root.cloneNode(false):root;
+   if(section==='overview')renderDashboard(target,view,go,view.settings,saveSettings,now,evaluation);
+   else if(section==='reload')renderReload(target,view,view.settings,saveSettings,go,now,evaluation);
+   else renderSchedule(target,view,scenario,{onScenario:setScenario},view.settings,now,evaluation);
+   if(refresh){
+    for(const d of target.querySelectorAll('details[data-disclosure]'))d.open=memory.open.includes(d.dataset.disclosure);
+    if(!target.isEqualNode(root))root.replaceChildren(...target.childNodes);
+   }
   }else if(section==='records'){
    if(blocked){root.replaceChildren(node('h2','Activity','page-title'));root.append(evidenceReview(bundle,view,reviewHandlers(),evidencePage));const table=node('div');renderRecords(table,view.data,selected,v=>{selected=v;render()});root.append(table,node('p','Partial projection only; financial recommendations are withheld.','muted'))}
    else{
