@@ -1,0 +1,30 @@
+name: PayPower v1.2.1 release preflight
+on:
+  push:
+    branches: ['verify/v121-release-4a5609e']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify release preflight
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request
+          def get(path):
+           with urllib.request.urlopen('https://api.github.com/repos/dotsthewarlock/paypower/'+path,timeout=15) as res:return json.load(res)
+          for branch,sha in [('main','0b24a5ae6dc92cc71ea9117341090720997dc117'),('gh-pages','0c50433b7c202d1abd731df2abd704bd3af635f1')]:
+           b=get('branches/'+branch)
+           print('CHECK',branch,b['commit']['sha'],'protected',b['protected'],'rules',[r['type'] for r in get('rules/branches/'+branch)])
+           assert b['commit']['sha']==sha
+          for sha in ['4a5609ed3df9af0127aa26d1253c6d7e6ae56027','0b24a5ae6dc92cc71ea9117341090720997dc117','0c50433b7c202d1abd731df2abd704bd3af635f1','eb8c5eca2af44c240f22bdc70634c0b26155ba94']:
+           c=get('git/commits/'+sha)
+           print('CHECK',sha,c['tree']['sha'])
+          assert c['parents'][0]['sha']=='0c50433b7c202d1abd731df2abd704bd3af635f1'
+          tree=get('git/trees/'+c['tree']['sha']+'?recursive=1')
+          expected={".nojekyll":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","docs/bill-pay-velocity-rules.json":"062f4c5862a69c316a7ad27e613659f55264c2e8","icons/apple-touch-icon.png":"14af483176b10e4e96d8f6f0e37a3b7251e26698","icons/icon-192.png":"01e385ec018eeb16db3271eb85ed09e7eedd923c","icons/icon-512.png":"1c2145c2321263731fd41cd0de8a0db15c37e717","index.html":"bb9dd4329f3ef6a51b27b3f583e1f8b04ab34c1c","js/adaptive-alignment.js":"255ca0d84fa51ed0f1a89644ad9d58ac6489da06","js/adaptive-fifo-proof.js":"fbea2ea84acc73cd2a2c6b04348109ac806e862d","js/app.js":"4ac120258806fece07ff7e1ee77965e5c2ac44c6","js/contracts-data.js":"989424c8f49e91938fba37b6b2a3a0e5a32d9c46","js/contracts.js":"c5a76baf2ffac9633fdd9b19b0fe9388289294a4","js/decisions.js":"525cde23513a74cabb7f9872845346740c0db892","js/engine.js":"fb1e5b807a201acd05c5431513cb139a9b550da2","js/evidence-persistence.js":"5a92fbeb70ee6c2eee5aefe49eeb58450818b19e","js/evidence-projection.js":"bd8835b156b9a39109d6b814d867bfbb7f4ae308","js/evidence-review.js":"cb3ae92fcebcb32554f02fcef34f2402038eceef","js/evidence-workspace.js":"3e32cfc09059d796a17a2b4bc7cf2f0e49015584","js/evidence.js":"c0506912644ecbc69b967e800fcd4960f3c48f96","js/financial-model.js":"ab82917d164b66e4bedc14429aae50e1c98d2ca2","js/onboarding.js":"f77707df9f83e3c3129dbca560e1ec68684d9974","js/planning.js":"be0424e32b68bcaed4fb313242e826bca54ce748","js/policy-data.js":"5eef1948faf5bf1da1c43821fea96db31519aaef","js/policy.js":"69065ee48db1e2bb080e943bfe21e57e06f103f7","js/pwa.js":"76cbeac9e607398ac5079456818e2a305501df85","js/reconciliation-bounds.js":"26e209aaec4080686f0d3b5b8dce40bee6ad765e","js/settings-model.js":"e0c1a7e383d27bf9810c1d63db29e6a70b2c59bf","js/views.js":"baefc7a7a96343b8b7f42df0d678d2bd1bfc1ba1","js/zip-import.js":"298b27e20e7795ee33f5da65456c94434d8ce6f6","lib/storage.js":"10ec8856b540682aa3c2d18ef0b0482540055f8d","lib/validation.js":"1a9d12a18f8189485f1cd63c09b2fe739677d3b3","manifest.webmanifest":"e69e27cf266c124211cd619066454e17071d0a67","service-worker.js":"ea029d95fba957450c153bbd70e70715bb3ee109","style.css":"d8a0d78b37ddb9905d928a8981143d7450dadd77"}
+          assert not tree['truncated'] and {x['path']:x['sha'] for x in tree['tree'] if x['type']=='blob'}==expected
+          print('VERIFIED exact Pages tree',len(expected))
+          PY
