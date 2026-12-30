@@ -109,7 +109,7 @@ test('C19 earlier and later anchors jointly exclude the middle payment',()=>{
  const ix=anchorModel([anchor(N-4*D),anchor(N)]);
  assert.deepEqual(ix.feasible({lo:N-2*D,hi:N-2*D},P),[]);
  assert.ok(ix.feasible({lo:N-2*D,hi:N-2*D},50000).length);
- assert.equal(ix.feasible({lo:N-7*D,hi:N+2*D},P).length,2);
+ assert.deepEqual(ix.feasible({lo:N-7*D,hi:N+4*D},P),[{lo:N-7*D,hi:N-7*D},{lo:N+3*D,hi:N+4*D}]);
 });
 test('C20 three candidate gaps share the last thousand',()=>{
  const rows=[...old,cash(500000,N-11*D)];

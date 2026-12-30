@@ -106,10 +106,14 @@ export function reloadEvents(state,account,safety=null){
    const x=safety.reload;
    if(x){
     const covered=rows.filter(r=>r.hi<=x.at&&loadExpiry(r)>x.at);
-    const observed=Math.max(RELOAD_CAP-x.remaining,sum(covered.filter(r=>!r.margin),r=>r.amount)),represented=sum(covered,r=>r.amount);
-    if(x.fresh&&observed!==represented||!x.fresh&&observed>=represented){
-     for(const r of covered)r.ignoreRolling=true;
-     rows.push({lo:x.at,hi:x.at,amount:observed,confirmed:true,rollingOnly:true});
+    const recorded=sum(covered.filter(r=>!r.margin),r=>r.amount);
+    const missing=positive(RELOAD_CAP-x.remaining-recorded);
+    // Retain the expiry of every known load. Only the unlocated residual
+    // needs the conservative release bound at the observation boundary.
+    const uncertain=covered.filter(r=>r.margin);
+    if(x.fresh||missing>=sum(uncertain,r=>r.amount)){
+     for(const r of uncertain)r.ignoreRolling=true;
+     if(missing)rows.push({lo:x.at,hi:x.at,amount:missing,confirmed:false,rollingOnly:true});
     }
    }
   }
@@ -647,7 +651,7 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
   const relaxed={...e,sourceState:state,events:e.events.filter(r=>!r.margin)};
   const loads=reloadEvents(state,e.accountScope);
   const relaxedSettings=e.safety.reload?{...settings,rolling:true}:settings;
-  const other=decisions(state,cardId,relaxedSettings,{...options,now,sharedEvidence:relaxed,sharedReport:evaluation.report(cardId),sharedLoads:loads,
+  const other=decisions(state,cardId,relaxedSettings,{mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,sharedEvidence:relaxed,sharedReport:evaluation.report(cardId),sharedLoads:loads,
    ...(cashRange?{balanceOverride:d.exposure.upper}:{})});
   const best=projected(other);
   stable=0;
