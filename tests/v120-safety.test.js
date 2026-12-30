@@ -26,7 +26,7 @@ test('A07 Dec 3 gap reduces payment capacity without inventing a posting',()=>{
  const s=state([r(A,'reload',50000,N-2*H,104033),r(A,'reload',50000,N-H,53838)]);
  const d=f(s);assert.equal(d.exposure.physicalCash,53838);assert.equal(d.currentProgress[0].used,P);
  assert.equal(d.events.filter(x=>x.kind==='posted').length,0);assert.equal(d.verification.status,'Verify first');
- const resolved=review(s,live('24',P,5));assert.equal(resolved.currentProgress[0].used,0);assert.equal(resolved.currentProgress[2].used,P);
+ const resolved=review(s,live('24',P,5));assert.equal(resolved.currentProgress[0].used,0);assert.equal(resolved.currentProgress[2].used,0); // Entire gap falls inside verified zero-usage interval.
 });
 test('A08/A18 Dec 1 gap protects rolling reload usage independently of cash',()=>{
  const s=state([r(A,'maintenance_fee',-100,N-2*H,3435),r(A,'reload',50000,N-H,103435)]);

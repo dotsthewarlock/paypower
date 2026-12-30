@@ -104,9 +104,9 @@ test('C18 reordered evidence yields identical cash, limits and dates',()=>{
  assert.deepEqual(a.decisionBounds,b.decisionBounds);assert.equal(a.recommendation.at,b.recommendation.at);assert.deepEqual(a.loads,b.loads);
 });
 const anchor=(t,amount=P)=>({lo:t,hi:t,amount});
-const index=a=>anchorIndex(a,LIMITS,()=>{});
+const anchorModel=a=>anchorIndex(a,LIMITS,()=>{});
 test('C19 earlier and later anchors jointly exclude the middle payment',()=>{
- const ix=index([anchor(N-4*D),anchor(N)]);
+ const ix=anchorModel([anchor(N-4*D),anchor(N)]);
  assert.deepEqual(ix.feasible({lo:N-2*D,hi:N-2*D},P),[]);
  assert.ok(ix.feasible({lo:N-2*D,hi:N-2*D},50000).length);
  assert.equal(ix.feasible({lo:N-7*D,hi:N+2*D},P).length,2);
@@ -143,7 +143,7 @@ test('C26 irrelevant older anchors preserve the funded plan',()=>{
 });
 test('C27 exact boundaries on both sides remain legal',()=>{
  for(const sign of [-1,1])for(const offset of [-1,0,1]){
-  const time=N+sign*(D+offset);assert.equal(index([anchor(N)]).feasible({lo:time,hi:time},P).length,offset>=0?1:0);
+  const time=N+sign*(D+offset);assert.equal(anchorModel([anchor(N)]).feasible({lo:time,hi:time},P).length,offset>=0?1:0);
  }
 });
 test('C28 bounded work exhaustion cannot grant eligibility',()=>{

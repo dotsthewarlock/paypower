@@ -1109,9 +1109,9 @@ function reconcileBackward(state,account,cards,rows,events,now,spend){
    const covered=reload?.fresh&&reload.at>=span.hi&&reload.at-31*D<span.lo;
    if(covered&&cap-reload.remaining>=recorded)room=Math.min(room,cap-reload.remaining-recorded);
    const credit=Math.min(room,maxCredit),principal=credit-g.delta-FEE;
-   const mixed=credit>=minCredit?index.feasible(span,principal):[];
+   const mixed=g.delta<0&&credit>=minCredit?index.feasible(span,principal):[];
    // If the largest alternative fails, a smaller reload may still fit.
-   const smaller=credit>minCredit&&!mixed.length?index.feasible(span,minCredit-g.delta-FEE):[];
+   const smaller=g.delta<0&&credit>minCredit&&!mixed.length?index.feasible(span,minCredit-g.delta-FEE):[];
    const parts=[...single,...mixed,...smaller];
    const upper=mixed.length||smaller.length?principal:single.length?debit:0;
    if(parts.length)possible.push({parts,amount:upper,count:1});
