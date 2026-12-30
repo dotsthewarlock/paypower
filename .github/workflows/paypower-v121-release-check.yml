@@ -1,4 +1,4 @@
-name: PayPower v1.2.1 release preflight
+name: PayPower v1.2.1 live assets
 on:
   push:
     branches: ['verify/v121-release-4a5609e']
@@ -9,22 +9,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Verify release preflight
+      - name: Verify live assets
         run: |
           python3 - <<'PY'
-          import json,urllib.request
-          def get(path):
-           with urllib.request.urlopen('https://api.github.com/repos/dotsthewarlock/paypower/'+path,timeout=15) as res:return json.load(res)
-          for branch,sha in [('main','0b24a5ae6dc92cc71ea9117341090720997dc117'),('gh-pages','0c50433b7c202d1abd731df2abd704bd3af635f1')]:
-           b=get('branches/'+branch)
-           print('CHECK',branch,b['commit']['sha'],'protected',b['protected'],'rules',[r['type'] for r in get('rules/branches/'+branch)])
-           assert b['commit']['sha']==sha
-          for sha in ['4a5609ed3df9af0127aa26d1253c6d7e6ae56027','0b24a5ae6dc92cc71ea9117341090720997dc117','0c50433b7c202d1abd731df2abd704bd3af635f1','eb8c5eca2af44c240f22bdc70634c0b26155ba94']:
-           c=get('git/commits/'+sha)
-           print('CHECK',sha,c['tree']['sha'])
-          assert c['parents'][0]['sha']=='0c50433b7c202d1abd731df2abd704bd3af635f1'
-          tree=get('git/trees/'+c['tree']['sha']+'?recursive=1')
-          expected={".nojekyll":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","docs/bill-pay-velocity-rules.json":"062f4c5862a69c316a7ad27e613659f55264c2e8","icons/apple-touch-icon.png":"14af483176b10e4e96d8f6f0e37a3b7251e26698","icons/icon-192.png":"01e385ec018eeb16db3271eb85ed09e7eedd923c","icons/icon-512.png":"1c2145c2321263731fd41cd0de8a0db15c37e717","index.html":"bb9dd4329f3ef6a51b27b3f583e1f8b04ab34c1c","js/adaptive-alignment.js":"255ca0d84fa51ed0f1a89644ad9d58ac6489da06","js/adaptive-fifo-proof.js":"fbea2ea84acc73cd2a2c6b04348109ac806e862d","js/app.js":"4ac120258806fece07ff7e1ee77965e5c2ac44c6","js/contracts-data.js":"989424c8f49e91938fba37b6b2a3a0e5a32d9c46","js/contracts.js":"c5a76baf2ffac9633fdd9b19b0fe9388289294a4","js/decisions.js":"525cde23513a74cabb7f9872845346740c0db892","js/engine.js":"fb1e5b807a201acd05c5431513cb139a9b550da2","js/evidence-persistence.js":"5a92fbeb70ee6c2eee5aefe49eeb58450818b19e","js/evidence-projection.js":"bd8835b156b9a39109d6b814d867bfbb7f4ae308","js/evidence-review.js":"cb3ae92fcebcb32554f02fcef34f2402038eceef","js/evidence-workspace.js":"3e32cfc09059d796a17a2b4bc7cf2f0e49015584","js/evidence.js":"c0506912644ecbc69b967e800fcd4960f3c48f96","js/financial-model.js":"ab82917d164b66e4bedc14429aae50e1c98d2ca2","js/onboarding.js":"f77707df9f83e3c3129dbca560e1ec68684d9974","js/planning.js":"be0424e32b68bcaed4fb313242e826bca54ce748","js/policy-data.js":"5eef1948faf5bf1da1c43821fea96db31519aaef","js/policy.js":"69065ee48db1e2bb080e943bfe21e57e06f103f7","js/pwa.js":"76cbeac9e607398ac5079456818e2a305501df85","js/reconciliation-bounds.js":"26e209aaec4080686f0d3b5b8dce40bee6ad765e","js/settings-model.js":"e0c1a7e383d27bf9810c1d63db29e6a70b2c59bf","js/views.js":"baefc7a7a96343b8b7f42df0d678d2bd1bfc1ba1","js/zip-import.js":"298b27e20e7795ee33f5da65456c94434d8ce6f6","lib/storage.js":"10ec8856b540682aa3c2d18ef0b0482540055f8d","lib/validation.js":"1a9d12a18f8189485f1cd63c09b2fe739677d3b3","manifest.webmanifest":"e69e27cf266c124211cd619066454e17071d0a67","service-worker.js":"ea029d95fba957450c153bbd70e70715bb3ee109","style.css":"d8a0d78b37ddb9905d928a8981143d7450dadd77"}
-          assert not tree['truncated'] and {x['path']:x['sha'] for x in tree['tree'] if x['type']=='blob'}==expected
-          print('VERIFIED exact Pages tree',len(expected))
+          import concurrent.futures,hashlib,urllib.request,time
+          expected={"docs/bill-pay-velocity-rules.json":"55f4b3301a805c3ea6adc5570ff0b38080c1720cd15354d37749323f58ba3008","icons/apple-touch-icon.png":"0dac4117f4c3ddab2cac26cdd8dfee57f1ef17b799e25eb41f00a4a81855fdb2","icons/icon-192.png":"e9a135c76525227a78d2e4f8a091ed403131e1bcbd5565c35fc2d9acad866434","icons/icon-512.png":"bf396dfbf8a5450fd0ee0958f58b2552b1e2e890d32c6e36d7fa58732f790f89","index.html":"b50d0c4723a54a1aaed898bd283a3460a6edff7bb09593f91b2f8b88615d4067","js/adaptive-alignment.js":"b684304ecd484b3fc0d3f4230437d8dcde264783198f2a496cab81dcb391a322","js/adaptive-fifo-proof.js":"06551ab69b37a36f9e3d221e412d94ddb3a721402ab8f91d4ccf77c8bce1b8c7","js/app.js":"37284465a40656f385d26aa6d08c8c1be97998d9950b52b536f3a47d742742f7","js/contracts-data.js":"7e0aea96c978184faf768df0b94c1844d4e44f89fc134d3b3f31e5e1f2a97010","js/contracts.js":"0cb8c336c8e38fd12b558b68a6eba2e0f9f3b832879a649efa81e38c3d4ccd3d","js/decisions.js":"cdfec359115e1b7ffd755a7e4694ea716d0cc8a2089b3e70a849ff5306e58601","js/engine.js":"1680230ca5fd1c8f7b3698668ce982903917350c5eca88e0576a35225e14e027","js/evidence-persistence.js":"c439a746683731a48a20942f00c327d980c052ef30b32983ca817100e7f0f9fb","js/evidence-projection.js":"273cf256f070069d83c2c9eae42953f746f1a61facdd4888bfa5db00418db82b","js/evidence-review.js":"309544551adb2544fb336fba23effd5e40d8b7326bea75a291ab9619f69f9e79","js/evidence-workspace.js":"94d6d28fc9c0535679bc3f9a45d7bc4051f72f18a4c0ed5693f3d5759428997f","js/evidence.js":"993186d83a93e0200c747a30fbdcba6f650000d328ae6f70bb3544a2da337473","js/financial-model.js":"9f2177da00212f630704c2d76a36fb06c9cb2b69d505eadd311ca08fe4ebc314","js/onboarding.js":"64dcfa9147e54ac81350037e3e307cf8120f9260fa6c52a6cdc1f4a067f616c1","js/planning.js":"b52612452984e437b4f6c5a530b3f7e4118191632c892df598654c79a88e266e","js/policy-data.js":"f167ef367fd8a843ce11d0bcfed0af541e2b435eaf7dca82f517cc78563e63e5","js/policy.js":"4ee7f9416d4af231d4ca81f7a53946e529524cf26608a66cfda131a5f9c7280d","js/pwa.js":"41cb6763a911f59c9444ba5d1242831e167631356b05caf7a785255c5a0f5fb4","js/reconciliation-bounds.js":"4592c833b8b8dbd11bdcc752da443beefed5bfa941f962a8524125562c78be70","js/settings-model.js":"02c94e8f2c5b773dbf8fc1a9e43bd22777bcd5fd99dc19ca84feaac37021bb38","js/views.js":"5fee91f3170b98eefbfc7dedcdd451aa99d1658af077159022aa491e809066cc","js/zip-import.js":"d4532030b20636213c4a4a32a34ff41e87113e59786ba2220a3b922ada27d904","lib/storage.js":"a8583bb61050dee9d3868a3f3e79cbd6ccba8b79d140070aa2ce2ac0c666521f","lib/validation.js":"efdbb512e8292aa875f745dc84d1977b580372747dbd94fe56f1adec435e6646","manifest.webmanifest":"12af034ede2ede34a76ff7a0b5149aaa955f18652cc1671d0364a650be6a6707","service-worker.js":"759ed91ab9b3922c7701158b5f12bffaef717206e02e530135c109db4ca7681a","style.css":"9505edb2f884dea64c119053f2baaf3a26ac4a73a9f662af2dac3a3c04850828"}
+          expected['']=expected['index.html']
+          def check(path):
+           try:
+            url='https://dotsthewarlock.github.io/paypower/'+path
+            with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=12) as r:
+             return r.status==200 and r.url==url and hashlib.sha256(r.read()).hexdigest()==expected[path]
+           except OSError:return False
+          for attempt in range(8):
+           with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            bad=[path for path,ok in zip(expected,pool.map(check,expected)) if not ok]
+           if not bad:break
+           print('Mismatch',bad,flush=True)
+           time.sleep(10)
+          assert not bad,bad
+          print('VERIFIED 4a5609ed3df9af0127aa26d1253c6d7e6ae56027 live SHA256',len(expected)-1,'assets plus root')
           PY
