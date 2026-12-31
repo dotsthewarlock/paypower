@@ -1116,7 +1116,15 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
    const at=observed(r);
    if(records.some(q=>q.type==='bill_payment'&&isPosted(q)&&observed(q)>=at&&-q.amount_cents===r.amount_cents))continue;
    for(const [key,span] of checkpoints)if(span.lo<at&&at<Date.parse(key)&&!flagged.has(key)){
-    discrepancies.push({type:'balance_gap',at:key,delta:0});flagged.add(key);break;
+    // A future inferred schedule cannot explain an earlier checkpoint.
+    // Check its first eligible overnight against all confirmed anchors.
+    const end=Math.min(Date.parse(key),at+DURABLE_POLICY.projection.horizon_days*D);
+    spend(DURABLE_POLICY.projection.horizon_days*(1+anchors.length));
+    const overnight=nextOvernight(anchors,at+1,r.amount_cents,end);
+    if(overnight.at!==null&&overnight.lo<=end){
+     discrepancies.push({type:'balance_gap',at:key,delta:0});flagged.add(key);
+    }
+    break;
    }
   }
   discrepancies.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));

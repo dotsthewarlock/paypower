@@ -132,7 +132,7 @@ test('J01 J02 aggregate principal is time constrained',()=>{
  assert.ok(g.upper>=200000);
  assert.ok(!model(state(gapRows(-200390,H))).safety.gaps[0].alternatives.some(x=>x.count===2&&x.noLoad));
 });
-test('J03 J10 positive residual admits interior paired activity even when net cash is identical',()=>{
+test('J03 positive residual admits interior paired activity even when net cash is identical',()=>{
  const s=state(gapRows(50000,H)),e=model(s),g=e.safety.gaps[0];
  assert.ok(g.alternatives.some(x=>x.count===1&&x.credit>=100000&&x.principal>=49805));
  assert.notEqual(f(s).prefixStatus[0],'Eligible');assert.equal(f(s).totals31.principal,null);
@@ -168,4 +168,16 @@ test('J14 J15 precise historical balances remain isolated under reordered input'
   assert.notEqual(d.prefixStatus[0],'Eligible');assert.equal(d.totals31.principal,null);
   assert.deepEqual(d.decisionBounds,f(state([...rows].reverse(),[A,B]),c).decisionBounds);
  }
+});
+
+test('J10 equal endpoint decisions do not certify an intermediate paired movement',()=>{
+ // Same closing cash. No pair and a larger expired daily pair permit
+ // immediate payment. A smaller recent pair still occupies the daily limit.
+ const rows=gapRows(50000,4*D);
+ const replay=(amount,at)=>f(state([...rows,r(A,'reload',50000,N-4*D),
+  r(A,'reload',amount+F,at-H),r(A,'bill_payment',-amount,at),r(A,'bill_fee',-F,at)]));
+ const none=f(state([...rows,r(A,'reload',50000,N-4*D)]));
+ const large=replay(80000,N-2*D),middle=replay(49805,N-3*H);
+ assert.equal(none.recommendation.at,N);assert.equal(large.recommendation.at,N);
+ assert.ok(middle.recommendation.at>N);assert.notEqual(f(state(rows)).prefixStatus[0],'Eligible');
 });
