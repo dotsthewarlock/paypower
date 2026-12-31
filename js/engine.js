@@ -1111,7 +1111,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
   // reason to protect against a debit paired with a compensating load.
   const discrepancies=[...report.discrepancies];
   const flagged=new Set(discrepancies.map(g=>g.at));
-  for(const r of records)if(r.type==='bill_created'&&r.evidence_status==='confirmed'){
+  for(const r of rows)if(r.card_id===card.card_id&&r.type==='bill_created'&&r.evidence_status==='confirmed'){
    spend(checkpoints.size+records.length);
    const at=observed(r);
    if(records.some(q=>q.type==='bill_payment'&&isPosted(q)&&observed(q)>=at&&-q.amount_cents===r.amount_cents))continue;
@@ -1170,7 +1170,8 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
    gaps.push({card:card.card_id,at:g.at,span,delta:g.delta,single,mixed,alternatives,count,load,upper});
    if(!covered&&load>0)reloadChecks.add('Verify remaining reload capacity after the balance gap');
    for(const w of LIMITS)if(parts.some(p=>p.hi+w.hours*H>now)){
-    const b=live.bands.find(x=>x.fresh&&x.hours===w.hours&&x.lo<=span.lo&&x.hi>=span.hi);
+    const b=live.bands.find(x=>x.fresh&&x.lo<=span.lo&&x.hi>=span.hi&&
+     (x.hours===w.hours||x.count===0&&x.amount===0));
     if(!b||b.count===null)checks.add('Verify '+w.hours+'h payment amount and count after the balance gap');
    }
   }

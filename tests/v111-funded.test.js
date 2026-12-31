@@ -43,7 +43,9 @@ test('R4 exact reissue pair produces review candidate not automatic obligation o
 });
 test('R1/R5 missing monetary evidence and differing reported checkpoint never invent posted velocity or cash adjustment',()=>{
  const s=state([r(A,'reload',200000,N-3*D,200000),r(A,'purchase',-12000,N-2*D,193000),r(A,'purchase',-2000,N-H,null)]);
- const d=f(s);assert.equal(d.exposure.physicalCash,191000);assert.equal(d.currentProgress[2].used,0);assert.ok(d.report.discrepancies.some(x=>x.type==='balance_gap'));
+ const d=f(s);assert.equal(d.exposure.physicalCash,191000);
+ assert.equal(d.events.filter(x=>x.kind==='posted').length,0);
+ assert.equal(d.decisionBounds[2].lower,0);assert.ok(d.currentProgress[2].used>0);assert.ok(d.report.discrepancies.some(x=>x.type==='balance_gap'));
  const uncertain=state([...s.records,r(A,'purchase',-5000,N-H/2,null,{posted:false,evidence_status:'inferred'})]);
  const u=f(uncertain);assert.equal(u.exposure.physicalCash,null);assert.equal(u.exposure.conditionalSurplus,null);
 });

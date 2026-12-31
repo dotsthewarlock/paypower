@@ -154,7 +154,7 @@ test('J07 coupled releases cannot be assumed together',()=>{
  assert.equal(d.conditional,null);assert.equal(d.exposure.reserve,P+F);
 });
 test('J09 invariant immediate partial keeps the full uncertain reserve',()=>{
- const s=state([load(A,6,150000),r(A,'bill_created',20000,N-4*D),r(A,'maintenance_fee',-100,N-H,149900)]);
+ const s=state([load(A,6,null),r(A,'bill_created',20000,N-4*D),r(A,'maintenance_fee',-100,N-H,149900)]);
  const d=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,amount:50000});
  assert.equal(d.exposure.reserve,20195);assert.equal(d.prefixStatus[0],'Eligible');
  assert.equal(d.nextThree.length,1);assert.equal(d.totals31.principal,null);

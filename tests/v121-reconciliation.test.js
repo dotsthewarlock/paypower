@@ -83,8 +83,8 @@ test('C13 newer report absorbs ambiguity',()=>{
 });
 test('C14 a mixed residual protects both principal and reload exposure',()=>{
  const e=model(gap(-50195)),g=e.safety.gaps[0];
- assert.ok(g.single.length&&g.mixed.length);assert.equal(g.upper,P);assert.equal(g.load,50000);
- assert.equal(bound(e,720).upper,P);assert.equal(e.safety.reloadMargins[0].amount,50000);
+ assert.ok(g.single.length&&g.mixed.length);assert.equal(g.upper,P);assert.equal(g.load,50000+4*F); // Five partial payments can consume four more fees.
+ assert.equal(bound(e,720).upper,P);assert.equal(e.safety.reloadMargins[0].amount,g.load);
 });
 test('C15 a weekly reading resolves only its own capacity',()=>{
  const e=model(gap(-50195),[live('168',250000,10)]);
