@@ -18,7 +18,9 @@ test('G2 P1-like: elapsed notices never create cash or baseline velocity; future
  const s=state([r(A,'reload',500000,t('2026-11-10T16:00:00'),500000),old,post(A,t('2026-11-20T06:35:00'),400000),post(A,t('2026-11-27T06:35:00'),300000),post(A,t('2026-12-07T06:35:00'),200000),post(A,t('2026-12-09T06:35:00'),100000),r(A,'reload',100000,t('2026-12-09T15:00:00'),200000),newer,r(A,'purchase',-10000,N-H,190000)]);
  // A12: the later cash checkpoint is insufficient to discharge the old notice.
  const unresolved=f(s);assert.equal(unresolved.recommendation.at,null);
- assert.equal(unresolved.exposure.reserve,P+F);assert.equal(unresolved.currentProgress[2].used,4*P);
+ assert.equal(unresolved.exposure.reserve,P+F);assert.equal(unresolved.decisionBounds[2].lower,4*P);
+ assert.equal(unresolved.events.filter(e=>e.kind==='posted').length,4);
+ assert.equal(unresolved.currentProgress[2].used,5*P); // Unowned equal amount cannot remove the offset ceiling.
  // Once independently resolved the prior forward scheduling assertions still apply.
  s.resolutions.push({pending_fingerprint:old.fingerprint,status:'not_pending',resolved_at:iso(N-H)});
  const before=JSON.stringify(s),d=f(s);

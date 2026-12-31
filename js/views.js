@@ -582,7 +582,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
 function batchSummary(plans){
  const item=card('Consolidated minimum-required reloads'),batches=reloadBatches(plans),blocked=plans.filter(x=>x.data&&(x.data.recommendation.at===null||x.data.proof&&x.data.proof[0]?.status!=='Eligible')).length;
  item.classList.add('reload-batches');
- for(const {profile,data} of plans)if(data?.verification?.status==='Verify first')item.append(node('p',profile.label+' · Verify first. Reload totals are conditional.','caution-text'));
+ for(const {profile,data} of plans)if(data?.verification?.next==='Verify first')item.append(node('p',profile.label+' · Verify before funding. Excluded from required reloads.','caution-text'));
  item.append(node('p','Grouped by planned ET reload date · display only; retain each original reload time and funding deadline.','muted'));
  if(blocked)item.append(node('p',blocked+' profile(s) have unresolved funding; excluded from totals, not zero requirement.','caution-text'));
  if(!batches.length)item.append(node('p',blocked?'No verified reload recommendation available.':'No additional reloads recommended.','muted'));

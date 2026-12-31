@@ -667,7 +667,8 @@ function reservedPrefix(e,d,now){
 function lapseWitness(e,d,cardId,now){
  const ids=new Set(e.obligations.flatMap(g=>g.members.map(m=>m.fingerprint)));
  const notices=e.rows.filter(r=>ids.has(r.fingerprint));
- if(!ids.size||ids.size>15||notices.length!==ids.size||
+ if(!ids.size||ids.size>15||notices.length!==ids.size||e.rows.length>1000||
+    e.safety.gaps.some(g=>g.span.lo<now-90*D)||
     notices.some(r=>r.type!=='bill_created'||r.scheduled_at||r.evidence_status!=='confirmed')||
     e.inventory.some(i=>!i.current)||e.attemptEvents.length||
     e.commitments.some(c=>!c.snapshot||c.card_id!==cardId)||
@@ -676,6 +677,15 @@ function lapseWitness(e,d,cardId,now){
     e.reconciliation.groups.some(g=>g.contradicted||g.aggregateSettlement||g.upper<g.total))return null;
  const events=e.events.filter(x=>!x.margin),reloadMargins=[],assumptions=[];
  if(events.some(x=>x.kind!=='pending'&&(x.kind!=='posted'||x.lo!==x.hi)))return null;
+ // Replay against older anchors still relevant at a historical debit.
+ const floor=Math.min(now,...e.safety.gaps.map(g=>g.span.lo),...e.safety.observations.map(o=>o.at))-30*D;
+ for(const r of e.rows)if(r.type==='bill_payment'&&isPosted(r)&&Date.parse(r.occurred_at)>=floor&&
+    !events.some(x=>x.fingerprint===r.fingerprint)){
+  if(r.timestamp_precision==='date')return null;
+  const t=Date.parse(r.occurred_at);
+  events.push({lo:t,hi:t,amount:-r.amount_cents,kind:'posted',fingerprint:r.fingerprint});
+ }
+ if(events.length>128)return null;
  const positiveLoads=e.rows.filter(r=>r.type==='reload'&&r.amount_cents>0);
  let gross=sum(positiveLoads,r=>r.amount_cents);
  for(const g of e.safety.gaps){

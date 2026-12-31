@@ -1347,6 +1347,9 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
   }
   // Only a uniquely owned posting can exclude a creation from offset screening.
   const settled=new Set(entries.filter(x=>x.match?.posted_fingerprint&&usedPosts.has(x.match.posted_fingerprint)).map(x=>x.record.fingerprint));
+  // Explicit terminal decisions and verified cancellations are no longer
+  // unresolved evidence of a hidden pair. They never claim a posting.
+  for(const id of closed)settled.add(id);
   safety=reconcileBackward(state,account,cards,rows,events,now,spend,reports,settled);
   for(const args of deferred)reserve(...args);
   for(const [card,group] of inferred){
