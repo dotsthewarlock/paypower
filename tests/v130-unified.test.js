@@ -238,3 +238,27 @@ test('K14 continue through the display cap and respect shortened horizons',()=>{
  assert.ok(d.totals31.funded>7);assert.equal(d.nextThree.length,3);
  assert.equal(forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,horizonDays:7}).totals31.principal,null);
 });
+
+test('v133 expiry holds later payments and their advance reloads beyond the three-row prefix',()=>{
+ const s=state([r(A,'reload',50000,N-H,110000)]);
+ const plain=f(s);
+ assert.ok(plain.projected.length>=4);
+ assert.equal(plain.projected[3].verification,'Eligible');
+ const d=f({...s,limitObservations:[{account:A.account_id,window:'24',remaining:P,count:5,observed_at:iso(N-1000),basis:'issuer_remaining'}]});
+ assert.equal(d.verification.status,'Eligible');
+ assert.deepEqual(d.prefixStatus,['Eligible','Verify first','Verify first']);
+ assert.equal(d.projected[0].verification,'Eligible');
+ assert.ok(d.projected.length>=4);
+ assert.ok(d.projected.slice(1).every(r=>r.verification==='Verify first'));
+ const later=d.loads.filter(l=>d.projected.slice(3).some(r=>r.at===l.deadline));
+ assert.ok(later.length);assert.ok(later.every(l=>l.verification==='Verify first'));
+ assert.equal(d.totals31.minimum,P);assert.equal(d.totals31.principal,null);
+ assert.deepEqual(d.projected.map(r=>r.at),plain.projected.map(r=>r.at));
+});
+test('v133 already expired reading cannot authorize later payments or reloads',()=>{
+ const s=state([r(A,'reload',50000,N-H,110000)]);
+ s.limitObservations=[{account:A.account_id,window:'24',remaining:P,count:5,observed_at:iso(N-900000),basis:'issuer_remaining'}];
+ const d=f(s);
+ assert.ok(d.projected.length>3&&d.loads.length);
+ assert.ok([...d.projected,...d.loads].every(r=>r.verification==='Verify first'));
+});

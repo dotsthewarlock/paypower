@@ -677,7 +677,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
     detail.append(node('h4',d.proof&&d.proof[0]?.status!=='Eligible'?'Verify before funding':'Recommended funding · next unscheduled payment'));
     for(const l of d.recommendation.loads)detail.append(row(date(l.at)+' → '+date(l.deadline),l.count+' × $500'));
     detail.append(node('h4','Hypothetical scenario reloads'));
-    for(const l of d.loads){detail.append(row(date(l.at)+' → '+date(l.deadline),l.count+' × $500'));combined.push({...l,profile:p.label})}
+    for(const l of d.loads){detail.append(row(date(l.at)+' → '+date(l.deadline),(l.verification==='Verify first'?'Verify first · ':'')+l.count+' × $500'));combined.push({...l,profile:p.label})}
     detail.append(evidenceDetails(d,d.report),keyed(button('Open schedule',()=>go('planner')),'reload-schedule-'+p.id));item.append(detail);grid.append(item);
   }
   root.append(grid);inactiveProfiles(root,plans,go);
@@ -737,7 +737,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
       row('Weekly planning target','$2,000 (not a cap)'),evidenceDetails(projection,null));
     overview.append(item);
     for(const r of projection.rows)timeline.push({...r,profile:profile.label,card:c.card_last4});
-    for(const l of projection.loads)timeline.push({...l,kind:'load',verification:projection.projected.find(x=>x.at===l.deadline)?.verification??projection.verification?.status,profile:profile.label,card:c.card_last4});
+    for(const l of projection.loads)timeline.push({...l,kind:'load',verification:l.verification??projection.verification?.status,profile:profile.label,card:c.card_last4});
   }
   root.append(overview);
   const actual=disclosure('Payment details · history · evidence','payment-details');actual.append(node('p','Current account planning assumptions and exact balances; independent of scenario overrides. Conditional outlook: verify funding before acting.','muted'));

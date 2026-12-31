@@ -838,12 +838,28 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
 
  d.outlook=unknown?(d.conditional?'Conditional':'Unknown'):status==='Eligible'?'Ready':status;
  d.nextThree=prefix;
+ const expiredAt=r=>e.safety.observations.some(x=>Date.parse(r.at)>=x.at+LIMIT_FRESH_MS);
  d.prefixStatus=prefix.map((r,i)=>{
-  if(i>=stable||e.safety.observations.some(x=>Date.parse(r.at)>=x.at+LIMIT_FRESH_MS))return 'Verify first';
+  if(i>=stable||expiredAt(r))return 'Verify first';
   const needsLoad=prefix.slice(0,i+1).some(x=>x.standard_reload_count);
   const material=d.verification.checks.some(c=>needsLoad||!laterOnly.has(c));
   return material||unknown&&!independent?'Verify first':'Eligible';
  });
+ // A projection consumes its predecessors. Account readiness is not
+ // independent evidence for a later payment or its advance funding.
+ let held=false;
+ for(const r of d.projected){
+  const i=prefix.indexOf(r);
+  const own=i>=0?d.prefixStatus[i]:status;
+  held ||= !r.funded||expiredAt(r)||own==='Verify first'||(i<0&&stable<prefix.length);
+  r.verification=held?'Verify first':own;
+  if(i>=0)d.prefixStatus[i]=r.verification;
+ }
+ for(const l of d.loads){
+  if(l.paymentKind==='commitment')continue;
+  const owners=d.projected.filter(r=>r.at===l.deadline);
+  l.verification=owners.length&&owners.every(r=>r.verification==='Eligible')?'Eligible':'Verify first';
+ }
  d.proof=prefix.map((r,i)=>({at:r.at,status:d.prefixStatus[i],cashOnly:!prefix.slice(0,i+1).some(x=>x.standard_reload_count),
   checks:d.prefixStatus[i]==='Eligible'?[]:d.verification.checks.filter(c=>!laterOnly.has(c)||prefix.slice(0,i+1).some(x=>x.standard_reload_count))}));
  const total=days=>{
@@ -861,10 +877,6 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  d.verification.laterChecks=checks.filter(c=>laterOnly.has(c));
  if(d.verification.next==='Eligible'&&status==='Verify first')d.outlook='Ready now';
  if(e.attemptEvents.length){const possible=[...d.exposure.events,...e.attemptEvents];d.failedAttemptSensitivity={attempts:e.attemptEvents.length,at:nextPayment(possible,now,options.amount??100000,now+30*D).at,windows:paymentProgress(possible,now),limitOnly:true};}
- for(const r of d.projected){
-  const i=prefix.indexOf(r);
-  r.verification=i>=0?d.prefixStatus[i]:status==='Verify first'||stable<prefix.length?'Verify first':status;
- }
  d.refreshRecommended=d.refreshRecommended||e.uncertain.length>0||e.warnings.some(w=>w.includes('inventory evidence needs refresh'));
  return d;
 }
