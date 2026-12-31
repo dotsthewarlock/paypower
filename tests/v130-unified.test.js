@@ -130,6 +130,8 @@ test('J01 J02 aggregate principal is time constrained',()=>{
  const g=model(state(gapRows(-200390))).safety.gaps[0];
  assert.ok(g.alternatives.some(x=>x.count===2&&x.noLoad&&x.principal>=200000));
  assert.ok(g.upper>=200000);
+ const short=f(state(gapRows(-200390,H)));
+ assert.equal(short.recommendation.at,null);assert.equal(short.totals31.principal,null);
  assert.ok(!model(state(gapRows(-200390,H))).safety.gaps[0].alternatives.some(x=>x.count===2&&x.noLoad));
 });
 test('J03 positive residual admits interior paired activity even when net cash is identical',()=>{
@@ -158,6 +160,9 @@ test('J09 invariant immediate partial keeps the full uncertain reserve',()=>{
  const d=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,amount:50000});
  assert.equal(d.exposure.reserve,20195);assert.equal(d.prefixStatus[0],'Eligible');
  assert.equal(d.nextThree.length,1);assert.equal(d.totals31.principal,null);
+ const small=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,amount:20000});
+ assert.deepEqual(small.prefixStatus,['Eligible','Eligible','Eligible']);
+ assert.equal(small.exposure.reserve,20195);assert.equal(small.totals31.principal,null);
 });
 test('J14 J15 precise historical balances remain isolated under reordered input',()=>{
  const rows=[r(A,'reload',50000,N-3*D,52950),r(A,'maintenance_fee',-100,N-D,102850),

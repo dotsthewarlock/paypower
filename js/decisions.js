@@ -380,7 +380,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const card=state.cards.find(c=>c.card_id===cardId);
   if(!card||card.status!=='active'||card.reloadable!==true||card.replacement_card_id)throw Error('Select active reloadable card');
   const account=card.account_id,ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
-  const evidence=sharedEvidence??accountEvents(state,account,now),end=evidence.reserveProof?now:now+horizonDays*D;
+  const evidence=sharedEvidence??accountEvents(state,account,now),end=now+horizonDays*D;
   const report=sharedReport??(evidence.prospective?createProspectiveEvaluation(state,now).report(cardId):balances(state).find(b=>b.card.card_id===cardId)),balance=balanceOverride??report.balance;
   if(evidence.prospective)assertProspectiveScope(state,card,now,evidence,report,sharedLoads);
   const exposure=planningExposure(evidence,{...report,balance,as_of:balanceOverride!==null&&!report.as_of?new Date(now).toISOString():report.as_of,hypotheticalBalance:balanceOverride!==null},cardId,now,balanceOverride!==null?null:state);
@@ -414,6 +414,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   const loads=sharedLoads??reloadEvents(state,account);
   if(loads.some(r=>!r.confirmed&&r.hi>=now-31*D))warnings.push('Uncertain reload observations included conservatively');
   if(settings.rolling||settings.calendar)warnings.push('Monthly reload ceilings are selected assumptions, not verified issuer rules');
+  if(evidence.reserveProof)schedule.dates=schedule.dates.slice(0,evidence.reserveProof);
   const rows=[...schedule.dates,...commitments.filter(r=>Date.parse(r.at)<=end)].sort((a,b)=>a.at.localeCompare(b.at)||(a.kind===b.kind?0:a.kind==='commitment'?-1:1));
   const otherCard=commitments.some(r=>r.card_id!==cardId);
   if(otherCard)warnings.push('Commitment on another card: verify funding ownership');
@@ -573,6 +574,7 @@ function forwardExposure(evidence,report,cardId,now,state){
  }
  const knownReserve=sum(evidence.commitments.filter(c=>c.card_id===cardId),c=>c.amount+c.fee);
  if(evidence.commitments.some(c=>c.card_id!==cardId))reason='Review funding ownership of existing reservations';
+ if(evidence.safety?.unsupported)reason='Verify recent activity for the unexplained balance debit';
  if(evidence.safety?.conflict||evidence.warnings.some(w=>/Future-dated posted|Uncertain payment evidence|Conflicting replacement ownership|Unbounded reconciliation work/.test(w)))reason='Conflicting or uncertain issuer evidence; funding unavailable';
  if(!Number.isSafeInteger(report.balance)||report.balance<0||report.balance>BALANCE_CAP||!Number.isFinite(at)||at>now)reason='Balance unavailable or future-dated';
  if(!reason&&(cashBeforeTerminalSensitivity<0||lower<0||upper>BALANCE_CAP))reason='Unbounded physical balance after issuer report';
@@ -638,17 +640,24 @@ export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount
  return d;
 }
 
-// Sufficient proof for a cash-funded immediate payment. Place every
-// possible member at the same instant for the velocity upper bound,
-// but keep exclusive group cash only once. No later row inherits it.
-function reserveProof(e,d,now,amount){
+// Replay the earliest cash-only prefix with all possible notice principal
+// and count occupying every intersecting window. Cash ownership stays
+// exclusive. Removing any of those restrictions cannot advance these dates.
+function reservedPrefix(e,d,now){
  if(!e.obligations.length||e.commitments.length||e.attemptEvents.length||
     e.safety.checks.length||e.safety.observations.length||d.refreshRecommended||
-    d.exposure.lower!==d.exposure.upper||d.exposure.lower<d.exposure.reserve+amount+FEE)return false;
+    e.safety.gaps.length||d.exposure.lower!==d.exposure.upper)return 0;
  const members=e.obligations.flatMap(g=>g.members);
- if(!members.length||members.length>15)return false;
- const extra=members.map(m=>({lo:now,hi:now,amount:m.principal,kind:'uncertain'}));
- return intervalEligibility([...e.events,...extra],{lo:now,hi:now,amount}).safe;
+ if(!members.length||members.length>15)return 0;
+ const fixed=[...e.events,...members.map(m=>({lo:now,hi:now+31*D,amount:m.principal,kind:'uncertain'}))];
+ let cash=d.exposure.lower-d.exposure.reserve,n=0;
+ for(const r of d.schedule.dates.slice(0,3)){
+  const slot={lo:Date.parse(r.earliest??r.at),hi:Date.parse(r.latest??r.at),amount:r.amount};
+  cash-=r.amount+r.fee;
+  if(slot.hi>now+31*D||cash<0||!intervalEligibility(fixed,slot).safe)break;
+  fixed.push(slot);n++;
+ }
+ return n;
 }
 
 // Construct one concrete history, never a cartesian product of favourable
@@ -659,7 +668,7 @@ function lapseWitness(e,d,cardId,now){
     e.uncertain[0]?.record.type!=='bill_created'||e.uncertain[0].record.scheduled_at||
     e.commitments.length||e.inventory.length||e.attemptEvents.length||
     e.safety.observations.length||d.exposure.lower!==d.exposure.upper||
-    e.safety.gaps.length>2||e.safety.gaps.some(g=>g.card!==cardId)||
+    e.safety.unsupported||e.safety.gaps.length>2||e.safety.gaps.some(g=>g.card!==cardId)||
     e.reconciliation.groups.some(g=>g.contradicted||g.aggregateSettlement))return null;
  const events=e.events.filter(x=>!x.margin),reloadMargins=[],assumptions=[];
  if(events.some(x=>x.kind!=='posted'||x.lo!==x.hi))return null;
@@ -669,7 +678,7 @@ function lapseWitness(e,d,cardId,now){
   if(!g.delta)continue;
   const opening=e.rows.find(r=>r.card_id===cardId&&Date.parse(r.occurred_at)===g.span.lo&&Number.isSafeInteger(r.reported_balance_cents));
   const time=g.span.lo+60000;
-  if(!opening||time>=Date.parse(g.at)||opening.reported_balance_cents+g.delta<0||
+  if(!opening||e.rows.some(r=>r.card_id===cardId&&isMoney(r)&&Date.parse(r.occurred_at)>g.span.lo&&Date.parse(r.occurred_at)<Date.parse(g.at))||time>=Date.parse(g.at)||opening.reported_balance_cents+g.delta<0||
      opening.reported_balance_cents+g.delta>BALANCE_CAP)return null;
   if(g.delta>0){
    gross+=g.delta;
@@ -698,16 +707,17 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  // mutate the issuer state or expose scenario rows as approved payments.
  const unresolved=e.obligations.some(g=>g.affectsHorizon);
  const uncertainInventory=e.obligations.some(g=>g.card!==cardId);
- const hard=e.safety.exhausted||e.safety.conflict||uncertainInventory||
+ const hard=e.safety.exhausted||e.safety.unsupported||e.safety.conflict||uncertainInventory||
   e.warnings.some(w=>/Future-dated|Uncertain payment|Conflicting replacement/.test(w));
  const open=unresolved&&!hard&&options.balanceOverride==null&&d.exposure.physicalCash!==null;
  let independent=false;
- if(open&&reserveProof(e,d,now,options.amount??100000)&&(!options.mode||options.mode==='hybrid')){
-  const reserved={...e,sourceState:state,reserveProof:true};
-  const first=decisions(state,cardId,settings,{...options,now,mode:'hybrid',horizonDays:1,
+ const count=open?reservedPrefix(e,d,now):0;
+ if(count&&(!options.mode||options.mode==='hybrid')){
+  const reserved={...e,sourceState:state,reserveProof:count};
+  const first=decisions(state,cardId,settings,{horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,mode:'hybrid',
    sharedEvidence:reserved,sharedReport:d.report,sharedLoads:reloadEvents(state,e.accountScope,e.safety,e.rows)});
   const r=prospectiveRecommendation(first,now);
-  if(r.at===now&&!first.loads.length){
+  if(r.at!==null&&first.projected.length===count&&!first.loads.length){
    Object.assign(d,first,{recommendation:r});independent=true;
   }
  }

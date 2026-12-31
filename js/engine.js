@@ -1184,6 +1184,10 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
    }
   }
  }
+ // No admissible payment/load explanation is not proof of zero usage.
+ const unsupported=gaps.some(g=>g.delta<0&&!g.alternatives.length&&
+  g.span.hi+30*D>now&&!live.bands.some(b=>b.fresh&&b.amount===0&&b.count===0&&b.lo<=g.span.lo&&b.hi>=g.span.hi));
+ if(unsupported)checks.add('Verify recent activity for the unexplained balance debit');
  const bounds=[];
  for(const w of LIMITS){
   const active=events.filter(e=>e.kind==='posted'&&velocityActive(e,w,now));
@@ -1198,7 +1202,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
   if(extra||more)events.push({kind:'uncertain',margin:true,onlyHours:w.hours,lo:latest,hi:latest,amount:extra,units:more});
   bounds.push({hours:w.hours,lower:base+amount.lower,upper:base+extra,countLower:units+count.lower,countUpper:units+more});
  }
- return {gaps,reloadMargins,reload,reloadChecks:[...reloadChecks],checks:[...checks,...reloadChecks],observations:[...observations.values()],bounds,
+ return {gaps,unsupported,reloadMargins,reload,reloadChecks:[...reloadChecks],checks:[...checks,...reloadChecks],observations:[...observations.values()],bounds,
   anchorCount:anchors.length,anchorFloor:floor,conflict:index.conflict||[...checks].some(c=>/conflict|against confirmed/.test(c)),index};
 }
 
