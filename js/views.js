@@ -873,8 +873,10 @@ function safetyNotice(root,d){
  if(!d.verification)return;
  const {status,checks}=d.verification;
  const line=node('div',undefined,status==='Eligible'?'muted':'caution-text');
- line.dataset.verification=status;line.dataset.outlook=d.outlook;line.append(node('strong',d.outlook==='Ready'?'Ready':status));
- for(const check of checks)line.append(node('p',check));
+ const immediate=d.verification.next==='Eligible'&&status==='Verify first';
+ line.dataset.verification=d.verification.next??status;line.dataset.outlook=d.outlook;
+ line.append(node('strong',immediate?'Next payment ready':d.outlook==='Ready'?'Ready':d.outlook==='Unknown'||d.outlook==='Conditional'?d.outlook:status));
+ for(const check of checks)line.append(node('p',(immediate?'Before later actions · ':'')+check));
  root.append(line);
 }
 function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){

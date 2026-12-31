@@ -38,7 +38,7 @@ test('U02 U03 deterministic import order and same fingerprint replay',()=>{
  const a=f(state(alpha)),b=f(state([...alpha,...alpha].reverse()));
  for(const key of ['totals31','decisionBounds','nextThree','conditional','obligations','currentProgress','report','recent'])assert.deepEqual(a[key],b[key],key);
 });
-test('U04 U05 one posting cannot settle two explicit outcomes',()=>{
+test('J08 U04 U05 one posting cannot settle two explicit outcomes',()=>{
  const p=creation(A,N-4*D),q=creation(A,N-3*D),x=post(A,N-D,150000);
  const s=state([load(A,5,250195),p,q,x],[A],[],[p,q].map(z=>({pending_fingerprint:z.fingerprint,posted_fingerprint:x.fingerprint,status:'matched',resolved_at:iso(N-H)})));
  const e=model(s);assert.equal(e.reconciliation.matches.length,1);assert.equal(f(s).recommendation.at,null);
@@ -70,14 +70,14 @@ test('U11 U17 expired history does not change the funded prefix',()=>{
  const b=f(state([post(A,N-111*D),post(A,N-101*D),...s.records]));
  assert.deepEqual(a.nextThree,b.nextThree);assert.deepEqual(a.verification,b.verification);
 });
-test('U12 bounded work failure suppresses conditional and approved amounts',()=>{
+test('J16 U12 bounded work failure suppresses conditional and approved amounts',()=>{
  const d=f(state([...alpha,...Array.from({length:360},(_,i)=>r(A,'maintenance_fee',-100,N-(361-i)*60000,500000-200*i))]));
  assert.ok(d.reconciliation.budgetFallback);assert.equal(d.conditional,null);assert.equal(d.totals31.principal,null);
 });
-test('U13 alpha retains unexplained credit without adding a load or a payment check',()=>{
+test('U13 alpha retains unexplained credit without inventing a posting and protects paired activity',()=>{
  const e=model(both());assert.equal(e.safety.gaps.length,1);assert.equal(e.safety.gaps[0].delta,50000);
- assert.equal(e.safety.gaps[0].load,50000);assert.equal(e.rows.length,alpha.length);
- assert.ok(!e.safety.checks.some(x=>x.includes('payment amount')));assert.equal(f(both()).report.balance,104415);
+ assert.ok(e.safety.gaps[0].load>50000);assert.equal(e.rows.length,alpha.length);
+ assert.ok(e.safety.checks.some(x=>x.includes('payment amount')));assert.equal(f(both()).report.balance,104415);
 });
 test('U14 beta residual is a possibility, never a third posting',()=>{
  const e=model(both(),B);assert.equal(e.safety.gaps[0].delta,-100195);assert.ok(e.safety.gaps[0].single.length);
@@ -112,14 +112,60 @@ test('U20 complete empty inventory clears unverified timing without inventing a 
  assert.equal(d.recent.length,3);assert.ok(!d.verification.checks.some(x=>x.includes('outstanding payments')));
 });
 
-test('U18 U20 first fully funded payment survives a later rolling reload check',()=>{
+test('J11 J12 U18 U20 first fully funded payment survives a later rolling reload check',()=>{
  const s=state([r(A,'maintenance_fee',-100,N-2*H,3500),r(A,'reload',50000,N-H,103500)]);
+ s.limitObservations=[{account:A.account_id,window:'24',remaining:P,count:5,observed_at:iso(N-1000),basis:'issuer_remaining'}];
  const d=f(s);assert.equal(d.verification.status,'Verify first');
  assert.equal(d.prefixStatus[0],'Eligible');assert.equal(d.prefixStatus[1],'Verify first');
- assert.equal(d.nextThree[0].standard_reload_count,0);
+ assert.equal(d.nextThree[0].standard_reload_count,0);assert.equal(d.verification.next,'Eligible');assert.equal(d.totals31.principal,null);
  assert.ok(d.verification.checks.some(x=>x.includes('reload capacity')));
 });
-test('U19 an established monthly limit permits a real zero over a short horizon',()=>{
+test('J13 U19 an established monthly limit permits a real zero over a short horizon',()=>{
  const s=state([post(A,N-H,210000),post(A,N-3*D,310195),post(A,N-8*D,410390),post(A,N-11*D,510585),post(A,N-16*D,610780)]);
  const d=f(s);assert.equal(d.totals7.principal,0);assert.ok(d.totals31.principal>0);
+});
+
+const gapRows=(delta,span=4*D)=>[r(A,'reload',50000,N-H-span,400000),r(A,'maintenance_fee',-100,N-H,399900+delta)];
+test('J01 J02 aggregate principal is time constrained',()=>{
+ const g=model(state(gapRows(-200390))).safety.gaps[0];
+ assert.ok(g.alternatives.some(x=>x.count===2&&x.noLoad&&x.principal>=200000));
+ assert.ok(g.upper>=200000);
+ assert.ok(!model(state(gapRows(-200390,H))).safety.gaps[0].alternatives.some(x=>x.count===2&&x.noLoad));
+});
+test('J03 J10 positive residual admits interior paired activity even when net cash is identical',()=>{
+ const s=state(gapRows(50000,H)),e=model(s),g=e.safety.gaps[0];
+ assert.ok(g.alternatives.some(x=>x.count===1&&x.credit>=100000&&x.principal>=49805));
+ assert.notEqual(f(s).prefixStatus[0],'Eligible');assert.equal(f(s).totals31.principal,null);
+});
+test('J04 evidence-supported offset at an unchanged checkpoint',()=>{
+ const e=model(state([...gapRows(0),creation(A,N-2*D)]));
+ assert.ok(e.safety.gaps.some(g=>g.delta===0&&g.load>0&&g.count>0));
+});
+test('J05 J06 bounded shared monthly exposure across anchored gaps',()=>{
+ const rows=[28,24,18,13].map(day=>post(A,N-day*D));
+ rows.push(load(A,11,500000));
+ for(const [i,day] of [9,5,1].entries())rows.push(r(A,'maintenance_fee',-100,N-day*D,500000-(i+1)*100295));
+ const e=model(state(rows));
+ assert.equal(e.safety.bounds.find(b=>b.hours===720).upper,500000);
+ assert.equal(e.events.filter(x=>x.kind==='posted').length,4);
+});
+test('J07 coupled releases cannot be assumed together',()=>{
+ const d=f(state([load(A,2,160000),creation(A,N-H),creation(A,N-H/2)]));
+ assert.equal(d.conditional,null);assert.equal(d.exposure.reserve,P+F);
+});
+test('J09 invariant immediate partial keeps the full uncertain reserve',()=>{
+ const s=state([load(A,6,150000),r(A,'bill_created',20000,N-4*D),r(A,'maintenance_fee',-100,N-H,149900)]);
+ const d=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,amount:50000});
+ assert.equal(d.exposure.reserve,20195);assert.equal(d.prefixStatus[0],'Eligible');
+ assert.equal(d.nextThree.length,1);assert.equal(d.totals31.principal,null);
+});
+test('J14 J15 precise historical balances remain isolated under reordered input',()=>{
+ const rows=[r(A,'reload',50000,N-3*D,52950),r(A,'maintenance_fee',-100,N-D,102850),
+  r(B,'reload',50000,N-8*D,283677),r(B,'maintenance_fee',-100,N-4*D,183382)];
+ for(const [c,value,delta] of [[A,102850,50000],[B,183382,-100195]]){
+  const s=state(rows,[A,B]),d=f(s,c);
+  assert.equal(d.report.balance,value);assert.equal(model(s,c).safety.gaps[0].delta,delta);
+  assert.notEqual(d.prefixStatus[0],'Eligible');assert.equal(d.totals31.principal,null);
+  assert.deepEqual(d.decisionBounds,f(state([...rows].reverse(),[A,B]),c).decisionBounds);
+ }
 });

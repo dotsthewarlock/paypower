@@ -1002,7 +1002,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.3.0-unified.1';
+export const FORWARD_SCHEDULING_REVISION='1.3.1-joint.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1053,7 +1053,7 @@ export function checkpointOverlap(records,report,through){
 }
 
 function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
- const checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
+ const reloadChecks=new Set(),checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
  for(const x of [...(state.limitObservations??[])].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)||a.remaining-b.remaining||((a.count??-1)-(b.count??-1)))){
   if(x.account!==account)continue;
   const at=Date.parse(x.observed_at);
@@ -1106,8 +1106,22 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
    checkpoints.set(r.occurred_at,{lo:previous?.lo??stamp.lo,hi:Math.min(now,stamp.hi)});
    previous=stamp;
   }
-  for(let i=report.discrepancies.length-1;i>=0;i--){
-   const g=report.discrepancies[i],span=checkpoints.get(g.at);
+  // A matching balance alone supplies no evidence of hidden activity.
+  // A creation between matching checkpoints supplies an independent
+  // reason to protect against a debit paired with a compensating load.
+  const discrepancies=[...report.discrepancies];
+  const flagged=new Set(discrepancies.map(g=>g.at));
+  for(const r of records)if(r.type==='bill_created'&&r.evidence_status==='confirmed'){
+   spend(checkpoints.size+records.length);
+   const at=observed(r);
+   if(records.some(q=>q.type==='bill_payment'&&isPosted(q)&&observed(q)>=at&&-q.amount_cents===r.amount_cents))continue;
+   for(const [key,span] of checkpoints)if(span.lo<at&&at<Date.parse(key)&&!flagged.has(key)){
+    discrepancies.push({type:'balance_gap',at:key,delta:0});flagged.add(key);break;
+   }
+  }
+  discrepancies.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  for(let i=discrepancies.length-1;i>=0;i--){
+   const g=discrepancies[i],span=checkpoints.get(g.at);
    if(!span)continue;
    if(span.hi+31*D<=now)break;
    if(g.type!=='balance_gap'){
@@ -1117,28 +1131,44 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
    spend(records.length+history.length);
    const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
    if(g.delta===-FEE&&same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
-   // A single payment, or a payment plus a compensating credit. Keep
-   // disjoint possible intervals. Neither explanation creates a posting.
    const debit=-g.delta-FEE;
    const single=debit>0&&debit<=100000?index.feasible(span,debit):[];
-   const maxCredit=g.delta+100000+FEE;
-   const minCredit=Math.max(policy.minimum_load_cents,g.delta+FEE+1);
    // Loads in the intersection of every possible rolling window constrain
    // all instants in this interval. A later snapshot covers only its own span.
    let room=Math.max(0,cap-sum(within(history,span.lo).filter(r=>r.lo>span.hi-31*D)));
    const covered=reload?.fresh&&reload.at>=span.hi&&reload.at-31*D<span.lo;
    if(covered&&cap-reload.remaining>=recorded)room=Math.min(room,cap-reload.remaining-recorded);
-   const credit=Math.min(room,maxCredit),principal=credit-g.delta-FEE;
-   const mixed=g.delta<0&&credit>=minCredit?index.feasible(span,principal):[];
-   // If the largest alternative fails, a smaller reload may still fit.
-   const smaller=g.delta<0&&credit>minCredit&&!mixed.length?index.feasible(span,minCredit-g.delta-FEE):[];
-   const parts=[...single,...mixed,...smaller];
-   const upper=mixed.length||smaller.length?principal:single.length?debit:0;
-   if(parts.length)possible.push({parts,amount:upper,count:1});
-   const load=Math.max(g.delta>0?Math.min(room,g.delta):0,mixed.length||smaller.length?credit:0);
+   // Solve delta = reload - principal - fees for bounded counts.
+   // Preserve disjoint time support. A multi-payment total is never
+   // tested as though it had to fit at one instant.
+   const capacity=index.capacity(span),alternatives=[];
+   let upper=0,count=0,load=Math.min(room,Math.max(0,g.delta));
+   const mixed=[],parts=[];
+   for(let n=1;n<=capacity.count;n++){
+    spend(1);
+    const fees=n*FEE;
+    const lo=Math.max(n,-g.delta-fees);
+    const hi=Math.min(n*100000,capacity.amount,room-g.delta-fees);
+    if(hi<lo)continue;
+    const minCredit=Math.max(policy.minimum_load_cents,g.delta+fees+lo);
+    const maxCredit=g.delta+fees+hi;
+    const pure=-g.delta-fees;
+    const noLoad=pure>=lo&&pure<=hi;
+    const paired=maxCredit>=minCredit;
+    if(!noLoad&&!paired)continue;
+    const minTotal=noLoad?pure:minCredit-g.delta-fees;
+    const intervals=index.feasible(span,Math.max(1,minTotal-(n-1)*100000));
+    if(!intervals.length)continue;
+    const ceiling=paired?hi:pure;
+    upper=Math.max(upper,ceiling);count=n;
+    if(paired){load=Math.max(load,maxCredit);mixed.push(...intervals)}
+    parts.push(...intervals);
+    alternatives.push({count:n,fees,principal:ceiling,noLoad,credit:paired?maxCredit:0,intervals});
+   }
+   if(parts.length)possible.push({parts,amount:upper,count});
    if(load>0)reloadMargins.push({...span,amount:load,confirmed:false,margin:true});
-   gaps.push({card:card.card_id,at:g.at,span,delta:g.delta,single,mixed,smaller,load,upper});
-   if(!covered&&load>0)checks.add('Verify remaining reload capacity after the balance gap');
+   gaps.push({card:card.card_id,at:g.at,span,delta:g.delta,single,mixed,alternatives,count,load,upper});
+   if(!covered&&load>0)reloadChecks.add('Verify remaining reload capacity after the balance gap');
    for(const w of LIMITS)if(parts.some(p=>p.hi+w.hours*H>now)){
     const b=live.bands.find(x=>x.fresh&&x.hours===w.hours&&x.lo<=span.lo&&x.hi>=span.hi);
     if(!b||b.count===null)checks.add('Verify '+w.hours+'h payment amount and count after the balance gap');
@@ -1159,7 +1189,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
   if(extra||more)events.push({kind:'uncertain',margin:true,onlyHours:w.hours,lo:latest,hi:latest,amount:extra,units:more});
   bounds.push({hours:w.hours,lower:base+amount.lower,upper:base+extra,countLower:units+count.lower,countUpper:units+more});
  }
- return {gaps,reloadMargins,reload,checks:[...checks],observations:[...observations.values()],bounds,
+ return {gaps,reloadMargins,reload,reloadChecks:[...reloadChecks],checks:[...checks,...reloadChecks],observations:[...observations.values()],bounds,
   anchorCount:anchors.length,anchorFloor:floor,conflict:index.conflict||[...checks].some(c=>/conflict|against confirmed/.test(c)),index};
 }
 
@@ -1185,7 +1215,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    const lo=Math.max(now,observed(p)),hi=now+policy.projection.horizon_days*D;
    const intervals=safety.index.feasible({lo,hi},p.amount_cents);
    const residuals=safety.gaps.filter(g=>g.card===p.card_id&&g.span.hi>=observed(p)&&
-    (g.single.length&&-g.delta-FEE===p.amount_cents||g.mixed.length&&p.amount_cents<=g.upper)).map(g=>g.at);
+    (g.single.length&&-g.delta-FEE===p.amount_cents||g.alternatives.some(a=>p.amount_cents<=a.principal-(a.count-1)))).map(g=>g.at);
    spend(safety.gaps.length);
    return {fingerprint:p.fingerprint,principal:p.amount_cents,intervals,residuals};
   });

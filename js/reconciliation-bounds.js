@@ -48,7 +48,21 @@ export function anchorIndex(anchors,windows,spend){
   }
   return parts;
  }
- return {conflict,feasible};
+ // A gap can cross several daily limits. Tile it independently for each
+ // window. Only exact anchors in the same tile consume guaranteed room.
+ // The intersection is an outer bound, never an execution witness.
+ function capacity(span){
+  let amount=Infinity,count=Infinity;
+  for(const w of windows){
+   const size=w.hours*H,tiles=Math.floor((span.hi-span.lo)/size)+1;
+   spend(newest.length+1);
+   const inside=newest.filter(a=>a.lo===a.hi&&contains(span,a));
+   amount=Math.min(amount,tiles*w.amount-total(inside,'amount'));
+   count=Math.min(count,tiles*w.count-inside.length);
+  }
+  return {amount:Math.max(0,amount),count:Math.max(0,count)};
+ }
+ return {conflict,feasible,capacity};
 }
 
 // Measure only unexplained usage at each reading's own timestamp. Compare
