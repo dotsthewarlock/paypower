@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {forwardSchedulingEvents,createForwardSchedulingEvaluation,D,H} from '../js/engine.js';
-import {forwardSchedulingForecast} from '../js/decisions.js';
+import {forwardSchedulingForecast,horizonCovered} from '../js/decisions.js';
 import {billPayPreview} from '../js/views.js';
 import {defaults} from '../js/settings-model.js';
 const t=s=>Date.parse(s+'Z'),N=t('2026-12-14T15:00:00'),P=100000,F=195,iso=x=>new Date(x).toISOString();
@@ -70,7 +70,7 @@ test('U11 U17 expired history does not change the funded prefix',()=>{
  const b=f(state([post(A,N-111*D),post(A,N-101*D),...s.records]));
  assert.deepEqual(a.nextThree,b.nextThree);assert.deepEqual(a.verification,b.verification);
 });
-test('J16 U12 bounded work failure suppresses conditional and approved amounts',()=>{
+test('K16 J16 U12 bounded work failure suppresses conditional and approved amounts',()=>{
  const d=f(state([...alpha,...Array.from({length:360},(_,i)=>r(A,'maintenance_fee',-100,N-(361-i)*60000,500000-200*i))]));
  assert.ok(d.reconciliation.budgetFallback);assert.equal(d.conditional,null);assert.equal(d.totals31.principal,null);
 });
@@ -134,7 +134,7 @@ test('J01 J02 aggregate principal is time constrained',()=>{
  assert.equal(short.recommendation.at,null);assert.equal(short.totals31.principal,null);
  assert.ok(!model(state(gapRows(-200390,H))).safety.gaps[0].alternatives.some(x=>x.count===2&&x.noLoad));
 });
-test('J03 positive residual admits interior paired activity even when net cash is identical',()=>{
+test('K04 J03 positive residual admits interior paired activity even when net cash is identical',()=>{
  const s=state(gapRows(50000,H)),e=model(s),g=e.safety.gaps[0];
  assert.ok(g.alternatives.some(x=>x.count===1&&x.credit>=100000&&x.principal>=49805));
  assert.notEqual(f(s).prefixStatus[0],'Eligible');assert.equal(f(s).totals31.principal,null);
@@ -151,7 +151,7 @@ test('J05 J06 bounded shared monthly exposure across anchored gaps',()=>{
  assert.equal(e.safety.bounds.find(b=>b.hours===720).upper,500000);
  assert.equal(e.events.filter(x=>x.kind==='posted').length,4);
 });
-test('J07 coupled releases cannot be assumed together',()=>{
+test('K10 J07 coupled releases cannot be assumed together',()=>{
  const d=f(state([load(A,2,160000),creation(A,N-H),creation(A,N-H/2)]));
  assert.equal(d.conditional,null);assert.equal(d.exposure.reserve,P+F);
 });
@@ -164,7 +164,7 @@ test('J09 invariant immediate partial keeps the full uncertain reserve',()=>{
  assert.deepEqual(small.prefixStatus,['Eligible','Eligible','Eligible']);
  assert.equal(small.exposure.reserve,20195);assert.equal(small.totals31.principal,null);
 });
-test('J14 J15 precise historical balances remain isolated under reordered input',()=>{
+test('K15 J14 J15 precise historical balances remain isolated under reordered input',()=>{
  const rows=[r(A,'reload',50000,N-3*D,52950),r(A,'maintenance_fee',-100,N-D,102850),
   r(B,'reload',50000,N-8*D,283677),r(B,'maintenance_fee',-100,N-4*D,183382)];
  for(const [c,value,delta] of [[A,102850,50000],[B,183382,-100195]]){
@@ -175,7 +175,7 @@ test('J14 J15 precise historical balances remain isolated under reordered input'
  }
 });
 
-test('J10 equal endpoint decisions do not certify an intermediate paired movement',()=>{
+test('K11 J10 equal endpoint decisions do not certify an intermediate paired movement',()=>{
  // Same closing cash. No pair and a larger expired daily pair permit
  // immediate payment. A smaller recent pair still occupies the daily limit.
  const rows=gapRows(50000,4*D);
@@ -185,4 +185,56 @@ test('J10 equal endpoint decisions do not certify an intermediate paired movemen
  const large=replay(80000,N-2*D),middle=replay(49805,N-3*H);
  assert.equal(none.recommendation.at,N);assert.equal(large.recommendation.at,N);
  assert.ok(middle.recommendation.at>N);assert.notEqual(f(state(rows)).prefixStatus[0],'Eligible');
+});
+
+test('K01 K02 individual support cannot pack two full payments into 18h',()=>{
+ const has=hours=>{
+  const rows=gapRows(-200390,hours*H);
+  const g=model(state([...rows,post(A,N-(hours+13)*H)])).safety.gaps[0];
+  return g.alternatives.some(a=>a.count===2&&a.noLoad);
+ };
+ // Weekly capacity must also admit both. A smaller anchor blocks a full
+ // payment for 24h without exhausting the weekly limit.
+ const check=hours=>model(state([...gapRows(-200390,hours*H),r(A,'bill_payment',-50000,N-(hours+13)*H)])).safety.gaps[0].alternatives.some(a=>a.count===2&&a.noLoad);
+ assert.equal(has(30),false);assert.equal(check(30),false);assert.equal(check(38),true);
+});
+test('K03 shared bounds respect every count and amount ceiling',()=>{
+ const e=model(state([...gapRows(-200390),post(A,N-6*D)]));
+ for(const [i,b] of e.safety.bounds.entries()){
+  assert.ok(b.upper<=[100000,250000,500000][i]);assert.ok(b.countUpper<=[5,10,15][i]);
+ }
+});
+test('K05 K06 only the owner of a posting can clear offset screening',()=>{
+ const p=creation(A,N-4*D),q=creation(A,N-3*D),x=post(A,N-H,299705);
+ const e=model(state([load(A,6,400000),p,q,r(A,'maintenance_fee',-100,N-D,399900),x,fee(A,1/24,299705)],[A],[],
+ [{pending_fingerprint:p.fingerprint,posted_fingerprint:x.fingerprint,status:'matched',resolved_at:iso(N-1000)}]));
+ assert.equal(e.reconciliation.matches.length,1);assert.ok(e.safety.gaps.some(g=>g.delta===0));
+});
+const optional=()=>[load(A,6,null),r(A,'bill_created',20000,N-4*D),r(A,'maintenance_fee',-100,N-H,149900)];
+const partial=(s,amount)=>forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,amount});
+test('K07 fresh zero usage does not invalidate an immediate independent payment',()=>{
+ const s=state(optional());s.limitObservations=[{account:A.account_id,window:'24',remaining:P,count:5,observed_at:iso(N-1000),basis:'issuer_remaining'}];
+ assert.equal(partial(s,50000).proof[0].status,'Eligible');
+});
+test('K08 scheduled cash remains reserved while surplus funds an action',()=>{
+ const s=state([load(A,0.1,350000)],[A],[inventory(A,N-H,[{day:'2026-12-15',amount_cents:20000}])]);
+ const d=partial(s,50000);assert.equal(d.knownReserve,20195);assert.equal(d.prefixStatus[0],'Eligible');
+});
+test('K09 multiple independently funded elapsed notices admit a conditional lapse',()=>{
+ const d=f(state([load(A,12,350000),creation(A,N-10*D),creation(A,N-7*D)]));
+ assert.ok(d.conditional?.payments.length);assert.equal(d.exposure.reserve,2*(P+F));assert.equal(d.totals31.principal,null);
+});
+test('K12 preserve two independent payments when the third needs uncertain funding',()=>{
+ const rows=optional();rows[2].reported_balance_cents=110000;const d=partial(state(rows),40000);
+ assert.equal(d.totals31.minimum,80000);assert.equal(d.totals31.principal,null);
+});
+test('K13 partial replay cannot certify a nonzero total beyond the failure',()=>{
+ const rows=[{at:iso(N),funded:true},{at:iso(N+8*D),funded:false}];
+ const plan={rows,projected:rows,schedule:{dates:rows},fundedComplete:false};
+ assert.equal(horizonCovered(plan,N+7*D),true);assert.equal(horizonCovered(plan,N+8*D),false);
+});
+test('K14 continue through the display cap and respect shortened horizons',()=>{
+ const s=state([load(A,0.1,500000)]),d=partial(s,10000);
+ assert.ok(d.totals31.funded>7);assert.equal(d.nextThree.length,3);
+ assert.equal(forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,horizonDays:7}).totals31.principal,null);
 });

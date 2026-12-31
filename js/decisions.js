@@ -62,7 +62,7 @@ function nextHybridOvernight(events,from,amount,horizon){
  if(lower.at===null)return {at:null,limiters:lower.limiters};
  return nextOvernight(events,Math.max(midnight,localMidnight(dayKey(lower.at))),amount,horizon);
 }
-export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='immediate'){
+export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='immediate',through=null){
   const maxDays=mode==='immediate'?30:DURABLE_POLICY.projection.horizon_days;
   if(horizon<now||horizon>now+maxDays*D)throw Error('Payment horizon exceeds modeled bound');
   if(!['immediate','midnight','hybrid'].includes(mode))throw Error('Invalid payment mode');
@@ -74,8 +74,10 @@ export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='
     dates.push({at:new Date(first.at).toISOString(),amount,fee:FEE,kind:'projection',limiters:first.limiters});
     fixed.push({lo:first.at,hi:first.at,date:null,amount,kind:'projection'});
     let start=first.at+1;
-    for(let i=1;i<DURABLE_POLICY.projection.overnight_count;i++){
-     const n=nextHybridOvernight(fixed,start,amount,horizon);if(n.at===null)break;
+    for(let i=1;i<(through===null?DURABLE_POLICY.projection.overnight_count:32);i++){
+     const end=i<DURABLE_POLICY.projection.overnight_count?horizon:Math.min(through,horizon);
+     if(start>end)break;
+     const n=nextHybridOvernight(fixed,start,amount,end);if(n.at===null)break;
      dates.push({at:new Date(n.at).toISOString(),earliest:new Date(n.lo).toISOString(),latest:new Date(n.hi).toISOString(),amount,fee:FEE,kind:'projection',limiters:n.limiters});
      fixed.push({lo:n.lo,hi:n.hi,date:null,amount,kind:'projection'});start=n.at+1;
     }
@@ -615,7 +617,7 @@ function prospectiveSchedule(events,commitments,now,amount,end,mode,notBefore=no
  const start=Math.max(now,notBefore,...commitments.map(c=>Date.parse(c.latest??c.at)+1));
  const windows=paymentProgress(events,now).map(w=>({...w,remaining:positive(w.cap-w.used),remainingCount:positive(w.countCap-w.count)}));
  if(start>end)return {dates:[],first:{at:null,release:start,limiters:[]},windows,fixedConflict:false};
- const s=paymentSchedule(events,start,amount,end,mode);s.windows=windows;
+ const s=paymentSchedule(events,start,amount,end,mode,now+31*D);s.windows=windows;
  for(const row of s.dates)if(row.earliest)row.preferredAt=new Date(localMidnight(dayKey(Date.parse(row.at)))+95*60000).toISOString();
  s.overnight=nextOvernight(events,Math.max(now+1,start),amount,end);return s;
 }
@@ -644,13 +646,13 @@ export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount
 // and count occupying every intersecting window. Cash ownership stays
 // exclusive. Removing any of those restrictions cannot advance these dates.
 function reservedPrefix(e,d,now){
- if(!e.obligations.length||e.commitments.length||e.attemptEvents.length||
-    e.safety.checks.length||e.safety.observations.length||d.refreshRecommended||
-    e.safety.gaps.length||d.exposure.lower!==d.exposure.upper)return 0;
+ if(!e.obligations.length||e.commitments.some(c=>!c.snapshot)||e.attemptEvents.length||
+    e.safety.checks.some(c=>!e.safety.reloadChecks.includes(c))||d.refreshRecommended||
+    d.exposure.lower!==d.exposure.upper||e.events.some(x=>x.margin))return 0;
  const members=e.obligations.flatMap(g=>g.members);
  if(!members.length||members.length>15)return 0;
  const fixed=[...e.events,...members.map(m=>({lo:now,hi:now+31*D,amount:m.principal,kind:'uncertain'}))];
- let cash=d.exposure.lower-d.exposure.reserve,n=0;
+ let cash=d.exposure.lower-d.exposure.reserve-d.exposure.knownReserve,n=0;
  for(const r of d.schedule.dates.slice(0,3)){
   const slot={lo:Date.parse(r.earliest??r.at),hi:Date.parse(r.latest??r.at),amount:r.amount};
   cash-=r.amount+r.fee;
@@ -660,18 +662,20 @@ function reservedPrefix(e,d,now){
  return n;
 }
 
-// Construct one concrete history, never a cartesian product of favourable
-// limits. Only an optional, unlinked creation may lapse in this witness.
-// Unsupported combinations remain unknown. No derived rows are persisted.
+// Replay only independently optional notices. An aggregate funding
+// cap, a contested match or stale inventory cannot witness joint lapse.
 function lapseWitness(e,d,cardId,now){
- if(e.obligations.length!==1||e.obligations[0].members.length!==1||
-    e.uncertain[0]?.record.type!=='bill_created'||e.uncertain[0].record.scheduled_at||
-    e.commitments.length||e.inventory.length||e.attemptEvents.length||
-    e.safety.observations.length||d.exposure.lower!==d.exposure.upper||
-    e.safety.unsupported||e.safety.gaps.length>2||e.safety.gaps.some(g=>g.card!==cardId)||
-    e.reconciliation.groups.some(g=>g.contradicted||g.aggregateSettlement))return null;
+ const ids=new Set(e.obligations.flatMap(g=>g.members.map(m=>m.fingerprint)));
+ const notices=e.rows.filter(r=>ids.has(r.fingerprint));
+ if(!ids.size||ids.size>15||notices.length!==ids.size||
+    notices.some(r=>r.type!=='bill_created'||r.scheduled_at||r.evidence_status!=='confirmed')||
+    e.inventory.some(i=>!i.current)||e.attemptEvents.length||
+    e.commitments.some(c=>!c.snapshot||c.card_id!==cardId)||
+    d.exposure.lower!==d.exposure.upper||e.safety.unsupported||
+    e.safety.gaps.length>15||e.safety.gaps.some(g=>g.card!==cardId)||
+    e.reconciliation.groups.some(g=>g.contradicted||g.aggregateSettlement||g.upper<g.total))return null;
  const events=e.events.filter(x=>!x.margin),reloadMargins=[],assumptions=[];
- if(events.some(x=>x.kind!=='posted'||x.lo!==x.hi))return null;
+ if(events.some(x=>x.kind!=='pending'&&(x.kind!=='posted'||x.lo!==x.hi)))return null;
  const positiveLoads=e.rows.filter(r=>r.type==='reload'&&r.amount_cents>0);
  let gross=sum(positiveLoads,r=>r.amount_cents);
  for(const g of e.safety.gaps){
@@ -686,13 +690,49 @@ function lapseWitness(e,d,cardId,now){
    reloadMargins.push({lo:time,hi:time,amount:g.delta,confirmed:false});
    assumptions.push('unreported reload of $'+(g.delta/100).toFixed(2));
   }else{
-   const x={lo:time,hi:time,amount:-g.delta-FEE,kind:'uncertain'};
-   if(!g.single.some(p=>p.lo<=time&&time<=p.hi)||!intervalEligibility(events,x).safe)return null;
-   events.push(x);assumptions.push('prior payment of $'+(x.amount/100).toFixed(2)+' plus fee');
+   // Construct a bounded debit-only witness. Failure is inconclusive.
+   let found=false;
+   for(const a of g.alternatives.filter(a=>a.noLoad&&a.count<=15)){
+    let left=-g.delta-a.fees,t=time;
+    const trial=[];
+    for(let i=0;i<a.count;i++){
+     const amount=Math.ceil(left/(a.count-i));
+     const slot=nextPayment([...events,...trial],t,amount,Math.min(t+30*D,Date.parse(g.at)-1));
+     if(slot.at===null||slot.at>=Date.parse(g.at))break;
+     t=slot.at;
+     const x={lo:t,hi:t,amount,kind:'uncertain'};
+     if(!intervalEligibility([...events,...trial],x).safe)break;
+     trial.push(x);left-=amount;
+    }
+    if(!left){events.push(...trial);assumptions.push(trial.length+' prior payment(s) including fees of $'+(-g.delta/100).toFixed(2)+' total');found=true;break}
+   }
+   if(!found)return null;
+  }
+ }
+ // Every observation must agree at its own timestamp. No unlocated
+ // usage can be silently removed from the replay.
+ for(const o of e.safety.observations){
+  if(!o.fresh)return null;
+  if(o.window==='reload'){
+   const loads=reloadEvents(e.sourceState,e.accountScope,{reloadMargins},e.rows);
+   if(loadUsage(loads,o.at).rolling!==RELOAD_CAP-o.remaining)return null;
+  }else{
+   const w=paymentProgress(events,o.at).find(w=>w.hours===Number(o.window));
+   if(!w||w.cap-w.used!==o.remaining||o.count!==null&&w.countCap-w.count!==o.count)return null;
   }
  }
  return {...e,sourceState:e.sourceState,events,safety:{...e.safety,reloadMargins},
   assumptions,uncertain:[],recentUncertain:[],obligations:[]};
+}
+
+// Completeness belongs to a horizon, not to the whole 90-day replay.
+export function horizonCovered(plan,end){
+ const inside=r=>Date.parse(r.at)<=end;
+ const cap=plan.mode==='midnight'?DURABLE_POLICY.projection.overnight_count:plan.mode==='immediate'?30:32;
+ if(plan.schedule.fixedConflict||plan.schedule.dates.filter(inside).length>=cap)return false;
+ if(plan.rows.some(r=>inside(r)&&!r.funded))return false;
+ if(!plan.fundedComplete&&!plan.rows.some(r=>!inside(r)&&!r.funded))return false;
+ return plan.schedule.dates.filter(inside).length===plan.projected.filter(inside).length;
 }
 
 export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),evaluation=createForwardSchedulingEvaluation(state,now),...options}={}){
@@ -732,7 +772,7 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
    d.conditional={assumption:'If no additional payments are outstanding and the modeled balance and limits still hold'+(scenario.assumptions.length?' assuming '+scenario.assumptions.join(' and '):''),
     payments:next.map(r=>({at:r.at,earliest:r.earliest,latest:r.latest,amount:r.amount,fee:r.fee,
       reloads:plan.loads.filter(l=>l.deadline===r.at&&l.paymentKind!=='commitment').map(l=>({at:l.at,amount:l.amount,fee:l.fee}))})),
-    principal:sum(funded,r=>r.amount)};
+    principal:horizonCovered(plan,now+31*D)&&(options.horizonDays??90)>=31?sum(funded,r=>r.amount):null};
   }
  }
  // The conservative schedule covers the whole prefix. A lower-usage replay
@@ -785,17 +825,7 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  const unknown=!!(hard||unresolved||d.exposure.reason||d.exposure.lower===null||options.balanceOverride!=null);
  const status=checks.length||unknown?'Verify first':d.recommendation.at===null?'Blocked':'Eligible';
  d.verification={status,checks:[...new Set(checks)]};
- const total=days=>{
-  const rows=d.projected.filter(r=>Date.parse(r.at)<=now+days*D);
-  const funded=rows.filter(r=>r.funded);
-  const principal=sum(funded,r=>r.amount);
-  const ambiguous=checks.length||cashRange||e.events.some(x=>x.margin)||e.safety.reloadMargins.length||
-    e.safety.observations.some(o=>funded.some(r=>Date.parse(r.at)>=o.at+LIMIT_FRESH_MS));
-  const incomplete=unknown||ambiguous||days>(options.horizonDays??DURABLE_POLICY.projection.horizon_days)||
-   (!principal&&(checks.length||!d.fundedComplete||d.schedule.fixedConflict));
-  return {principal:incomplete?null:principal,opportunities:rows.length,funded:incomplete?null:funded.length};
- };
- d.totals7={...d.totals7,...total(7)};d.totals30={...d.totals30,...total(30)};d.totals31=total(31);
+
  d.outlook=unknown?(d.conditional?'Conditional':'Unknown'):status==='Eligible'?'Ready':status;
  d.nextThree=prefix;
  d.prefixStatus=prefix.map((r,i)=>{
@@ -804,6 +834,19 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
   const material=d.verification.checks.some(c=>needsLoad||!laterOnly.has(c));
   return material||unknown&&!independent?'Verify first':'Eligible';
  });
+ d.proof=prefix.map((r,i)=>({at:r.at,status:d.prefixStatus[i],cashOnly:!prefix.slice(0,i+1).some(x=>x.standard_reload_count),
+  checks:d.prefixStatus[i]==='Eligible'?[]:d.verification.checks.filter(c=>!laterOnly.has(c)||prefix.slice(0,i+1).some(x=>x.standard_reload_count))}));
+ const total=days=>{
+  const end=now+days*D,rows=d.projected.filter(r=>Date.parse(r.at)<=end);
+  const proven=prefix.slice(0,d.prefixStatus.indexOf('Verify first')<0?prefix.length:d.prefixStatus.indexOf('Verify first')).filter(r=>Date.parse(r.at)<=end);
+  const minimum=proven.length?sum(proven,r=>r.amount):null;
+  const exact=!unknown&&!checks.length&&!cashRange&&!e.events.some(x=>x.margin)&&!e.safety.reloadMargins.length&&
+    days<=(options.horizonDays??DURABLE_POLICY.projection.horizon_days)&&horizonCovered(d,end)&&
+    !e.safety.observations.some(o=>rows.some(r=>Date.parse(r.at)>=o.at+LIMIT_FRESH_MS));
+  return {principal:exact?sum(rows,r=>r.amount):null,opportunities:rows.length,funded:exact?rows.length:null,
+   minimum,confidence:exact?'complete':minimum!==null?'minimum':'unknown'};
+ };
+ d.totals7={...d.totals7,...total(7)};d.totals30={...d.totals30,...total(30)};d.totals31=total(31);
  d.verification.next=d.prefixStatus[0]??status;
  d.verification.laterChecks=checks.filter(c=>laterOnly.has(c));
  if(d.verification.next==='Eligible'&&status==='Verify first')d.outlook='Ready now';

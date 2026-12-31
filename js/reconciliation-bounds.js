@@ -62,7 +62,25 @@ export function anchorIndex(anchors,windows,spend){
   }
   return {amount:Math.max(0,amount),count:Math.max(0,count)};
  }
- return {conflict,feasible,capacity};
+ // Necessary separation for large members. Greedy earliest placement
+ // over disjoint intervals maximizes the number of separated slots.
+ function fits(parts,n,minimum){
+  for(const w of windows){
+   const k=Math.min(w.count,Math.floor(w.amount/minimum));
+   if(!k)return false;
+   if(n<=k)continue;
+   const times=[];let i=0;
+   for(let j=0;j<n;j++){
+    spend(1);
+    const floor=j<k?-Infinity:times[j-k]+w.hours*H;
+    while(i<parts.length&&parts[i].hi<floor){spend(1);i++}
+    if(i===parts.length)return false;
+    times.push(Math.max(floor,parts[i].lo));
+   }
+  }
+  return true;
+ }
+ return {conflict,feasible,capacity,fits};
 }
 
 // Measure only unexplained usage at each reading's own timestamp. Compare

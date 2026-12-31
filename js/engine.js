@@ -1002,7 +1002,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.3.1-joint.1';
+export const FORWARD_SCHEDULING_REVISION='1.3.2-proof.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1052,7 +1052,7 @@ export function checkpointOverlap(records,report,through){
  return {debit,credit,hi};
 }
 
-function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
+function reconcileBackward(state,account,cards,rows,events,now,spend,reports,settled){
  const reloadChecks=new Set(),checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
  for(const x of [...(state.limitObservations??[])].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)||a.remaining-b.remaining||((a.count??-1)-(b.count??-1)))){
   if(x.account!==account)continue;
@@ -1114,7 +1114,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
   for(const r of rows)if(r.card_id===card.card_id&&r.type==='bill_created'&&r.evidence_status==='confirmed'){
    spend(checkpoints.size+records.length);
    const at=observed(r);
-   if(records.some(q=>q.type==='bill_payment'&&isPosted(q)&&observed(q)>=at&&-q.amount_cents===r.amount_cents))continue;
+   if(settled.has(r.fingerprint))continue;
    for(const [key,span] of checkpoints)if(span.lo<at&&at<Date.parse(key)&&!flagged.has(key)){
     // A future inferred schedule cannot explain an earlier checkpoint.
     // Check its first eligible overnight against all confirmed anchors.
@@ -1165,8 +1165,9 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports){
     const paired=maxCredit>=minCredit;
     if(!noLoad&&!paired)continue;
     const minTotal=noLoad?pure:minCredit-g.delta-fees;
-    const intervals=index.feasible(span,Math.max(1,minTotal-(n-1)*100000));
-    if(!intervals.length)continue;
+    const minimum=Math.max(1,minTotal-(n-1)*100000);
+    const intervals=index.feasible(span,minimum);
+    if(!intervals.length||!index.fits(intervals,n,minimum))continue;
     const ceiling=paired?hi:pure;
     upper=Math.max(upper,ceiling);count=n;
     if(paired){load=Math.max(load,maxCredit);mixed.push(...intervals)}
@@ -1222,8 +1223,10 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  const budget={transitions:0},spend=n=>{budget.transitions+=n;if(budget.transitions>FORWARD_MODEL.budget.transition_evaluations_per_account)throw RECONCILIATION_BUDGET};
  const entry=(record,status,forecast=null,resolutionReason='',extra={})=>({record,status,forecast,resolutionReason,confidence:'model',resolutionConfidence:'uncertain',possible:[],admissible:[],...extra});
  let safety;
+ const deferred=[];
  const reserve=(e,cents=e.record.amount_cents+FEE,members=[e.record])=>{
   if(!cents)return;
+  if(!safety){deferred.push([e,cents,members]);return}
   const possible=members.map(p=>{
    const lo=Math.max(now,observed(p)),hi=now+policy.projection.horizon_days*D;
    const intervals=safety.index.feasible({lo,hi},p.amount_cents);
@@ -1263,7 +1266,7 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
  if(all.some(r=>isMoney(r)&&observed(r)>now)||cards.some(c=>c.status_effective_at&&Date.parse(c.status_effective_at)>now))warnings.push('Future-dated posted payment or lifecycle evidence');
  for(const r of rows.filter(r=>r.type==='bill_payment'&&!isPosted(r)))if(paymentExpiry(paymentInterval(r.occurred_at,r.timestamp_precision),policyLimits(policy).at(-1))>now)warnings.push('Uncertain payment evidence');
  try{
-  safety=reconcileBackward(state,account,cards,rows,events,now,spend,reports);
+
   // Explicit decisions have priority and claim a posted debit at most once.
   const closed=new Set();
   for(const p of plans){const m=manual.get(p.fingerprint);if(!m)continue;
@@ -1342,6 +1345,10 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
    if(f.hi<now){const e=entry(p,'awaiting_capture',f,'Elapsed explicit schedule; outcome or inventory required');entries.push(e);reserve(e);}
    else {entries.push(entry(p,'pending',f,'Explicit plan, not issuer-confirmed unless inventoried'));commit(p,f);}
   }
+  // Only a uniquely owned posting can exclude a creation from offset screening.
+  const settled=new Set(entries.filter(x=>x.match?.posted_fingerprint&&usedPosts.has(x.match.posted_fingerprint)).map(x=>x.record.fingerprint));
+  safety=reconcileBackward(state,account,cards,rows,events,now,spend,reports,settled);
+  for(const args of deferred)reserve(...args);
   for(const [card,group] of inferred){
    const {upper:fundedCap,total,contradicted}=fundedCreationUpper(group,(p,cash)=>{
     if(cash===null)return null;

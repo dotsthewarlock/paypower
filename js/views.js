@@ -362,7 +362,7 @@ const isoDay=n=>new Date(n*86400000).toISOString().slice(0,10);
 // Fixed ET window: first unassigned planned reload day + two days is the anchor.
 // Its inclusive +/-2 calendar-day window cannot chain or overlap the next batch.
 export function reloadBatches(plans){
- return clusterReloads(plans.flatMap(({profile:p,data:d})=>d&&d.recommendation.at!==null?d.recommendation.loads.map(l=>({...l,profile:p.label,profileId:p.id,day:dayNumber(l.at)})):[]));
+ return clusterReloads(plans.flatMap(({profile:p,data:d})=>d&&d.recommendation.at!==null&&(!d.proof||d.proof[0]?.status==='Eligible')?d.recommendation.loads.map(l=>({...l,profile:p.label,profileId:p.id,day:dayNumber(l.at)})):[]));
 }
 export function clusterReloads(entries){
  entries=entries.map(l=>({...l,day:dayNumber(l.at)}));
@@ -580,7 +580,7 @@ function recommendationBlock(item,p,d,go,dashboardNow=null){
  item.append(box);
 }
 function batchSummary(plans){
- const item=card('Consolidated minimum-required reloads'),batches=reloadBatches(plans),blocked=plans.filter(x=>x.data&&x.data.recommendation.at===null).length;
+ const item=card('Consolidated minimum-required reloads'),batches=reloadBatches(plans),blocked=plans.filter(x=>x.data&&(x.data.recommendation.at===null||x.data.proof&&x.data.proof[0]?.status!=='Eligible')).length;
  item.classList.add('reload-batches');
  for(const {profile,data} of plans)if(data?.verification?.status==='Verify first')item.append(node('p',profile.label+' · Verify first. Reload totals are conditional.','caution-text'));
  item.append(node('p','Grouped by planned ET reload date · display only; retain each original reload time and funding deadline.','muted'));
@@ -674,7 +674,7 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
     detail.append(row('Issuer report',date(d.report.as_of)),row('Rolling reloads',money(c.rolling)),row('Assumed rolling headroom',money(c.rollingRoom)),row('Month-end reset (ET)',date(c.reset)),row('Potential whole loads',c.available===null?'Unknown':String(Math.floor(c.available/50000))));
     if(c.reason)detail.append(node('p',c.reason,'warn'));
     detail.append(node('p','Capacity includes planned funding and assumes modeled debits. Restrictions may include rolling, daily, balance and whole-load constraints.','muted'));
-    detail.append(node('h4','Recommended funding · next unscheduled payment'));
+    detail.append(node('h4',d.proof&&d.proof[0]?.status!=='Eligible'?'Verify before funding':'Recommended funding · next unscheduled payment'));
     for(const l of d.recommendation.loads)detail.append(row(date(l.at)+' → '+date(l.deadline),l.count+' × $500'));
     detail.append(node('h4','Hypothetical scenario reloads'));
     for(const l of d.loads){detail.append(row(date(l.at)+' → '+date(l.deadline),l.count+' × $500'));combined.push({...l,profile:p.label})}
@@ -866,7 +866,7 @@ function conditionalPlan(root,d){
   const amount=payment.reloads.reduce((n,l)=>n+l.amount,0);
   group.append(row(shortDate(Date.parse(payment.at))+' · '+money(payment.amount),amount?'Reload '+money(amount):'No reload'));
  }
- group.append(node('p','Modeled principal · '+money(plan.principal),'muted'));
+ group.append(node('p',plan.principal===null?'Conditional total unknown':'Modeled principal · '+money(plan.principal),'muted'));
  root.append(group);
 }
 function safetyNotice(root,d){
@@ -894,7 +894,7 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  const failed=d.exposure.provenance.modeledOutcomes.filter(x=>x.status==='modeled_nsf').length;
  if(failed)summary.append(node('p',failed+' modeled terminal failure(s) · insufficient modeled cash','caution-text'));
  conditionalPlan(summary,d);
- if(d.nextThree)summary.append(node('p',d.totals31.principal===null?'Funded principal unknown · next 31 days':'Next 31 days · '+money(d.totals31.principal)+' modeled funded principal','muted'));
+ if(d.nextThree)summary.append(node('p',d.totals31.principal===null?(d.totals31.minimum?'Next 31 days · at least '+money(d.totals31.minimum)+' modeled · total unknown':'Funded principal unknown · next 31 days'):'Next 31 days · '+money(d.totals31.principal)+' modeled funded principal','muted'));
  if(d.balanceAsOf&&d.balanceAsOf!==d.capture?.observed_through)summary.append(node('p','Balance reported '+date(d.balanceAsOf),'muted'));
  summary.append(node('p','Records through '+(d.capture?.observed_through?date(d.capture.observed_through):'unknown')+' · modeled, verify before paying','muted'));
  const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Next limit-eligible overnight',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));summary.append(detail);
