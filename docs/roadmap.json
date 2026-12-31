@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
   "project": "PayPower RWA",
-  "current_release": "1.1.1",
-  "candidate": "1.2.1",
+  "current_release": "1.2.1",
+  "candidate": "1.3.0",
   "authority": "Current roadmap only; historical records are indexed in docs/history.md. Roadmap never grants execution authority.",
   "persistence": {
     "technology": "localStorage",
@@ -18,8 +18,8 @@
     "ai_first": "P0",
     "architecture": "docs/architecture.md",
     "context_entry": "AGENTS.md",
-    "checkpoint": "docs/v111-checkpoint.md",
-    "candidate_checkpoint": "docs/v121-checkpoint.md",
+    "checkpoint": "docs/v121-checkpoint.md",
+    "candidate_checkpoint": "docs/v130-checkpoint.md",
     "foundation_spec": "docs/v100-spec.md"
   },
   "evidence_first_v100": {
@@ -139,14 +139,13 @@
     "companion_implementation_and_permissions": "separate authorization",
     "automatic_sync": "hold",
     "container_security": "hold",
-    "publication": "v1.1.1 authorization consumed; later release requires separate scope and authority"
+    "publication": "v1.2.1 authorization consumed. v1.3.0 publication held."
   },
   "historical_roadmap": "https://github.com/dotsthewarlock/paypower/blob/2e4476b7e2374d28ce26730cdd9257fa65a215b3/docs/roadmap.json",
   "next": {
-    "milestone": "Core G7 native accuracy / independent R7 G8 pilot",
-    "action": "EVAL",
-    "authorization": "read-only until separate explicit GO; no owner-local QA",
-    "core_dependency": false
+    "milestone": "Unified reconciliation and forecasting v1.3.0",
+    "action": "Hosted candidate validation only",
+    "checkpoint": "docs/v130-checkpoint.md"
   },
   "onboarding_v101": {
     "version": "1.0.1",
@@ -368,6 +367,30 @@
       "pages_commit": "781ebda8958abb0272e345fd49703f218d28e946",
       "source_tree": "1927c6d732f7e6415966e20ee16ade8cab062456",
       "pages_tree": "d3a39590cf084e21f4bcd1ead440fffaf9ed9806"
+    }
+  },
+  "reconciliation_v121": {
+    "version": "1.2.1",
+    "published": true,
+    "status": "published_live_verified",
+    "checkpoint": "docs/v121-checkpoint.md",
+    "candidate_runtime": "4a5609ed3df9af0127aa26d1253c6d7e6ae56027",
+    "pages_commit": "eb8c5eca2af44c240f22bdc70634c0b26155ba94",
+    "acceptance_run": 52672196423,
+    "regression_tests": 313,
+    "runtime_artifact": 18207982339,
+    "runtime_zip_sha256": "835304c4d1f720b8357cbbb82114e3abb996bc6c201ca45fa893e2f879c6ce77",
+    "pages_deployment_run": 52838718371,
+    "live_verification_run": 52838731172,
+    "live_public_assets_verified": 32,
+    "open_gates": [
+      "G7"
+    ],
+    "rollback": {
+      "source_branch": "rollback/paypower-v121-source",
+      "pages_branch": "rollback/paypower-v121-pages",
+      "source_commit": "0b24a5ae6dc92cc71ea9117341090720997dc117",
+      "pages_commit": "0c50433b7c202d1abd731df2abd704bd3af635f1"
     }
   }
 }

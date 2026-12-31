@@ -55,3 +55,6 @@ Typed issuer-limit streams use the workspace graph and projection. engine.js own
 
 ## v1.2.1 reconciliation safety
 js/reconciliation-bounds.js provides pure interval sweeps and bounded cross-window calculations. engine.js supplies scoped anchors, cash checkpoints and the existing work budget. decisions.js compares funded prefixes and keeps the conservative plan. views.js presents verification per action. See v121-checkpoint.md.
+
+## v1.3.0 unified evaluation
+The normalized projection enters js/engine.js once per account and evaluation time. Reports, anchors, residuals and joint rolling margins precede allocation. Each outstanding group preserves member-specific feasible intervals and one cash upper bound. Neither a balance residual nor an elapsed estimate confirms settlement. Explicit evidence and unique matches consume a posting exclusively. js/decisions.js uses the scoped report and events for funding, deadline stability and the separate conditional forecast. js/views.js reads the same result across Overview, Reload and Schedule. No derived decision is persisted. Tests in tests/v130-unified.test.js supplement the active C01–C28 suite.

@@ -98,9 +98,9 @@ export function paymentSchedule(events,now,amount=100000,horizon=now+30*D,mode='
     return {hours:w.hours,used,count,cap:w.amount,countCap:w.count,remaining:positive(w.amount-used),remainingCount:positive(w.count-count)};
   }),fixedConflict:LIMITS.some(w=>blockedSpans(events,w,0).some(s=>s.hi>now&&s.lo<=horizon))};
 }
-export function reloadEvents(state,account,safety=null){
+export function reloadEvents(state,account,safety=null,records=state.records){
   const ids=new Set(state.cards.filter(c=>c.account_id===account).map(c=>c.card_id));
-  const rows=state.records.filter(r=>ids.has(r.card_id)&&r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents,confirmed:isPosted(r)}));
+  const rows=records.filter(r=>ids.has(r.card_id)&&r.type==='reload'&&r.amount_cents>0).map(r=>({...interval(r.occurred_at,r.timestamp_precision),amount:r.amount_cents,confirmed:isPosted(r)}));
   if(safety){
    rows.push(...safety.reloadMargins);
    const x=safety.reload;
@@ -437,7 +437,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(!funded.complete&&funded.reason)warnings.push(funded.reason);
   const capacity=monthCapacity(loads,now,funded.reason?.startsWith('Reported balance does not cover')?null:usable,settings,funded.rows,exposure.headroomOffset);
   if(capacity.available===null&&(otherCard||exposure.reason||fixedConflict))capacity.reason=exposure.reason??(otherCard?'Commitment funding ownership needs review':'Existing reservations may exceed modeled limits');
-  const recent=state.records.filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||a.fingerprint.localeCompare(b.fingerprint)).slice(0,evidence.forwardScheduling?5:3);
+  const recent=(evidence.rows??state.records).filter(r=>ids.has(r.card_id)&&r.type==='bill_payment'&&isPosted(r)&&interval(r.occurred_at,r.timestamp_precision).lo<=now).sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||a.fingerprint.localeCompare(b.fingerprint)).slice(0,evidence.forwardScheduling?5:3);
   const projected=funded.rows.filter(r=>r.kind==='projection');
   const totals=days=>({opportunities:projected.filter(r=>Date.parse(r.at)<=now+days*D).length,funded:projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D).length,principal:sum(projected.filter(r=>r.funded&&Date.parse(r.at)<=now+days*D),r=>r.amount)});
   return {report,schedule,midnight,mode,commitments,recent,exposure,availableFunds:usable===null?null:exposure.available,unknownExposure:exposure.reserve,knownReserve,uncommittedBalance:report.balance===null?null:(evidence.prospective?exposure.lower:report.balance)-knownReserve,inventory:evidence.inventory??[],inventoryFallback:evidence.inventoryFallback??[],inventorySettled:evidence.inventorySettled??[],reconciliation:evidence.reconciliation,recentUncertain,projected,rows:funded.rows,loads:funded.loads,capacity,totals7:totals(7),totals30:totals(30),warnings:[...new Set(warnings)],fundedComplete:funded.complete};
@@ -520,6 +520,7 @@ function fixedCommitmentConflict(evidence,now,end){
  return LIMITS.some(w=>blockedSpans(fixed,w,0).some(s=>s.hi>now&&s.lo<=end&&(!evidence.forwardModel||fixed.some(e=>e.kind==='pending'&&velocitySpans(e,w).some(v=>v.hi>Math.max(now,s.lo)&&v.lo<Math.min(s.hi,end+1))))));
 }
 function forwardExposure(evidence,report,cardId,now,state){
+ if(evidence.rows)state={...state,records:evidence.rows};
  let lower=report.balance,upper=report.balance,reason=null,reserve=0,possibleHistoricalDebitCents=0;const modeledOutcomes=[];
  const at=Date.parse(report.as_of),events=evidence.events.slice(),corroborated=[];
  if(state&&Number.isSafeInteger(lower)&&Number.isFinite(at)){
@@ -565,7 +566,9 @@ function forwardExposure(evidence,report,cardId,now,state){
   if(p.card_id!==cardId){reason='Review funding ownership of unresolved reservations';continue}
   if(!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||p.amount_cents>100000){reason='Unbounded payment exposure';continue}
   reserve+=evidence.forwardScheduling?(e.reserve_cents??p.amount_cents+FEE):p.amount_cents+FEE;
-  if(e.forwardInterval)events.push({...e.forwardInterval,amount:p.amount_cents,kind:'uncertain',noticeFingerprint:p.fingerprint});
+  if(e.openTiming){
+   if(e.possible.some(x=>x.intervals.length))reason='Confirm outstanding payments and reserved fees in Upcoming';
+  }else if(e.forwardInterval)events.push({...e.forwardInterval,amount:p.amount_cents,kind:'uncertain',noticeFingerprint:p.fingerprint});
   else reason='Forward timing unavailable for unresolved notice';
  }
  const knownReserve=sum(evidence.commitments.filter(c=>c.card_id===cardId),c=>c.amount+c.fee);
@@ -588,7 +591,7 @@ function forwardExposure(evidence,report,cardId,now,state){
 export function forwardForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createForwardEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  if(!card)throw Error('Unknown card');
- const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety);
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety,sharedEvidence.rows);
  const data=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
  data.recommendation=recommendPayment(state,cardId,settings,{now,amount,method,sharedEvidence,sharedReport,sharedLoads,sharedSchedule:data.schedule,sharedExposure:data.exposure});
  data.currentProgress=paymentProgress(data.exposure.events,now);data.events=data.exposure.events;
@@ -625,7 +628,7 @@ function prospectiveRecommendation(d,now){
 export function prospectiveForecast(state,cardId,settings,{now=Date.now(),amount=100000,horizonDays=DURABLE_POLICY.projection.horizon_days,method='in_store',mode='hybrid',balanceOverride=null,evaluation=createProspectiveEvaluation(state,now)}={}){
  const card=state.cards.find(c=>c.card_id===cardId);
  if(!card||evaluation.sourceState!==state||evaluation.asOf!==now)throw Error('Mismatched analytical account scope');
- const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety);
+ const sharedEvidence=evaluation.evidence(card.account_id),sharedReport=evaluation.report(cardId),sharedLoads=reloadEvents(state,card.account_id,sharedEvidence.safety,sharedEvidence.rows);
  assertProspectiveScope(state,card,now,sharedEvidence,sharedReport,sharedLoads);
  const d=decisions(state,cardId,settings,{now,amount,horizonDays,method,mode,balanceOverride,sharedEvidence,sharedReport,sharedLoads});
  d.recommendation=prospectiveRecommendation(d,now);d.currentProgress=paymentProgress(d.exposure.events,now);d.events=d.exposure.events;
@@ -640,6 +643,28 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
  d.forwardScheduling=true;
  const checks=[...e.safety.checks];
+ d.obligations=e.obligations;
+ d.balanceAsOf=d.report.as_of;
+ // Explicitly conditional branch of this same account evaluation. Never
+ // mutate the issuer state or expose scenario rows as approved payments.
+ const unresolved=e.obligations.some(g=>g.affectsHorizon);
+ const uncertainInventory=e.obligations.some(g=>g.card!==cardId);
+ const hard=e.safety.exhausted||e.safety.conflict||uncertainInventory||
+  e.warnings.some(w=>/Future-dated|Uncertain payment|Conflicting replacement/.test(w));
+ d.conditional=null;
+ if(unresolved&&!hard&&options.balanceOverride==null&&d.exposure.physicalCash!==null){
+  const scenario={...e,sourceState:state,uncertain:[],recentUncertain:[],obligations:[]};
+  const plan=decisions(state,cardId,settings,{mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,
+   sharedEvidence:scenario,sharedReport:d.report,sharedLoads:reloadEvents(state,e.accountScope,e.safety,e.rows)});
+  const funded=plan.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D);
+  if(!plan.exposure.reason&&funded.length){
+   const next=funded.slice(0,3);
+   d.conditional={assumption:'If no additional payments are outstanding and the modeled balance and limits still hold',
+    payments:next.map(r=>({at:r.at,earliest:r.earliest,latest:r.latest,amount:r.amount,fee:r.fee,
+      reloads:plan.loads.filter(l=>l.deadline===r.at&&l.paymentKind!=='commitment').map(l=>({at:l.at,amount:l.amount,fee:l.fee}))})),
+    principal:sum(funded,r=>r.amount)};
+  }
+ }
  // The conservative schedule covers the whole prefix. A lower-usage replay
  // can establish that an earlier date or cheaper load plan is still possible.
  const projected=x=>x.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D).slice(0,3);
@@ -649,7 +674,7 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  if(cashRange&&d.exposure.reason)checks.push('Verify the balance after overlapping movements');
  if(!d.exposure.reason&&!e.safety.exhausted&&(cashRange||e.safety.gaps.length||e.events.some(r=>r.margin))){
   const relaxed={...e,sourceState:state,events:e.events.filter(r=>!r.margin)};
-  const loads=reloadEvents(state,e.accountScope);
+  const loads=reloadEvents(state,e.accountScope,null,e.rows);
   const relaxedSettings=e.safety.reload?{...settings,rolling:true}:settings;
   const other=decisions(state,cardId,relaxedSettings,{mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,sharedEvidence:relaxed,sharedReport:evaluation.report(cardId),sharedLoads:loads,
    ...(cashRange?{balanceOverride:d.exposure.upper}:{})});
@@ -657,10 +682,29 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
   stable=0;
   for(let i=0;i<Math.min(prefix.length,best.length);i++){
    const key=(plan,row)=>JSON.stringify([row.at,row.amount,row.fee,row.earliest,row.latest,plan.loads.filter(l=>l.deadline===row.at).map(l=>[l.at,l.amount,l.fee])]);
-   if(key(d,prefix[i])!==key(other,best[i]))break;
+   const row=prefix[i];
+   if(key(d,row)!==key(other,best[i]))break;
+   // Equal endpoints alone cannot certify a nonmonotone reload schedule.
+   // Cumulative minimum load units are monotone in initial cash. The
+   // conservative replay already checks headroom at the upper balance.
+   const debit=d.knownReserve+d.exposure.reserve+sum(prefix.slice(0,i+1),x=>x.amount+x.fee);
+   const units=cash=>Math.ceil(positive(debit-cash)/LOAD_UNIT);
+   if(units(d.exposure.lower)!==units(d.exposure.upper))break;
+   if(units(d.exposure.lower)>0&&(cashRange&&d.exposure.upper+units(d.exposure.lower)*LOAD_UNIT>BALANCE_CAP||e.safety.reloadMargins.length))break;
+   if(e.events.some(x=>x.margin)&&units(d.exposure.lower)>0)break;
    stable++;
   }
   if(!stable&&(prefix.length||best.length))checks.push(cashRange?'Verify balance before committing funds':'Confirm remaining limits before using the projected date');
+ }
+ if(hard||unresolved)stable=0;
+ if(stable){
+  // No reload is needed for this prefix. Historical reload uncertainty
+  // cannot affect the first payment, nor can a margin with identical
+  // earliest and conservative first dates for that fully funded payment.
+  for(let i=checks.length-1;i>=0;i--){
+   if(/^Verify remaining reload capacity after/.test(checks[i])&&!prefix[0].standard_reload_count||
+     /^Verify [0-9]+h payment amount and count after/.test(checks[i])&&!prefix[0].standard_reload_count)checks.splice(i,1);
+  }
  }
  d.stablePrefix=stable;
  d.decisionBounds=e.safety.bounds;
@@ -670,14 +714,28 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  if(options.balanceOverride!=null)checks.push('Illustrative cash only. Verify actual balance');
  if(e.warnings.some(w=>w.includes('inventory evidence needs refresh')))checks.push('Refresh Upcoming inventory');
  if(e.attemptEvents.length)checks.push('Verify payment limits after possible prior attempts');
- if(e.uncertain.length)checks.push('Confirm outstanding payments and reserved fees in Upcoming');
+ if(unresolved&&!uncertainInventory)checks.push('Confirm outstanding payments and reserved fees in Upcoming');
  if(d.refreshRecommended)checks.push('Verify available balance and recent activity');
  if(d.exposure.reason)checks.push(d.exposure.reason);
- d.verification={status:d.recommendation.at===null&&!e.uncertain.length&&!cashRange&&!e.safety.exhausted&&!e.safety.gaps.length?'Blocked':checks.length?'Verify first':d.recommendation.at===null?'Blocked':'Eligible',checks:[...new Set(checks)]};
- d.totals31={principal:sum(d.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D),r=>r.amount)};
+ const unknown=!!(hard||unresolved||d.exposure.reason||d.exposure.lower===null||options.balanceOverride!=null);
+ const status=checks.length||unknown?'Verify first':d.recommendation.at===null?'Blocked':'Eligible';
+ d.verification={status,checks:[...new Set(checks)]};
+ const total=days=>{
+  const rows=d.projected.filter(r=>Date.parse(r.at)<=now+days*D);
+  const funded=rows.filter(r=>r.funded);
+  const principal=sum(funded,r=>r.amount);
+  const incomplete=unknown||(!principal&&(checks.length||!d.fundedComplete||!d.schedule.dates.length&&d.schedule.fixedConflict));
+  return {principal:incomplete?null:principal,opportunities:rows.length,funded:incomplete?null:funded.length};
+ };
+ d.totals7={...d.totals7,...total(7)};d.totals30={...d.totals30,...total(30)};d.totals31=total(31);
+ d.outlook=unknown?(d.conditional?'Conditional':'Unknown'):status==='Eligible'?'Ready':status;
  d.nextThree=prefix;
  d.prefixStatus=prefix.map((r,i)=>i>=stable||e.safety.observations.some(x=>Date.parse(r.at)>=x.at+LIMIT_FRESH_MS)?'Verify first':d.verification.status);
  if(e.attemptEvents.length){const possible=[...d.exposure.events,...e.attemptEvents];d.failedAttemptSensitivity={attempts:e.attemptEvents.length,at:nextPayment(possible,now,options.amount??100000,now+30*D).at,windows:paymentProgress(possible,now),limitOnly:true};}
+ for(const r of d.projected){
+  const i=prefix.indexOf(r);
+  r.verification=i>=0?d.prefixStatus[i]:status==='Verify first'||stable<prefix.length?'Verify first':status;
+ }
  d.refreshRecommended=d.refreshRecommended||e.uncertain.length>0||e.warnings.some(w=>w.includes('inventory evidence needs refresh'));
  return d;
 }

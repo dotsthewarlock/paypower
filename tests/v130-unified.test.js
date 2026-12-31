@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {forwardSchedulingEvents,createForwardSchedulingEvaluation,D,H} from '../js/engine.js';
+import {forwardSchedulingForecast} from '../js/decisions.js';
+import {billPayPreview} from '../js/views.js';
+import {defaults} from '../js/settings-model.js';
+const t=s=>Date.parse(s+'Z'),N=t('2026-12-14T15:00:00'),P=100000,F=195,iso=x=>new Date(x).toISOString();
+const card=(id,suffix)=>({card_id:id,card_last4:suffix,account_id:id,status:'active',reloadable:true,evidence_status:'confirmed',replacement_card_id:null,status_effective_at:null});
+const A=card('synthetic-alpha','8101'),B=card('synthetic-beta','8102');let index=0;
+const r=(c,type,amount,at,balance=null,extra={})=>({card_id:c.card_id,card_last4:c.card_last4,type,amount_cents:amount,occurred_at:iso(at),timestamp_precision:type.startsWith('bill_')&&type!=='bill_payment'&&type!=='bill_fee'?'second':'minute',reported_balance_cents:balance,evidence_status:'confirmed',posted:!['bill_created','bill_cancelled','payment_plan'].includes(type),scheduled_at:null,scheduled_precision:null,fingerprint:'test-'+(++index),...extra});
+const state=(records,cards=[A],snapshots=[],resolutions=[])=>({cards,records,resolutions,coverage:[],upcomingSnapshots:snapshots});
+const f=(s,c=A,now=N)=>forwardSchedulingForecast(s,c.card_id,defaults(),{now});
+const creation=(c,at)=>r(c,'bill_created',P,at);
+const post=(c,at,balance=null)=>r(c,'bill_payment',-P,at,balance);
+const inventory=(c,at,rows)=>({card_id:c.card_id,observed_at:iso(at),timezone:'America/Toronto',complete:true,basisValid:true,id:'synthetic-inventory',rows});
+// Synthetic balances and shifted dates. No issuer messages or device state.
+const load=(c,days,cash)=>r(c,'reload',50000,N-days*D,cash);
+const fee=(c,days,cash)=>r(c,'bill_fee',-F,N-days*D,cash);
+const alpha=[load(A,30,5000),load(A,29,105000),load(A,27,155000),
+ post(A,N-25*D,54805),fee(A,25,54805),load(A,24,104805),load(A,23,154805),
+ post(A,N-22*D,54610),fee(A,22,54610),load(A,21,104610),load(A,20,154610),load(A,19,204610),
+ post(A,N-17*D,104415),fee(A,17,104415),creation(A,N-16*D)];
+const beta=[load(B,30,105000),load(B,27,54805),load(B,26,104805),load(B,25,154805),load(B,24,204805),
+ post(B,N-23*D,104610),fee(B,23,104610),load(B,22,154610),post(B,N-21*D,54415),fee(B,21,54415),
+ load(B,20,104415),creation(B,N-20*D+H),load(B,19,154415),load(B,18,204415),
+ r(B,'purchase',-20000,N-17*D,184415)];
+const both=()=>state([...alpha,...beta],[A,B]);
+const model=(s,c=A)=>forwardSchedulingEvents(s,c.account_id,N);
+const forecast=(s,c,ev)=>forwardSchedulingForecast(s,c.card_id,defaults(),{now:N,evaluation:ev});
+test('U01 U21 shared evidence and reports across repeated decisions',()=>{
+ const s=both(),ev=createForwardSchedulingEvaluation(s,N),a=forecast(s,A,ev),b=forecast(s,A,ev);
+ assert.equal(ev.reconstructions,1);assert.equal(a.report,ev.report(A.card_id));
+ assert.equal(a.reconciliation,ev.evidence(A.account_id).reconciliation);
+ assert.deepEqual(a.conditional,b.conditional);assert.deepEqual(a.obligations,b.obligations);
+ assert.throws(()=>forecast(both(),A,ev));
+});
+test('U02 U03 deterministic import order and same fingerprint replay',()=>{
+ const a=f(state(alpha)),b=f(state([...alpha,...alpha].reverse()));
+ for(const key of ['totals31','decisionBounds','nextThree','conditional','obligations','currentProgress','report','recent'])assert.deepEqual(a[key],b[key],key);
+});
+test('U04 U05 one posting cannot settle two explicit outcomes',()=>{
+ const p=creation(A,N-4*D),q=creation(A,N-3*D),x=post(A,N-D,150000);
+ const s=state([load(A,5,250195),p,q,x],[A],[],[p,q].map(z=>({pending_fingerprint:z.fingerprint,posted_fingerprint:x.fingerprint,status:'matched',resolved_at:iso(N-H)})));
+ const e=model(s);assert.equal(e.reconciliation.matches.length,1);assert.equal(f(s).recommendation.at,null);
+ assert.equal(e.events.filter(x=>x.kind==='posted').length,1);
+});
+test('U06 U07 authoritative balance includes missing fee once',()=>{
+ const rows=[load(A,5,250195),post(A,N-D,150000)];
+ const a=f(state(rows)),b=f(state([...rows,fee(A,1,150000)]));
+ assert.equal(a.exposure.physicalCash,150000);assert.equal(a.exposure.lower,b.exposure.lower);assert.deepEqual(a.nextThree,b.nextThree);
+});
+test('U08 U16 possible notice intervals respect the last posted daily limit',()=>{
+ const s=state([load(A,6,200195),creation(A,N-5*D),post(A,N-H,100000)]);
+ const g=model(s).obligations[0];assert.ok(g.affectsHorizon);assert.ok(g.members[0].intervals[0].lo>=N+23*H);
+ assert.equal(f(s).recommendation.at,null);
+});
+test('U09 conflicting same-time readings retain conservative usage independent of order',()=>{
+ const readings=[0,100000].map(remaining=>({account:A.account_id,window:'24',remaining,count:4,observed_at:iso(N-H)}));
+ const s={...state([load(A,1,250000)]),limitObservations:readings};
+ const a=model(s),b=model({...s,limitObservations:[...readings].reverse()});
+ assert.deepEqual(a.safety.bounds,b.safety.bounds);assert.ok(a.safety.conflict);assert.equal(a.safety.bounds[0].upper,P);
+});
+test('U10 U19 ambiguous affordability is unknown across horizons',()=>{
+ const a=f(state([load(A,1,P+F),r(A,'purchase',-500,N-D)]));
+ for(const t of [a.totals7,a.totals30,a.totals31])assert.equal(t.principal,null);
+ assert.equal(a.recommendation.at,null);assert.equal(a.conditional,null);
+});
+test('U11 U17 expired history does not change the funded prefix',()=>{
+ const s=state([load(A,1,350000)]),a=f(s);
+ const b=f(state([post(A,N-111*D),post(A,N-101*D),...s.records]));
+ assert.deepEqual(a.nextThree,b.nextThree);assert.deepEqual(a.verification,b.verification);
+});
+test('U12 bounded work failure suppresses conditional and approved amounts',()=>{
+ const d=f(state([...alpha,...Array.from({length:360},(_,i)=>r(A,'maintenance_fee',-100,N-(361-i)*60000,500000-200*i))]));
+ assert.ok(d.reconciliation.budgetFallback);assert.equal(d.conditional,null);assert.equal(d.totals31.principal,null);
+});
+test('U13 alpha retains unexplained credit without adding a load or a payment check',()=>{
+ const e=model(both());assert.equal(e.safety.gaps.length,1);assert.equal(e.safety.gaps[0].delta,50000);
+ assert.equal(e.safety.gaps[0].load,50000);assert.equal(e.rows.length,alpha.length);
+ assert.ok(!e.safety.checks.some(x=>x.includes('payment amount')));assert.equal(f(both()).report.balance,104415);
+});
+test('U14 beta residual is a possibility, never a third posting',()=>{
+ const e=model(both(),B);assert.equal(e.safety.gaps[0].delta,-100195);assert.ok(e.safety.gaps[0].single.length);
+ assert.equal(e.events.filter(x=>x.kind==='posted').length,2);assert.equal(f(both(),B).report.balance,184415);
+});
+test('U15 U19 U22 isolated forecasts retain conditional funding and immutable evidence',()=>{
+ const s=both(),before=JSON.stringify(s),ev=createForwardSchedulingEvaluation(s,N);
+ const a=forecast(s,A,ev),b=forecast(s,B,ev);
+ assert.equal(ev.reconstructions,2);assert.notDeepEqual(a.decisionBounds,b.decisionBounds);
+ for(const d of [a,b]){
+  assert.equal(d.outlook,'Conditional');assert.ok(d.conditional.payments.length);assert.ok(d.conditional.payments.length<=3);
+  assert.equal(d.totals31.principal,null);assert.equal(d.recommendation.at,null);assert.equal(d.availableFunds,null);
+  assert.equal(d.loads.length,0);assert.equal(d.exposure.reserve,P+F);
+  assert.ok(billPayPreview(d,N).every(x=>['completed','opportunity'].includes(x.state)));
+ }
+ assert.notDeepEqual(a.conditional.payments,b.conditional.payments);
+ assert.equal(JSON.stringify(s),before);
+});
+test('U16 group preserves each feasible interval and reserves once',()=>{
+ const s=state([load(A,2,160000),creation(A,N-H),creation(A,N-H/2)]);
+ const d=f(s);assert.equal(d.obligations.length,1);assert.equal(d.obligations[0].members.length,2);
+ assert.equal(d.exposure.reserve,P+F);assert.ok(d.obligations[0].members.every(m=>m.intervals.length));
+});
+test('U18 later funding uncertainty leaves earlier payment ready',()=>{
+ const d=f(state([r(A,'reload',50000,N-H,201000),r(A,'purchase',-1000,N-H)]));
+ assert.deepEqual(d.prefixStatus.slice(0,2),['Eligible','Verify first']);
+ assert.equal(d.nextThree[1].verification,'Verify first');
+});
+test('U20 complete empty inventory clears unverified timing without inventing a posting',()=>{
+ const s=state(alpha,[A],[inventory(A,N-H,[])]),d=f(s);
+ assert.equal(d.obligations.length,0);assert.equal(d.conditional,null);
+ assert.equal(d.recent.length,3);assert.ok(!d.verification.checks.some(x=>x.includes('outstanding payments')));
+});
