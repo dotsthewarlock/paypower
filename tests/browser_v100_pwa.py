@@ -201,6 +201,29 @@ with tempfile.TemporaryDirectory() as tmp:
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
      p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
     print('V110_FULL_TIMELINE_PASS',flush=True)
+    if VERSION=='1.3.0':
+     p2.set_viewport_size({'width':360,'height':800})
+     p2.evaluate("""async () => {
+       const {renderDashboard}=await import('./js/views.js');
+       const {defaults}=await import('./js/settings-model.js');
+       const now=Date.parse('2026-12-30T18:00:00Z'),day=86400000;
+       const card={card_id:'sample',account_id:'sample',card_last4:'2345',status:'active',reloadable:true,evidence_status:'confirmed',replacement_card_id:null,status_effective_at:null};
+       const row=(type,amount_cents,ago,reported_balance_cents)=>({...card,type,amount_cents,reported_balance_cents,
+        timestamp_precision:'second',occurred_at:new Date(now-day*ago).toISOString(),evidence_status:'confirmed',
+        posted:type==='reload',scheduled_at:null,scheduled_precision:null,fingerprint:type+'-'+ago});
+       const data={cards:[card],records:[row('reload',50000,22,5000),row('reload',50000,20,105000),row('bill_created',100000,16,null)],coverage:[],resolutions:[],upcomingSnapshots:[]};
+       const root=document.createElement('section');root.id='synthetic-forecast';
+       document.body.prepend(root);
+       renderDashboard(root,{data,profiles:[{id:'sample',label:'Synthetic profile',selected:card}]},()=>{},defaults(),()=>{},now);
+     }""")
+     scope=p2.locator('#synthetic-forecast')
+     expect(scope.locator('.conditional-plan')).to_contain_text('If no additional payments')
+     expect(scope).to_contain_text('Funded principal unknown')
+     assert '$0.00 modeled funded principal' not in scope.inner_text()
+     assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth')
+     scope.screenshot(path=str(OUT/'130-conditional-dark.png'),animations='disabled')
+     scope.evaluate('el=>el.remove()')
+     print('V130_CONDITIONAL_PASS',flush=True)
    if VERSION in ('1.2.0','1.2.1','1.3.0'):
     p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
     form=p2.locator('#management form[data-window="24"]').first

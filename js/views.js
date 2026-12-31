@@ -737,7 +737,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
       row('Weekly planning target','$2,000 (not a cap)'),evidenceDetails(projection,null));
     overview.append(item);
     for(const r of projection.rows)timeline.push({...r,profile:profile.label,card:c.card_last4});
-    for(const l of projection.loads)timeline.push({...l,kind:'load',profile:profile.label,card:c.card_last4});
+    for(const l of projection.loads)timeline.push({...l,kind:'load',verification:projection.projected.find(x=>x.at===l.deadline)?.verification??projection.verification?.status,profile:profile.label,card:c.card_last4});
   }
   root.append(overview);
   const actual=disclosure('Payment details · history · evidence','payment-details');actual.append(node('p','Current account planning assumptions and exact balances; independent of scenario overrides. Conditional outlook: verify funding before acting.','muted'));
@@ -751,7 +751,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const item=node('details',undefined,'timeline-item '+(r.kind==='commitment'?'reserved-event':r.kind==='load'?'load-event':'suggested-event'));item.dataset.disclosure='event-'+r.profile+'-'+r.kind+'-'+r.at+'-'+(r.deadline??r.amount);
     const summary=node('summary',undefined,'event-summary');
     summary.append(node('span',(r.kind==='commitment'&&r.basis==='inferred'?'Overnight ET (forecast)':r.kind==='projection'&&r.latest?'00:30–05:40 ET (assumed)':r.kind==='commitment'&&r.precision==='date'?'Time unknown':shortTime(r.at))+' · '+r.profile+' •'+r.card,'muted'),node('strong',r.kind==='load'?'Advance reload · '+r.count+' × $500':(r.kind==='commitment'?(r.legacy?'Historical local plan':r.snapshot?'Issuer-observed schedule':'Potential commitment (inferred)'):(r.funded?'Hypothetical payment':'Limit-only opportunity'))+' · '+money(r.amount)));
-    if(r.verification==='Verify first'&&r.funded)summary.append(node('span','Verify first','caution-text'));
+    if(r.verification==='Verify first'&&(r.kind==='load'||r.funded))summary.append(node('span','Verify first','caution-text'));
     if(r.kind!=='load'&&!r.funded)summary.append(node('span','Funding not established','caution-text'));
     item.append(summary);
     if(r.kind==='load')item.append(row('Needed by',date(r.deadline)),row('Estimated reload fees',money(r.fee)));
@@ -883,7 +883,7 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  safetyNotice(summary,d);
  const next=d.rows.find(x=>x.kind==='commitment'&&Date.parse(x.at)>=now);
  const head=node('div',undefined,'action-primary'),shown=next&&(!r.payment||next.at<r.payment.at)?next:r.payment;
- if(shown){const label=shown.kind==='commitment'?(shown.snapshot?'Scheduled · issuer observed':'Potential commitment · inferred'):(d.verification?.status==='Verify first'?'Conditional payment':'Next available payment');head.dataset.at=shown.at;head.append(node('span',label,'action-label'),node('strong',opportunityLabel(Date.parse(shown.at),now,Boolean(shown.latest)),'action-title'));summary.append(head)}
+ if(shown){const label=shown.kind==='commitment'?(shown.snapshot?'Scheduled · issuer observed':'Potential commitment · inferred'):((shown.verification??d.verification?.status)==='Verify first'?'Conditional payment':'Next available payment');head.dataset.at=shown.at;head.append(node('span',label,'action-label'),node('strong',opportunityLabel(Date.parse(shown.at),now,Boolean(shown.latest)),'action-title'));summary.append(head)}
  if(shown?.kind==='commitment')summary.append(node('p',money(shown.amount)+(shown.snapshot?' scheduled · ':' potential commitment · ')+(shown.funded?'Funding covered':'Funding requires review'),'action-date'));
  if(r.at!==null){const amount=r.loads.reduce((n,l)=>n+l.amount,0);summary.append(node('p',(shown?.kind==='commitment'?'Next additional opportunity '+shortDate(r.at)+' · ':'')+money(r.payment.amount)+' payment · '+(amount?'Reload '+money(amount):'No additional reload'),'action-date'));
  const list=node('ol',undefined,'action-list');for(const [i,row] of (d.nextThree??d.rows.filter(x=>x.funded).slice(0,3)).entries()){const verify=(d.prefixStatus?.[i]??d.verification?.status)==='Verify first';for(const l of d.loads.filter(l=>l.deadline===row.at)){const line=node('li',undefined,'action-line');line.append(node('span',(verify?'Verify reload ':'Reload ')+money(l.amount)),node('span',shortDate(Date.parse(l.at))));list.append(line)}const line=node('li',undefined,'action-line');line.append(node('span',(row.kind==='commitment'?(d.forwardScheduling&&!row.snapshot?'Potential ':'Scheduled '):(verify?'Conditional ':'Available '))+money(row.amount)),node('span',shortDate(Date.parse(row.at))));list.append(line)}summary.append(list);

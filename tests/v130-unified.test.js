@@ -111,3 +111,15 @@ test('U20 complete empty inventory clears unverified timing without inventing a 
  assert.equal(d.obligations.length,0);assert.equal(d.conditional,null);
  assert.equal(d.recent.length,3);assert.ok(!d.verification.checks.some(x=>x.includes('outstanding payments')));
 });
+
+test('U18 U20 first fully funded payment survives a later rolling reload check',()=>{
+ const s=state([r(A,'maintenance_fee',-100,N-2*H,3500),r(A,'reload',50000,N-H,103500)]);
+ const d=f(s);assert.equal(d.verification.status,'Verify first');
+ assert.equal(d.prefixStatus[0],'Eligible');assert.equal(d.prefixStatus[1],'Verify first');
+ assert.equal(d.nextThree[0].standard_reload_count,0);
+ assert.ok(d.verification.checks.some(x=>x.includes('reload capacity')));
+});
+test('U19 an established monthly limit permits a real zero over a short horizon',()=>{
+ const s=state([post(A,N-H,210000),post(A,N-3*D,310195),post(A,N-8*D,410390),post(A,N-11*D,510585),post(A,N-16*D,610780)]);
+ const d=f(s);assert.equal(d.totals7.principal,0);assert.ok(d.totals31.principal>0);
+});
