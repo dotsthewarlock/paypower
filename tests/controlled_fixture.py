@@ -22,6 +22,7 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
     navigator.serviceWorker.addEventListener('message',e=>{
       if(window.hold && e.data?.protocol==='paypower-update-v1' && !e.data.abort){
         e.stopImmediatePropagation();
+        document.documentElement.dataset.held='yes';
         window.resume=()=>{window.hold=false;navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:e.data,source:e.source,ports:e.ports}))};
       }
     });
@@ -62,7 +63,7 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    expect(hint).to_contain_text('did not respond',timeout=9000)
    other.evaluate("window.mute=false;window.hold=true")
    button.click()
-   other.wait_for_function("typeof window.resume==='function'")
+   expect(other.locator('html')).to_have_attribute('data-held','yes')
    extra=context.new_page();extra.goto(url+'?late')
    other.evaluate('window.resume()')
    expect(hint).to_contain_text('not applied')
@@ -70,11 +71,12 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    print('V136_MEMBERSHIP_PASS',flush=True)
    other.evaluate("""()=>{File.prototype.text=()=>new Promise(resolve=>{window.finishRead=()=>resolve('invalid')})}""")
    other.locator('#file').set_input_files({'name':'busy.json','mimeType':'application/json','buffer':b'invalid'})
-   other.wait_for_function("typeof window.finishRead==='function'")
+   expect(other.locator('#import-result')).to_contain_text('Validating evidence')
    button.click()
    expect(hint).to_contain_text('Finish edits')
    other.evaluate('window.finishRead()')
    expect(other.locator('#import-result')).to_contain_text('Import not saved')
+   expect(button).to_be_enabled()
    print('V136_BUSY_PASS',flush=True)
    stale=context.new_page();stale.goto(url+'?stale')
    expect(stale.locator('#pwa-status')).to_contain_text('Offline ready')
@@ -82,10 +84,11 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    expect(stale.locator('#notice')).to_contain_text('Workspace changed')
    button.click()
    expect(hint).to_contain_text('Finish edits')
+   expect(button).to_be_enabled()
    stale.close()
    print('V136_STALE_PASS',flush=True)
    for t in tabs:
-    t.wait_for_function("!document.querySelector('main').inert")
+    expect(t.locator('main')).to_have_js_property('inert',False)
     assert t.evaluate('JSON.stringify(localStorage)')==initial
     expect(t.locator('.version')).to_have_text('fixture')
    print('V136_DRAFT_TIMEOUT_PASS',flush=True)
