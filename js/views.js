@@ -734,6 +734,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const item=card(profile.label+' · •'+c.card_last4);
     const selected=forecastPresentation(projection);
     renderPlan(item,projection,selected,profile.id);
+    if(selected.conditional)root.append(node('p',profile.label+' · Conditional · verify Upcoming, balance and limits before acting.','plan-warning'));
     item.append(node('h4','Conservative evidence and limits'));
     item.append(node('p',projection.fundedComplete?'Modeled funded schedule':'Conservative funding incomplete or unknown',projection.exposure.reason?'warn':'muted'),
       row('Month-end potential',money(projection.capacity.available)),
@@ -878,10 +879,10 @@ export function forecastPresentation(d){
   reloads:loads.filter(l=>l.paymentKind!=='commitment'&&l.deadline===r.at)
  }));
  const status=conditional?'Conditional':payments[0]?.verification==='Eligible'?'Eligible':
-  d.verification.next==='Blocked'?'Blocked':payments.length?'Verify first':
+  d.verification?.next==='Blocked'?'Blocked':payments.length?'Verify first':
   rows.some(r=>r.kind==='projection')?'Limit only':'Unknown';
- const total=conditional?d.conditional.principal:d.totals31.principal;
- const minimum=conditional?null:d.totals31.minimum;
+ const total=conditional?d.conditional.principal:d.totals31?.principal??null;
+ const minimum=conditional?null:d.totals31?.minimum??null;
  return {conditional,rows,loads,payments,status,total,minimum};
 }
 
@@ -919,6 +920,7 @@ function renderPlan(root,d,plan,id){
   if(/balance and recent activity|unexplained balance debit/i.test(check))cues.add('balance and activity');
   if(/payment amount|payment count|payment limits|remaining limits/i.test(check))cues.add('Bill Pay limits');
   if(/reload capacity/i.test(check))cues.add('reload room');
+  if(!/upcoming|outstanding|reservation|balance and recent activity|unexplained balance debit|payment amount|payment count|payment limits|remaining limits|reload capacity/i.test(check))cues.add(displayReason(d,check));
  }
  if(conditional||nowChecks.length||status==='Verify first'){
   panel.append(node('p',(conditional?'Assumes no additional commitments. ':'')+'Verify before paying · '+([...cues].join(', ')||'review the checks below'),'plan-warning'));
