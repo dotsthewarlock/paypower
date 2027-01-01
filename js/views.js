@@ -1221,8 +1221,6 @@ function accountOverview(item,panel,more,d,plan,p,go,now){
  });
  meters.className='remaining-grid';
  for(const w of d.currentProgress){
-  const count=w.count>=w.countCap,full=w.used>=w.cap;
-  if(count||full)alerts.append(node('p',windowName(w.hours)+' Bill Pay '+(count&&full?'count and amount':count?'count':'amount')+' limit reached','warn'));
   if(![168,720].includes(w.hours))continue;
   const slots=Math.max(0,Math.min(w.countCap-w.count,Math.floor((w.cap-w.used)/100000)));
   const total=Math.floor(w.cap/100000),label=w.hours===168?'7d':'30d';
@@ -1230,7 +1228,7 @@ function accountOverview(item,panel,more,d,plan,p,go,now){
  }
  const room=d.capacity.rollingRoom;
  meters.append(roomRow('Load',room==null?'Unknown':compactAmount(room),10,(room??0)/100000,'30d rolling reload capacity'));
- if(d.capacity.rolling>=1000000)alerts.append(node('p','Assumed rolling reload ceiling reached','warn'));
+ if(d.capacity.rolling>=1000000)more.append(node('p','Assumed rolling reload ceiling reached','warn'));
  meters.setAttribute('aria-label',[...meters.children].map(r=>r.getAttribute('aria-label')).join('. '));
  strip.append(meters);
  const funding=panel.querySelector('[data-disclosure^="funding-"]');
@@ -1287,9 +1285,9 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
  if(checks)more.append(checks);
  box.append(summary);
  if(dashboardNow!==null){
-  more.append(node('h4','Limits and usage'));
+  more.append(node('h4','Limits and usage','limits-start'));
   reloadOverview(more,d);utilizationOverview(more,d);more.append(detail);
-  accountOverview(summary.querySelector('.decision-plan'),more,d,now);
+  accountOverview(item,summary.querySelector('.decision-plan'),more,d,plan,p,go,now);
  }else{
   more.firstElementChild.textContent='Checks and supporting evidence';
   more.append(detail);box.append(more);
