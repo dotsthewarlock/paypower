@@ -234,6 +234,17 @@ with tempfile.TemporaryDirectory() as tmp:
      assert scope.locator('.bill-preview .overnight-dates').first.locator('time').evaluate_all('(ts)=>ts.slice(0,3).map(t=>t.dateTime)')==[r[0] for r in baseline]
      expect(scope.locator('.plan-list')).to_contain_text('× $500')
      p2.emulate_media(color_scheme='dark')
+     def capture_plan(name):
+      # The app shell is outside this injected fixture. Suppress its fixed
+      # navigation only for full-height captures, after testing it at width.
+      nav=p2.locator('nav.shell')
+      saved=nav.evaluate("el=>el.getAttribute('style')")
+      try:
+       nav.evaluate("el=>el.style.setProperty('display','none','important')")
+       expect(nav).to_be_hidden()
+       scope.screenshot(path=str(OUT/name),animations='disabled')
+      finally:
+       nav.evaluate("(el,old)=>old===null?el.removeAttribute('style'):el.setAttribute('style',old)",saved)
      for screen in ('Overview','Reload','Schedule'):
       if screen!='Overview':
        scope.evaluate('el=>el.remove()')
@@ -259,19 +270,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert scope.locator('.decision-plan summary').first.evaluate('el=>el.getBoundingClientRect().height')>=48
        assert p2.locator('nav.shell button span').evaluate_all('(labels)=>labels.length===5 && labels.every(s=>s.offsetHeight<=parseFloat(getComputedStyle(s).lineHeight)+1)')
        # Capture the component without the unrelated fixed app shell crossing the full-height image.
-       scope.screenshot(path=str(OUT/f'137-{screen}-{width}.png'),animations='disabled',style='nav.shell{visibility:hidden!important}')
+       capture_plan(f'137-{screen}-{width}.png')
        if screen=='Overview':
         funding=scope.locator('.decision-plan details').first
         funding.locator('summary').first.click()
         assert scope.evaluate('el=>el.scrollWidth<=el.clientWidth')
-        scope.screenshot(path=str(OUT/f'137-funding-{width}.png'),animations='disabled',style='nav.shell{visibility:hidden!important}')
+        capture_plan(f'137-funding-{width}.png')
         funding.locator('summary').first.click()
       if screen=='Overview':
        disclosure=scope.locator('.decision-plan summary').first
        disclosure.focus()
        p2.keyboard.press('Enter')
        expect(scope.locator('.decision-plan details').first).to_have_attribute('open','')
-       scope.screenshot(path=str(OUT/'135-funding.png'),animations='disabled',style='nav.shell{visibility:hidden!important}')
+       capture_plan('135-funding.png')
      scope.evaluate('el=>el.remove()')
      print('V137_OPERATIONAL_PASS',flush=True)
      print('V135_CONDITIONAL_PASS',flush=True)
