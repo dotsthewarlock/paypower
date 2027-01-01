@@ -9,3 +9,5 @@ Operational Clarity adds V137_OPERATIONAL_PASS and 137-* mobile captures for the
 
 ### UX Simplification
 Match 138-* captures and 138-heights.json to the same successful candidate run. The layout comparison renders the frozen [v1.3.7 source](v137-checkpoint.md) and current views with identical synthetic data, clock, browser and widths. Compare section heights excluding the shell. Preserve all lifecycle checks and use the [prior hosted run](https://github.com/dotsthewarlock/paypower/actions/runs/53162992992) as historical evidence. Device approval is separate.
+
+The former global Overview count assertion now checks each affected account for a visible Verify label. Activity keeps review controls accessible and stacks mobile transaction fields to avoid horizontal scrolling.

@@ -367,8 +367,10 @@ with tempfile.TemporaryDirectory() as tmp:
     p2.screenshot(path=str(OUT/'120-issuer-limits-dark.png'),animations='disabled',full_page=True)
     p2.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
     expect(p2.locator('#overview [data-verification]').first).to_be_visible()
-    if p2.locator('#overview [data-verification="Verify first"]').count():
-     expect(p2.locator('#overview .action-summary')).to_contain_text('Verify first')
+    for plan in p2.locator('#overview [data-verification="Verify first"]').all():
+     expect(plan.locator('.plan-status')).to_have_text('Verify')
+     expect(plan.locator('.plan-status')).to_be_visible()
+    expect(p2.locator('#overview .action-summary')).to_have_count(0)
     print('V120_VERIFICATION_PASS',flush=True)
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))

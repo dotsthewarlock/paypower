@@ -1040,7 +1040,7 @@ function renderPlan(root,d,plan,id,now){
  panel.dataset.verification=d.verification.next;
  panel.dataset.scenario=conditional?'conditional':'standard';
  const header=node('div',undefined,'plan-heading');
- const badge=d.verification.next==='Blocked'?'Blocked':conditional||status==='Verify first'?'Verify':status;
+ const badge=d.verification.next==='Blocked'?'Blocked':conditional||d.verification.next==='Verify first'||status==='Verify first'?'Verify':status;
  panel.dataset.badge=badge;
  header.append(node('strong',badge,'plan-status'));
  const horizon=total!=null?compactAmount(total):minimum!=null?'≥ '+money(minimum):'Unknown';
