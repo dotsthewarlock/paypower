@@ -814,7 +814,8 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
   const funded=plan.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D);
   if(!plan.exposure.reason&&funded.length){
    const next=funded.slice(0,3);
-   d.conditional={settlementCount:scenario.pairs.length,assumption:'If no additional payments are outstanding and the modeled balance and limits still hold'+(scenario.assumptions.length?' assuming '+scenario.assumptions.join(', '):''),
+   // Expose the same replay for presentation. No second schedule or cash allocation.
+   d.conditional={timeline:{rows:plan.rows,loads:plan.loads},settlementCount:scenario.pairs.length,assumption:'If no additional payments are outstanding and the modeled balance and limits still hold'+(scenario.assumptions.length?' assuming '+scenario.assumptions.join(', '):''),
     payments:next.map(r=>({at:r.at,earliest:r.earliest,latest:r.latest,amount:r.amount,fee:r.fee,
       projectedBalance:r.projectedBalance,verification:'Verify first',
       reloads:plan.loads.filter(l=>l.deadline===r.at&&l.paymentKind!=='commitment').map(l=>({at:l.at,amount:l.amount,fee:l.fee,deadline:l.deadline,verification:'Verify first'}))})),

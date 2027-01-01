@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {forwardSchedulingEvents,createForwardSchedulingEvaluation,D,H} from '../js/engine.js';
 import {forwardSchedulingForecast,horizonCovered} from '../js/decisions.js';
-import {billPayPreview} from '../js/views.js';
+import {billPayPreview,forecastPresentation} from '../js/views.js';
 import {defaults} from '../js/settings-model.js';
 const t=s=>Date.parse(s+'Z'),N=t('2026-12-14T15:00:00'),P=100000,F=195,iso=x=>new Date(x).toISOString();
 const card=(id,suffix)=>({card_id:id,card_last4:suffix,account_id:id,status:'active',reloadable:true,evidence_status:'confirmed',replacement_card_id:null,status_effective_at:null});
@@ -91,7 +91,10 @@ test('U15 U19 U22 isolated forecasts retain conditional funding and immutable ev
   assert.equal(d.outlook,'Conditional');assert.ok(d.conditional.payments.length);assert.ok(d.conditional.payments.length<=3);
   assert.equal(d.totals31.principal,null);assert.equal(d.recommendation.at,null);assert.equal(d.availableFunds,null);
   assert.equal(d.loads.length,0);assert.equal(d.exposure.reserve,P+F);
-  assert.ok(billPayPreview(d,N).every(x=>['completed','opportunity'].includes(x.state)));
+  const preview=billPayPreview(d,N);
+  assert.ok(preview.every(x=>['completed','conditional','opportunity'].includes(x.state)));
+  assert.equal(preview[0].state,'conditional');
+  assert.equal(preview[0].at,Date.parse(d.conditional.payments[0].at));
  }
  assert.notDeepEqual(a.conditional.payments,b.conditional.payments);
  assert.equal(JSON.stringify(s),before);
@@ -329,4 +332,32 @@ test('S06 S08 one delayed post cannot clear a coupled pair or be reused after re
  const d=f(state(rows));assert.equal(d.conditional,null);assert.ok(d.exposure.reserve);
  const s=state(rows,[A],[],[{pending_fingerprint:a.fingerprint,posted_fingerprint:q.fingerprint,status:'matched',resolved_at:iso(N-H)}]);
  assert.equal(model(s).reconciliation.groups.flatMap(g=>g.witness).length,0);
+});
+
+test('Clarity U01–08 native replay retains dates, amounts and checks across views',()=>{
+ const now=t('2027-01-01T02:17:00');
+ for(const [s,c,final,expected] of [[nativeDebit(),B,523,[0,50000,100000]],[nativeCredit(),A,2070,[0,100000,100000]]]){
+  for(const x of s.records)x.occurred_at=iso(Date.parse(x.occurred_at)+now-N);
+  const d=f(s,c,now),before=JSON.stringify(d),plan=forecastPresentation(d);
+  assert.equal(plan.status,'Conditional');assert.equal(plan.total,600000);
+  assert.equal(d.totals31.principal,null);assert.equal(d.recommendation.at,null);
+  assert.equal(plan.payments[2].projectedBalance,final);
+  assert.deepEqual(plan.payments.map(p=>p.reloads.reduce((n,l)=>n+l.amount,0)),expected);
+  const dates=plan.payments.map(p=>p.at);
+  assert.deepEqual(plan.rows.filter(x=>x.kind==='projection').slice(0,3).map(x=>x.at),dates);
+  assert.deepEqual(billPayPreview(d,now).slice(0,3).map(x=>iso(x.at)),dates);
+  assert.ok(plan.loads.every(l=>l.verification==='Verify first'&&l.at<l.deadline));
+  assert.ok(plan.rows.every(x=>x.verification==='Verify first'));
+  assert.equal(JSON.stringify(d),before);
+ }
+});
+test('Clarity U04 U09 preserve scheduled cash, eligible prefix and incomplete totals',()=>{
+ const s=state([load(A,0.1,350000)],[A],[inventory(A,N-H,[{day:'2026-12-15',amount_cents:20000}])]);
+ const d=forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,horizonDays:10});
+ const plan=forecastPresentation(d);
+ assert.equal(plan.rows.filter(x=>x.snapshot).length,1);
+ assert.equal(plan.total,null);assert.equal(plan.conditional,false);
+ assert.equal(plan.payments[0].verification,d.prefixStatus[0]);
+ const e=f(state([load(A,0.1,350000)]));
+ assert.equal(forecastPresentation(e).status,'Eligible');
 });

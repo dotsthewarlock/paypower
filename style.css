@@ -400,3 +400,30 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 /* Funded exposure: distinguish limit-only opportunities from commitments. */
 .overnight-dates .preview-opportunity{color:var(--primary);background:var(--container)}
 .cash-evidence{font-size:.75rem;text-align:end;max-width:100%}
+
+/* Decision clarity. Each account shares a single forecast and disclosure order. */
+.decision-body,.decision-plan,.decision-plan>*{min-width:0}
+.decision-plan{display:grid;gap:8px;container-type:inline-size;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.decision-plan p{margin:0}
+.plan-heading,.plan-foot{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.plan-status{border-radius:24px;background:var(--warning-bg);color:var(--warning-ink);padding:5px 11px;font-size:.875rem}
+[data-outlook="Eligible"] .plan-status{background:var(--success-bg);color:var(--success-ink)}
+[data-outlook="Blocked"] .plan-status{background:var(--error-bg);color:var(--error-ink)}
+.plan-total,.plan-foot{font-size:.875rem;font-weight:600;color:var(--primary)}
+.plan-warning,.plan-later,.plan-commitment{font-size:.875rem;line-height:1.4}
+.plan-warning,.plan-later{color:var(--warning-ink)}
+.plan-commitment{background:var(--tertiary-container);color:var(--on-tertiary-container);border-radius:10px;padding:9px}
+.plan-list{list-style:none;padding:0;margin:0}
+.plan-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,1.22fr);align-items:center;column-gap:6px}
+.plan-line>:nth-child(n+2){text-align:right}
+.plan-labels,.plan-note{font-size:.8125rem;font-weight:500;line-height:1.45;color:var(--muted)}
+.plan-list .plan-line{padding:8px 0;border-top:1px solid var(--divider);min-height:44px}
+.plan-list .plan-note{grid-column:1/-1;text-align:left;margin-top:3px}
+.plan-units{font-weight:600;color:var(--primary)}
+.plan-foot{padding:9px 10px;border-radius:12px;background:var(--primary-container);color:var(--on-primary-container)}
+.decision-plan .disclosure,.decision-body .disclosure{margin-block:0;border-top:1px solid var(--divider)}
+.decision-plan summary,.decision-body summary{display:list-item;min-height:48px;padding-block:13px}
+.decision-plan summary:focus-visible,.decision-body summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.decision-body .bill-preview{margin-block:8px}
+.preview-conditional,.preview-review{background:var(--warning-bg);color:var(--warning-ink)}
+@container (max-width:300px){.plan-line{font-size:.875rem}.plan-labels,.plan-note{font-size:.8125rem}}
