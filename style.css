@@ -503,18 +503,6 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 .account-alerts:not(:empty){border-inline-start:3px solid var(--warning-ink);padding-inline-start:9px;display:grid;gap:2px}
 .account-alerts .plan-later,.account-alerts .plan-warning{font-size:.8125rem;line-height:1.35}
 .account-quick .bill-preview,#overview .account-quick .bill-preview{padding:0;margin:0}
-.account-quick .bill-preview h4,.account-quick .timeline-label{display:none}
-.account-quick .overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,2.8rem),1fr));gap:3px}
-.account-quick .overnight-dates .date-tile,#overview .account-quick .overnight-dates .date-tile{min-height:0;display:flex;gap:2px;align-items:center;padding:5px 1px;border-radius:8px}
-.account-quick time,#overview .account-quick time{font-size:.78rem}
-.account-quick .date-tile svg{width:16px;height:16px}
-.account-quick .preview-legend{font-size:.75rem;padding:0}
-.account-quick .room-label{margin:7px 0 3px;font-size:.8125rem}
-.remaining-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.remaining-grid>div{display:grid;font-size:.8125rem;color:var(--muted);gap:2px}
-.remaining-grid strong{color:var(--ink);font-size:.875rem}
-.remaining-grid .at-limit strong{color:var(--error-ink)}
-.remaining-grid .meter-graphic{height:5px}
 .plan-line{grid-template-columns:1fr 1.1fr 1fr 1.25fr;column-gap:4px;font-size:.875rem}
 .plan-units{font-size:.8125rem}
 .plan-foot{font-size:.8125rem;padding:7px}
@@ -524,7 +512,7 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 .decision-plan>details h4{margin:14px 0 6px}
 .decision-plan>details p{margin-block:5px}
 #overview .decision-plan .posted-dates .date-tile{display:block;min-height:0}
-@container(max-width:255px){.remaining-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plan-line{grid-template-columns:1fr 1fr 1fr 1.2fr;font-size:.8125rem}}
+@container(max-width:255px){.plan-line{grid-template-columns:1fr 1fr 1fr 1.2fr;font-size:.8125rem}}
 @media(max-width:600px){
  header.shell:has(#pwa-details:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.18fr);gap:0 4px}
  header.shell:has(#pwa-details:not([hidden]):not([open])){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.18fr) 48px}
@@ -536,4 +524,60 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
  header.shell .pwa-status{grid-column:2;grid-row:1/3;text-align:center;overflow-wrap:anywhere}
  header.shell:has(#pwa-details:not([hidden])) .brand h1{font-size:clamp(.875rem,4.2vw,1.05rem)}
  header.shell .pwa-details:not([open])>summary{justify-content:center}
+}
+
+/* Compact account overview. Shared theme tokens also cover high contrast focus. */
+header.shell{position:relative;padding-inline-end:60px}
+header.shell #workspace-link{position:absolute;inset-inline-end:6px;top:4px;display:grid;place-items:center;width:48px;height:48px;padding:0;background:transparent;border:0;color:inherit;border-radius:50%}
+header.shell #workspace-link:is(:hover,[aria-current]){background:var(--surface);color:var(--primary)}
+#overview>.page-title{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+#overview .decision-grid{gap:10px}
+#overview .compact-card{padding:4px 12px}
+#overview .compact-head{padding:0;border:0;gap:6px}
+#overview .compact-head h3{font-size:1.25rem;margin:0}
+#overview .decision-body{margin-top:0}
+#overview .decision-plan{gap:2px}
+.compact-head .balance-link,.compact-head .action-chip,.account-quick button,.action-lines button,.account-alerts button{
+ min-width:0;max-width:100%;min-height:48px;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
+.compact-head .balance-link .amount{font-size:1.25rem;font-weight:650}
+.compact-head .action-chip{display:flex;align-items:center;gap:5px;position:relative;isolation:isolate;color:var(--on-primary-container);font-size:.8125rem;font-weight:600;padding:7px 10px}
+.action-chip::before{content:"";position:absolute;inset:6px 0;background:var(--primary-container);border-radius:24px;z-index:-1}
+.compact-head .attention{color:var(--warning-ink)}
+.attention::before{background:var(--warning-bg)}
+.compact-head .issue{color:var(--error-ink)}
+.issue::before{background:var(--error-bg)}
+.action-chip svg,.action-lines svg{width:18px;height:18px}
+.account-quick .overnight-dates{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.account-quick .overnight-dates .date-tile,#overview .account-quick .overnight-dates .date-tile{display:block;padding:0;min-height:0;border-radius:10px;overflow-wrap:anywhere}
+.account-quick .date-tile button{width:100%;display:grid;justify-items:center;align-content:center;gap:2px;font-weight:600}
+.account-quick .date-tile svg{width:20px;height:20px}
+.account-quick time,#overview .account-quick time{font-size:.8125rem}
+.account-quick .posted-dates .date-tile{color:var(--muted);background:transparent;font-weight:400}
+.account-quick .remaining-grid{display:grid;width:100%;padding:4px 0;gap:1px}
+.room-row{display:grid;align-items:center;grid-template-columns:2.5rem minmax(0,1fr) 5rem;gap:6px;font-size:.875rem;line-height:1.55;text-align:start}
+.room-row strong{text-align:end}
+.room-track{display:flex;gap:3px}
+.room-track svg{flex:1;min-width:0;height:9px;border-radius:4px}
+.room-track .meter-track{fill:var(--surface-high)}
+.room-track .meter-funding{fill:var(--primary)}
+.action-lines{list-style:none;padding:0;margin:0;border-top:1px solid var(--divider)}
+.action-lines button{width:100%;display:grid;grid-template-columns:18px 3.35rem 1fr auto;align-items:center;text-align:start;gap:7px;font-size:.875rem}
+.action-lines svg{color:var(--primary)}
+.account-alerts button{text-align:start}
+.decision-plan:has(.account-quick)>details>summary{justify-content:flex-end;color:var(--primary);padding:4px 0;font-size:.875rem}
+.decision-plan:has(.account-quick)>details>summary::before{display:none}
+.decision-plan:has(.account-quick)>details>summary::after{content:'';width:8px;height:8px;margin:0 6px 4px 10px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg)}
+.decision-plan:has(.account-quick)>details[open]>summary::after{transform:rotate(225deg)}
+@container(max-width:19rem){
+ .action-lines button{grid-template-columns:3.2rem minmax(0,1fr) minmax(0,auto);gap:4px}
+ .action-lines svg{display:none}
+ .room-row{grid-template-columns:2.3rem minmax(0,1fr) 4.6rem}
+ .account-quick .overnight-dates,#overview .account-quick .overnight-dates{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.2rem),1fr))}
+}
+@media(max-width:600px){
+ header.shell{padding-inline-end:58px;min-height:56px}
+ main.shell{padding-top:6px}
+ nav.shell button{flex:1 1 0;font-size:.75rem;min-width:0}
+ nav.shell button[aria-current=page]{background:transparent;color:var(--ink)}
+ nav.shell button[aria-current=page] .nav-icon{box-sizing:content-box;padding:5px 16px;border-radius:24px;background:var(--primary-container);color:var(--on-primary-container)}
 }

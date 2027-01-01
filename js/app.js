@@ -11,7 +11,7 @@ import {LIMIT_FRESH_MS,forwardSchedulingEvents as accountEvents,createForwardSch
 import {node,renderDashboard,renderReload,renderSchedule,renderActivity,renderRecords,renderManagement,renderPlanningSettings} from './views.js';
 import {defaults,validateSettings} from './settings-model.js';
 const byId=id=>document.getElementById(id);
-const file=byId('file'),navigation=[...document.querySelectorAll('nav button[data-view]')];
+const file=byId('file'),navigation=[...document.querySelectorAll('button[data-view]')];
 let bundle=freshEvidenceWorkspace(),view={data:empty(),profiles:[],settings:defaults(),issues:[],review:[],blocked:false};
 let store=null,snapshot=null,busy=false,stale=false,storageFault=false,initialized=false,selected='all',section='overview',upcomingCard=null,evidencePage=0;
 let noticeTimer=0,refreshTimer=0;
@@ -39,7 +39,7 @@ window.addEventListener('paypower-update-lock',event=>{
  if(!initialized||busy||stale||storageFault||readingPolicy||picking||testPolicy||edits.size||
     view.data.settlementChecks?.size||Object.keys(initialScenario).some(k=>scenario[k]!==initialScenario[k]))return;
  updating=true;
- main.inert=true;
+ main.inert=true;byId('workspace-link').inert=true;
  document.querySelector('nav.shell').inert=true;
  event.detail.ready=true;
 });
@@ -47,7 +47,7 @@ window.addEventListener('paypower-update-lock',event=>{
 // prevent writes through the existing stale-workspace guard until reopened.
 window.addEventListener('paypower-update-interrupted',()=>{stale=true;syncControls()});
 window.addEventListener('paypower-update-unlock',()=>{
- updating=false;main.inert=false;document.querySelector('nav.shell').inert=false;
+ updating=false;main.inert=false;byId('workspace-link').inert=false;document.querySelector('nav.shell').inert=false;
 });
 function renderPolicyTesting(now=Date.now()){
  const root=byId('policy-result'),status=byId('policy-status');
@@ -135,11 +135,33 @@ function restoreInteraction(root,m){
   if(target)target.focus({preventScroll:true});if(decisionPage())window.scrollTo(m.x,m.y);
 }
 
-function go(next,anchor=null,card=null){
- if(card)upcomingCard=card;section=next;
- for(const b of navigation){const on=b.dataset.view===next;byId(b.dataset.view).hidden=!on;if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
- render();window.scrollTo(0,0);
- if(anchor){const target=byId(anchor);if(target){const d=target.closest('details');if(d)d.open=true;target.scrollIntoView({block:'start'});(d?.querySelector('summary')??target).focus({preventScroll:true})}}
+const positions=new Map();
+function go(next,anchor=null,card=null,at=null){
+ if(updating)return;
+ positions.set(section,scrollY);
+ if(card){
+  upcomingCard=card;
+  if(next==='records')selected=card;
+ }
+ section=next;
+ for(const b of navigation){
+  const on=b.dataset.view===next;
+  byId(b.dataset.view).hidden=!on;
+  if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+ }
+ render();
+ const root=byId(next);
+ let target=anchor?byId(anchor):null;
+ if(card&&!target){
+  const matches=[...root.querySelectorAll('[data-card-id]')].filter(el=>el.dataset.cardId===card);
+  target=matches.find(el=>Date.parse(el.dataset.at)===at&&!el.matches('.load-event'))??matches[0];
+  if(next==='records')target=root.querySelector('select[aria-label="Filter card"]')??byId('evidence-review');
+ }
+ if(!target){window.scrollTo(0,card||anchor?0:positions.get(next)??0);return}
+ for(let el=target;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+ if(target.matches('article,div,section'))target.tabIndex=-1;
+ target.scrollIntoView({block:'start'});
+ (target.matches('details')?target.querySelector('summary'):target)?.focus({preventScroll:true});
 }
 const btn=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b};
 function reviewHandlers(){return {
