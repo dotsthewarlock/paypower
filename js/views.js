@@ -134,7 +134,7 @@ function renderPending(view,onResolve,settings,now=Date.now(),evaluation=createA
  const exceptions=node('div',undefined,'notice-exceptions');
  for(const account of accountIds){
   const evidence=evaluation.evidence(account,'conservative');
-  const recommendations=settings?view.profiles.filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>evidence.forwardModel?forwardForecast(state,p.selected.card_id,settings,{now,evaluation}).recommendation:recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence,sharedReport:evaluation.report(p.selected.card_id)})):[];
+  const recommendations=settings?orderedProfiles(view).filter(p=>!p.archived&&p.selected?.account_id===account).map(p=>evidence.forwardModel?forwardForecast(state,p.selected.card_id,settings,{now,evaluation}).recommendation:recommendPayment(state,p.selected.card_id,settings,{now,sharedEvidence:evidence,sharedReport:evaluation.report(p.selected.card_id)})):[];
   const p=reconciliationPresentation(evidence,recommendations);
   const label=view.profiles.find(p=>p.selected?.account_id===account||p.id===account)?.label??account;
   if(evidence.forwardModel){
@@ -228,7 +228,13 @@ export function renderRecords(root, state, selected, onFilter) {
 
 const methodNames={in_store:'In-store',online_credit:'Online credit',online_debit:'Online debit',interac:'Interac e-Transfer',direct_deposit:'Direct deposit'};
 import {CARD_STATUSES as statuses} from './onboarding.js';
-const profileCards=view=>view.profiles.filter(p=>!p.archived&&p.selected).map(p=>p.selected);
+// A display preference only. Do not reorder evidence or change selected cards.
+let reverseOrder=false;
+const byName=(a,b)=>a.localeCompare(b,'en',{numeric:true,sensitivity:'base'})*(reverseOrder?-1:1);
+export function orderedProfiles(view){
+ return [...view.profiles].sort((a,b)=>byName(a.label,b.label));
+}
+const profileCards=view=>orderedProfiles(view).filter(p=>!p.archived&&p.selected).map(p=>p.selected);
 function selectOf(values,value,labelText){
   const s=node('select');s.setAttribute('aria-label',labelText);
   for(const [v,l] of values)s.append(option(v,l));s.value=value;return s;
@@ -335,7 +341,7 @@ export function utilizationOverview(item,d){
  }
  item.append(section);
 }
-function groupPlans(view,settings,now,evaluation=createAccountEvaluation(view.data,now)){return view.profiles.filter(p=>!p.archived).map(p=>({profile:p,data:p.selected?forwardForecast(view.data,p.selected.card_id,settings,{now,evaluation}):null}));}
+function groupPlans(view,settings,now,evaluation=createAccountEvaluation(view.data,now)){return orderedProfiles(view).filter(p=>!p.archived).map(p=>({profile:p,data:p.selected?forwardForecast(view.data,p.selected.card_id,settings,{now,evaluation}):null}));}
 const progressNames={posted:'Posted',pending:'Pending',modeled:'Modeled attempt',uncertain:'Uncertain',suggestion:'Hypothetical'};
 const progressStyles={posted:'used',pending:'reserved',modeled:'suggested',uncertain:'caution',suggestion:'suggested'};
 function progressMeter(w,settings){
@@ -427,8 +433,8 @@ export function urgencyStage(deadline,now){
  if(!Number.isFinite(deadline))return 'unknown';
  return deadline-now<=48*3600000?'act':deadline-now<=7*86400000?'prepare':'anticipate';
 }
-export function billPayPreview(d,now){
- if(d.forwardScheduling){const past=(d.recent??[]).slice(0,5).map(r=>({state:'completed',at:r.timestamp_precision==='date'?localMidnight(r.occurred_at.slice(0,10)):Date.parse(r.occurred_at),amount:-r.amount_cents})).sort((a,b)=>a.at-b.at);const selected=forecastPresentation(d);const future=selected.rows.filter(r=>Date.parse(r.latest??r.at)>=now).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(0,5).map(r=>({state:r.kind==='commitment'?(r.snapshot?'scheduled':'inferred'):selected.conditional&&r.funded?'conditional':(r.verification??d.verification?.status)==='Verify first'?(r.funded?'review':'opportunity'):r.funded&&!r.standard_reload_count?'ready':(d.exposure.reason||!r.funded&&r.standard_reload_count===null)?'opportunity':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,conditional:r.kind!=='commitment'||!r.snapshot,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));return [...future,...past];}
+export function billPayPreview(d,now,through=null){
+ if(d.forwardScheduling){const past=(d.recent??[]).slice(0,5).map(r=>({state:'completed',at:r.timestamp_precision==='date'?localMidnight(r.occurred_at.slice(0,10)):Date.parse(r.occurred_at),amount:-r.amount_cents})).sort((a,b)=>a.at-b.at);const selected=forecastPresentation(d);const future=selected.rows.filter(r=>Date.parse(r.latest??r.at)>=now&&(through===null||Date.parse(r.at)<=through)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(0,through===null?5:Infinity).map(r=>({state:r.kind==='commitment'?(r.snapshot?'scheduled':'inferred'):selected.conditional&&r.funded?'conditional':(r.verification??d.verification?.status)==='Verify first'?(r.funded?'review':'opportunity'):r.funded&&!r.standard_reload_count?'ready':(d.exposure.reason||!r.funded&&r.standard_reload_count===null)?'opportunity':'funding',at:Date.parse(r.at),amount:r.amount,covered:r.funded,conditional:r.kind!=='commitment'||!r.snapshot,deadline:r.loadDeadline?Date.parse(r.loadDeadline):null,urgency:r.loadDeadline?urgencyStage(Date.parse(r.loadDeadline),now):null}));return [...future,...past];}
 
  if(d.prospective){
   const posted=d.recent?.[0],past=posted?[{state:'completed',at:Date.parse(posted.occurred_at),amount:-posted.amount_cents}]:[];
@@ -471,13 +477,13 @@ function previewIcon(state){
  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('preview-icon');
  const p=document.createElementNS(NS,'path');p.setAttribute('d',previewIcons[['conditional','review'].includes(state)?'opportunity':state]??previewIcons.scheduled);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;
 }
-export function overnightPreview(box,d,now){
- const dates=billPayPreview(d,now),section=node('section',undefined,'bill-preview');
+export function overnightPreview(box,d,now,through=null){
+ const dates=billPayPreview(d,now,through),section=node('section',undefined,'bill-preview');
 
  if(d.forwardScheduling){
   section.append(node('h4','Bill Pay'));const future=dates.filter(s=>s.state!=='completed'),past=dates.filter(s=>s.state==='completed');
   for(const [name,items,historical] of [['Upcoming',future,false],['Previous',past,true]]){const list=node('ol',undefined,'overnight-dates'+(historical?' posted-dates':''));list.setAttribute('aria-label',name+' Bill Pay');list.setAttribute('role','list');section.append(node('span',historical?'Previous':'Forecast · ET','muted timeline-label'));
-   for(let i=0;i<5;i++){const s=items[i-(historical?5-items.length:0)];if(!s){const empty=node('li',undefined,'date-placeholder');empty.setAttribute('aria-hidden','true');list.append(empty);continue;}
+   for(let i=0;i<(historical||through===null?5:items.length);i++){const s=items[i-(historical?5-items.length:0)];if(!s){const empty=node('li',undefined,'date-placeholder');empty.setAttribute('aria-hidden','true');list.append(empty);continue;}
     const tile=node('li',undefined,'date-tile preview-'+s.state),time=node('time',shortDate(s.at));tile.dataset.at=new Date(s.at).toISOString();tile.dataset.state=s.state;time.dateTime=tile.dataset.at;tile.setAttribute('aria-label',previewLabels[s.state]+' · '+date(s.at)+' ET'+(historical?'':' · '+money(s.amount)));tile.append(time);
     if(!historical){tile.dataset.urgency=s.urgency??'none';tile.append(previewIcon(s.state==='inferred'?'unknown':s.state));if((s.state==='scheduled'||s.state==='inferred')&&!s.covered)tile.classList.add('preview-review');}list.append(tile);}
    section.append(list);
@@ -754,6 +760,15 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
 }
 export function renderPlanningSettings(root,settings,error,handlers,now=Date.now()){
   root.replaceChildren();const item=card('Planning settings');
+  const order=selectOf([['normal','P1 → P2'],['reverse','P2 → P1']],reverseOrder?'reverse':'normal','Account order');
+  order.addEventListener('change',()=>{
+    reverseOrder=order.value==='reverse';
+    const cards=[...document.querySelectorAll('#management > details[data-disclosure^="profile-"]')];
+    const end=cards.at(-1)?.nextSibling;
+    cards.sort((a,b)=>byName(a.dataset.label,b.dataset.label));
+    for(const el of cards)el.parentNode.insertBefore(el,end);
+  });
+  item.append(field('Account order · this session',order));
   const rolling=node('input');rolling.type='checkbox';rolling.checked=settings.rolling;const calendar=node('input');calendar.type='checkbox';calendar.checked=settings.calendar;
   const assumed=node('input');assumed.type='checkbox';assumed.checked=settings.cobaltAssumed;
   const check=(title,input)=>{const label=node('label',undefined,'check');label.append(input,node('span',title));return label};
@@ -790,7 +805,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
   const custom=scenario.amount!==100000||scenario.mode!=='hybrid'||scenario.horizonDays!==DURABLE_POLICY.projection.horizon_days||scenario.method!=='in_store'||scenario.balanceOverride!=null;
   if(custom)root.append(node('p','Custom simulation · Schedule only · verify before acting','caution-text'));
   const overview=disclosure('Profile totals and evidence','schedule-overview'),timeline=[];
-  for(const profile of view.profiles.filter(p=>!p.archived&&p.selected)){
+  for(const profile of orderedProfiles(view).filter(p=>!p.archived&&p.selected)){
     const c=profile.selected,projection=forwardForecast(state,c.card_id,settings,{now,amount:scenario.amount,horizonDays:scenario.horizonDays,method:scenario.method,mode:scenario.mode,
       balanceOverride:scenario.overrideCard===c.card_id?scenario.balanceOverride:null,evaluation});
     const item=card(profile.label+' · •'+c.card_last4);
@@ -816,7 +831,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
   for(const {profile:p,data:d} of groupPlans(view,settings,now,evaluation))if(d)actual.append(paymentDetails(p,d,settings));
   const schedule=node('section',undefined,'timeline');schedule.append(node('h3','Payments and reloads · ET','section-title'));
   const extended=disclosure('Beyond 31 days','extended-timeline');
-  timeline.sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='load'&&b.kind!=='load'?-1:b.kind==='load'&&a.kind!=='load'?1:0)||a.profile.localeCompare(b.profile));
+  timeline.sort((a,b)=>a.at.localeCompare(b.at)||(a.kind==='load'&&b.kind!=='load'?-1:b.kind==='load'&&a.kind!=='load'?1:0)||byName(a.profile,b.profile));
   if(!timeline.length)schedule.append(node('p','No modeled dates for selected active profiles.','muted'));
   let previous='';
   for(const [index,r] of timeline.entries()){
@@ -906,8 +921,8 @@ export function renderManagement(root,view,handlers){
   const create=card('Create local profile'),newLabel=textInput('','New profile label');
   create.append(submitForm([field('Profile label',newLabel)],'Create profile',()=>handlers.onProfile({account:'profile-'+crypto.randomUUID().slice(0,28),label:newLabel.value,archived:false,current:null})));
   root.append(create);
-  for(const p of view.profiles){
-    const details=node('details',undefined,'card');details.dataset.disclosure='profile-'+p.id;
+  for(const p of orderedProfiles(view)){
+    const details=node('details',undefined,'card');details.dataset.disclosure='profile-'+p.id;details.dataset.label=p.label;
     details.append(node('summary',p.label+' · '+p.cards.length+' card(s)'+(p.archived?' · archived':'')));
     const name=textInput(p.label,'Profile label');
     const options=[['','Automatic (only one eligible card)'],...p.cards.filter(eligible).map(c=>[c.card_id,'•'+c.card_last4])];
@@ -920,7 +935,7 @@ export function renderManagement(root,view,handlers){
     for(const c of p.cards){
       const item=node('div',undefined,'notice-item');
       item.append(node('strong','Card •'+c.card_last4+' · '+c.status),node('p','Local ID: '+c.card_id+' · '+c.evidence_status,'muted'));
-      const account=selectOf(view.profiles.map(q=>[q.id,q.label]),c.account_id,'Assign profile'),
+      const account=selectOf(orderedProfiles(view).map(q=>[q.id,q.label]),c.account_id,'Assign profile'),
         status=selectOf(statuses.map(s=>[s,s]),c.status,'Card status'),
         reload=selectOf([['unknown','Unknown'],['true','Reloadable'],['false','Non-reloadable']],String(c.reloadable??'unknown'),'Reloadability'),
         replacement=selectOf([['','No replacement'],...view.data.cards.filter(a=>a.card_id!==c.card_id).map(a=>[a.card_id,cardName(a)])],c.replacement_card_id??'','Replacement card');
@@ -932,7 +947,7 @@ export function renderManagement(root,view,handlers){
     root.append(details);
   }
   const registration=card('Register historical or current card');
-  const account=selectOf(view.profiles.map(p=>[p.id,p.label]),view.profiles[0]?.id??'','Registration profile');
+  const account=selectOf(orderedProfiles(view).map(p=>[p.id,p.label]),view.profiles[0]?.id??'','Registration profile');
   const suffix=textInput('','Last four digits',4);suffix.pattern='[0-9]{4}';suffix.inputMode='numeric';
   const status=selectOf(statuses.map(s=>[s,s]),'unknown','Registration status'),
     reload=selectOf([['unknown','Unknown'],['true','Reloadable'],['false','Non-reloadable']],'unknown','Registration reloadability');
@@ -1039,7 +1054,7 @@ function renderPlan(root,d,plan,id,now){
  panel.dataset.outlook=status;
  panel.dataset.verification=d.verification.next;
  panel.dataset.scenario=conditional?'conditional':'standard';
- const header=node('div',undefined,'plan-heading');
+ const header=node('div',undefined,'plan-heading'),alerts=node('div',undefined,'account-alerts');
  const badge=d.verification.next==='Blocked'?'Blocked':conditional||d.verification.next==='Verify first'||status==='Verify first'?'Verify':status;
  panel.dataset.badge=badge;
  header.append(node('strong',badge,'plan-status'));
@@ -1048,21 +1063,22 @@ function renderPlan(root,d,plan,id,now){
  panel.append(header);
  const period=rollingCaption(plan,now);
  panel.append(node('p',period.text,'plan-range muted'));
- if(period.crossing)panel.append(node('p','Processing may finish after the '+shortDate(period.end)+' '+shortTime(period.end)+' ET cutoff.','plan-warning cutoff'));
+ if(period.crossing)alerts.append(node('p','Processing may finish after the '+shortDate(period.end)+' '+shortTime(period.end)+' ET cutoff.','plan-warning cutoff'));
  for(const c of d.commitments){
   panel.append(node('p',(c.snapshot?'Issuer scheduled':c.legacy?'Local plan':'Potential commitment')+' · '+commitmentDate(c)+' · '+money(c.amount)+' + '+money(c.fee)+' fee','plan-commitment'));
  }
  const first=payments[0],later=new Set(d.verification.laterChecks);
  const cue=paymentCue(d,plan);
- if(cue)panel.append(node('p',cue,'plan-warning'));
- if(first&&d.verification.next==='Blocked')panel.append(node('p',displayReason(d,d.recommendation.reason)||'Funding blocked. Projection only.','warn'));
- if(!first)panel.append(node('p',displayReason(d,d.recommendation.reason)||'No funded payment established. Review evidence.','muted'));
+ if(cue)alerts.append(node('p',cue,'plan-warning'));
+ if(first&&d.verification.next==='Blocked')alerts.append(node('p',displayReason(d,d.recommendation.reason)||'Funding blocked. Projection only.','warn'));
+ if(!first)alerts.append(node('p',displayReason(d,d.recommendation.reason)||'No funded payment established. Review evidence.','muted'));
+ panel.insertBefore(alerts,header.nextSibling);
  const list=node('ol',undefined,'plan-list');
  const details=disclosure('Funding dates and fees · ET','funding-'+id);
  let required=0;
  if(first){
   const labels=node('div',undefined,'plan-line plan-labels');
-  for(const title of ['Date · ET','Payment','Reload'])labels.append(node('span',title));
+  for(const title of ['Pay · ET','Amount','Reload','Units'])labels.append(node('span',title));
   panel.append(labels);
  }
  for(const [i,r] of payments.entries()){
@@ -1071,12 +1087,15 @@ function renderPlan(root,d,plan,id,now){
   const item=node('li',undefined,'plan-line');
   item.dataset.at=r.at;item.dataset.reload=String(amount);item.dataset.status=r.verification;
   const day=node('time',shortDate(r.at));day.dateTime=r.at;
-  item.append(day,node('strong',compactAmount(r.amount)),node('span',amount?units(amount):'None','plan-units'));
-  const verify=r.verification!=='Eligible';
-  if(amount||verify&&!conditional){
-   const times=[...new Set(r.reloads.map(l=>shortDate(l.at)))].join(', ');
-   const note=[verify&&!conditional?'Verify first':'',amount?'Reload '+times+' · before '+shortDate(r.at)+' '+shortTime(r.at)+' ET':''].filter(Boolean);
-   item.append(node('span',note.join(' · '),'plan-note'));
+  const dates=[...new Set(r.reloads.map(l=>shortDate(l.at)))];
+  item.append(day,node('strong',compactAmount(r.amount)),node('span',dates.join(', ')||'—'),node('span',amount?units(amount):'—','plan-units'));
+  if(r.verification!=='Eligible'&&!conditional)alerts.append(node('p',shortDate(r.at)+' · '+r.verification,'plan-warning'));
+  for(const l of r.reloads){
+   const deadline=Date.parse(l.deadline);
+   if(urgencyStage(deadline,now)==='act'||shortTime(deadline)!=='00:00'){
+    const msg='Fund '+units(l.amount)+' before '+date(l.deadline)+' ET';
+    if(!alerts.textContent.includes(msg))alerts.append(node('p',msg,'plan-warning'));
+   }
   }
   list.append(item);
   details.append(node('h4',date(r.at)+' ET · '+money(r.amount)+' · '+r.verification));
@@ -1093,7 +1112,7 @@ function renderPlan(root,d,plan,id,now){
   const foot=node('div',undefined,'plan-foot');
   foot.append(node('span','Reloads · '+(required?units(required)+' ('+compactAmount(required)+')':'None')),node('span','After '+payments.length+' · '+money(payments.at(-1).projectedBalance)));
   panel.append(foot);
-  if((required||conditional&&plan.loads.length)&&later.size)panel.append(node('p','Before reloading · '+[...later].map(x=>x==='Verify remaining reload capacity after the balance gap'?'Check available reload capacity':x).join(' · '),'plan-later'));
+  if((required||conditional&&plan.loads.length)&&later.size)alerts.append(node('p','Before reloading · '+[...later].map(x=>x==='Verify remaining reload capacity after the balance gap'?'Check available reload capacity':x).join(' · '),'plan-later'));
   panel.append(details);
  }
  const checks=disclosure('Checks and assumptions','checks-'+id);
@@ -1103,6 +1122,39 @@ function renderPlan(root,d,plan,id,now){
  if(d.failedAttemptSensitivity)checks.append(node('p','Possible failed-attempt velocity · '+(d.failedAttemptSensitivity.at===null?'eligibility unknown':date(d.failedAttemptSensitivity.at)+' ET · limit only'),'muted'));
  if(checks.children.length>1)panel.append(checks);
  root.append(panel);
+}
+function accountOverview(panel,more,d,now){
+ const alerts=panel.querySelector('.account-alerts');
+ const strip=node('div',undefined,'account-quick');
+ overnightPreview(strip,d,now,now+31*D);
+ const calendar=strip.querySelector('.bill-preview');
+ const past=calendar.querySelector('.posted-dates');
+ if(past)more.append(node('h4','Previous Bill Pay'),past);
+ const meters=node('div',undefined,'remaining-grid');
+ function capacity(label,value,cap,restricted){
+  const cell=node('div',undefined,restricted?'at-limit':'');
+  cell.append(node('span',label),node('strong',value==null?'Unknown':overviewMoney(value,Math.floor)));
+  if(value!=null&&cap>0)cell.append(meterGraphic([['funding',Math.max(0,Math.min(100,100*value/cap))]],label+' · '+money(value)+' remaining',true));
+  meters.append(cell);
+ }
+ for(const w of d.currentProgress){
+  const count=w.count>=w.countCap,full=w.used>=w.cap;
+  capacity(windowName(w.hours),Math.max(0,w.cap-w.used),w.cap,count||full);
+  if(count||full)alerts.append(node('p',windowName(w.hours)+' Bill Pay '+(count&&full?'count and amount':count?'count':'amount')+' limit reached','warn'));
+ }
+ capacity('Reload',d.capacity.rollingRoom,1000000,d.capacity.rolling>=1000000);
+ if(d.capacity.rolling>=1000000)alerts.append(node('p','Assumed rolling reload ceiling reached','warn'));
+ strip.append(node('div','Modeled room · Bill Pay and rolling reload','muted room-label'),meters);
+ panel.querySelector('.plan-range').after(strip);
+ // Move the existing controls, retaining all settlement handlers and evidence.
+ const funding=panel.querySelector('[data-disclosure^="funding-"]');
+ if(funding)more.prepend(funding);
+ for(const part of [...more.querySelectorAll('details')].reverse()){
+  const title=part.querySelector(':scope > summary');
+  if(title)title.replaceWith(node('h4',title.textContent));
+  part.replaceWith(...part.childNodes);
+ }
+ panel.append(more);
 }
 function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
  const r=d.recommendation,box=node('div',undefined,'decision-body'),summary=node('div');
@@ -1120,16 +1172,18 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
   detail.append(row('Records through',d.capture?.observed_through?date(d.capture.observed_through)+' ET':'Unknown'));
  const failed=d.exposure.provenance.modeledOutcomes.filter(x=>x.status==='modeled_nsf').length;
  if(failed)detail.append(node('p',failed+' modeled failed attempts · insufficient modeled cash','muted'));
- const more=disclosure('Calendar, limits and evidence','support-'+p.id);
+ const more=disclosure('Details and evidence','support-'+p.id);
  const checks=summary.querySelector('[data-disclosure^="checks-"]');
  if(checks)more.append(checks);
  box.append(summary);
  if(dashboardNow!==null){
-  overnightPreview(more,d,now);
-  const limits=disclosure('Conservative limits and usage','usage-'+p.id);
-  reloadOverview(limits,d);utilizationOverview(limits,d);more.append(limits);
- }else more.firstElementChild.textContent='Checks and supporting evidence';
- more.append(detail);box.append(more);
+  more.append(node('h4','Limits and usage'));
+  reloadOverview(more,d);utilizationOverview(more,d);more.append(detail);
+  accountOverview(summary.querySelector('.decision-plan'),more,d,now);
+ }else{
+  more.firstElementChild.textContent='Checks and supporting evidence';
+  more.append(detail);box.append(more);
+ }
  const times=[r.at,...plan.payments.map(x=>Date.parse(x.at)),...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));
  item.append(box);
 }

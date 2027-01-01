@@ -27,9 +27,9 @@ def compare_layout(browser,state,tmp,backup,draw):
  prior=tmp/'layout-base'
  prior.mkdir()
  subprocess.run(['tar','-xf','-','-C',str(prior)],input=subprocess.check_output(
-  ['git','archive','a832710819dd68c42fd43620c8eebfeeb7334d86'],cwd=ROOT),check=True)
+  ['git','archive','c90662ffab21cd3d5e61f0c8c5bd45db3690b318'],cwd=ROOT),check=True)
  measurements={}
- for version,source in [('1.3.7',prior),('1.3.8',A)]:
+ for version,source in [('1.3.8',prior),('1.3.9',A)]:
   context=browser.new_context(service_workers='block',color_scheme='dark',reduced_motion='reduce')
   try:
    state['root']=source
@@ -54,16 +54,16 @@ def compare_layout(browser,state,tmp,backup,draw):
     expect(target).to_be_visible()
     if screen=='Activity':
      expect(target.locator('tbody tr').first).to_be_visible()
-     if version=='1.3.8':
+     if version=='1.3.9':
       assert target.evaluate("el=>el.querySelector('table').getBoundingClientRect().top<el.querySelector('#evidence-review').getBoundingClientRect().top")
     for width in (360,412):
      tab.set_viewport_size({'width':width,'height':850})
      assert target.evaluate('el=>el.scrollWidth<=el.clientWidth+1'),(version,screen,width)
      key=screen+'-'+str(width)
      measurements.setdefault(key,{})[version]=round(target.bounding_box()['height'])
-     if not component and version=='1.3.8':
+     if not component and version=='1.3.9':
       tab.locator('nav.shell').evaluate("el=>el.style.setProperty('display','none','important')")
-      target.screenshot(path=str(OUT/f'138-{key}.png'),animations='disabled')
+      target.screenshot(path=str(OUT/f'139-{key}.png'),animations='disabled')
       tab.locator('nav.shell').evaluate("el=>el.style.removeProperty('display')")
     if component:target.evaluate('el=>el.remove()')
    assert json.loads(tab.evaluate('(key)=>localStorage.getItem(key)',KEY))==backup
@@ -71,9 +71,9 @@ def compare_layout(browser,state,tmp,backup,draw):
    context.close()
    state['root']=A
  for values in measurements.values():
-  values['reduction_pct']=round(100*(1-values['1.3.8']/values['1.3.7']),1)
- (OUT/'138-heights.json').write_text(json.dumps(measurements,indent=2))
- print('V138_LAYOUT_PASS',json.dumps(measurements),flush=True)
+  values['reduction_pct']=round(100*(1-values['1.3.9']/values['1.3.8']),1)
+ (OUT/'139-heights.json').write_text(json.dumps(measurements,indent=2))
+ print('V139_LAYOUT_PASS',json.dumps(measurements),flush=True)
 
 def check_build():
  expected=json.loads((ROOT/'tools/pwa-assets.json').read_text())
@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_role('button',name='Register card',exact=True).click()
    page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).decisions.some(d=>d.kind==='register_card')",arg=KEY,timeout=10000)
    page.get_by_role('navigation').get_by_role('button',name='Activity',exact=True).click()
-   if VERSION in ('1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
     auto=page.locator('#automatic-copy-review')
     expect(auto.locator('summary').first).to_have_text('Automatically consolidated exact copies · 1 groups')
@@ -203,19 +203,20 @@ with tempfile.TemporaryDirectory() as tmp:
     page.get_by_role('button',name='Confirm selected reviewed copies').click()
     expect(page.locator('#evidence-review')).to_contain_text('0 blocking review items')
    page.screenshot(path=str(OUT/'100-evidence-mobile.png'),animations='disabled')
-   if VERSION in ('1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
     page.get_by_role('navigation').get_by_role('button',name='Overview',exact=True).click()
     expect(page.locator('#notice')).not_to_be_visible(timeout=10000)
     for width,theme in [(320,'light'),(390,'dark'),(1280,'light')]:
      page.set_viewport_size({'width':width,'height':844});page.emulate_media(color_scheme=theme)
      tile=page.locator('#overview .bill-preview');expect(tile).to_have_count(1)
-     expect(tile.locator('ol[aria-label="Upcoming Bill Pay"] > li')).to_have_count(5)
+     expect(tile.locator('ol[aria-label="Upcoming Bill Pay"]')).to_have_count(1)
+     tile=page.locator('#overview .decision-plan details')
      expect(tile.locator('ol[aria-label="Previous Bill Pay"] > li')).to_have_count(5)
      expect(tile.locator('.posted-dates time')).to_have_count(1)
      expect(tile.locator('.posted-dates svg')).to_have_count(0)
-     if VERSION in ('1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+     if VERSION in ('1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
       expect(page.locator('#overview .cash-evidence').first).to_contain_text('Reported')
-     if VERSION in ('1.3.6','1.3.7','1.3.8'):
+     if VERSION in ('1.3.6','1.3.7','1.3.9'):
       expect(page.locator('#overview [data-outlook]').first).to_be_visible()
       assert 'Unknown modeled funded principal' not in page.locator('#overview').inner_text()
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
@@ -239,7 +240,7 @@ with tempfile.TemporaryDirectory() as tmp:
    expect(p2.locator('#import-result')).to_contain_text('Workspace merged')
    assert json.loads(p2.evaluate('(key)=>localStorage.getItem(key)',KEY))==actual
    p2.screenshot(path=str(OUT/'100-merged-desktop.png'),animations='disabled')
-   if VERSION in ('1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
     prior=[]
     for i,(stamp,bal) in enumerate([('11-28-2026 10:00 AM (GMT)','CAD 305.85'),('12-01-2026 10:00 AM (GMT)','CAD 203.90'),('12-04-2026 10:00 AM (GMT)','CAD 101.95'),('12-06-2026 10:00 AM (GMT)','CAD 0.00')]):
      prior.extend([obs(f'hp{i}','synthetic-a','Bill Payment','CAD -100.00',bal,stamp),obs(f'hf{i}','synthetic-a','Bill Payment','CAD -1.95',bal,stamp)])
@@ -248,13 +249,13 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(p2.locator('#notice')).not_to_be_visible(timeout=10000)
     for width,theme in [(390,'light'),(1280,'dark')]:
      p2.set_viewport_size({'width':width,'height':844});p2.emulate_media(color_scheme=theme)
-     tiles=p2.locator('#overview .bill-preview .posted-dates time');expect(tiles).to_have_count(5)
+     tiles=p2.locator('#overview .decision-plan details .posted-dates time');expect(tiles).to_have_count(5)
      times=tiles.evaluate_all('(els)=>els.map(x=>x.dateTime)');assert times==sorted(times),times
-     expect(p2.locator('#overview .bill-preview .posted-dates svg')).to_have_count(0)
+     expect(p2.locator('#overview .decision-plan details .posted-dates svg')).to_have_count(0)
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
      p2.screenshot(path=str(OUT/f'110-full-timeline-{width}-{theme}.png'),animations='disabled',full_page=True)
     print('V110_FULL_TIMELINE_PASS',flush=True)
-    if VERSION in ('1.3.6','1.3.7','1.3.8'):
+    if VERSION in ('1.3.6','1.3.7','1.3.9'):
      p2.set_viewport_size({'width':360,'height':800})
      draw="""async screen => {
        const {renderDashboard,renderReload,renderSchedule}=await import('./js/views.js');
@@ -279,7 +280,14 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(scope.locator('.conditional-plan')).to_contain_text('31-day projection')
      expect(scope.locator('.plan-status')).to_have_text('Verify')
      assert 'Funded principal unknown' not in scope.inner_text()
-     expect(scope.locator('.bill-preview').first).not_to_be_visible()
+     expect(scope.locator('.bill-preview').first).to_be_visible()
+     expect(scope.locator('.bill-preview time')).to_have_count(6)
+     expect(scope.locator('.remaining-grid strong')).to_have_count(4)
+     expect(scope.locator('.account-alerts')).to_have_count(1)
+     expect(scope.locator('.decision-body details')).to_have_count(1)
+     assert 'before' not in scope.locator('.plan-list').inner_text().lower()
+     assert scope.locator('.plan-list li').evaluate_all("rs=>rs.map(r=>r.children[2].textContent)")==['—','Dec 31','Jan 6']
+     expect(scope.locator('.decision-plan details')).to_contain_text('Fund before')
      assert '$0.00 modeled funded principal' not in scope.inner_text()
      assert p2.evaluate('document.documentElement.scrollWidth<=innerWidth')
      def plan_rows():
@@ -330,12 +338,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert scope.locator('.decision-plan summary').first.evaluate('el=>el.getBoundingClientRect().height')>=48
        assert p2.locator('nav.shell button span').evaluate_all('(labels)=>labels.length===5 && labels.every(s=>s.offsetHeight<=parseFloat(getComputedStyle(s).lineHeight)+1)')
        # Capture the component without the unrelated fixed app shell crossing the full-height image.
-       capture_plan(f'138-{screen}-{width}.png')
+       capture_plan(f'139-{screen}-{width}.png')
        if screen=='Overview':
         funding=scope.locator('.decision-plan details').first
         funding.locator('summary').first.click()
         assert scope.evaluate('el=>el.scrollWidth<=el.clientWidth')
-        capture_plan(f'138-funding-{width}.png')
+        capture_plan(f'139-funding-{width}.png')
         funding.locator('summary').first.click()
       if screen=='Overview':
        disclosure=scope.locator('.decision-plan summary').first
@@ -344,10 +352,23 @@ with tempfile.TemporaryDirectory() as tmp:
        expect(scope.locator('.decision-plan details').first).to_have_attribute('open','')
        capture_plan('135-funding.png')
      scope.evaluate('el=>el.remove()')
+     order=p2.evaluate("""async()=>{
+       const {orderedProfiles,renderPlanningSettings}=await import('./js/views.js');
+       const {defaults}=await import('./js/settings-model.js');
+       const root=document.createElement('div'),profiles=['P2','P10','P1'].map(label=>({label}));
+       renderPlanningSettings(root,defaults(),null,{});
+       const select=root.querySelector('select[aria-label="Account order"]');
+       const names=()=>orderedProfiles({profiles}).map(p=>p.label).join(',');
+       const a=names();
+       select.value='reverse';select.dispatchEvent(new Event('change'));const b=names();
+       select.value='normal';select.dispatchEvent(new Event('change'));
+       return [a,b,names(),profiles.map(p=>p.label).join(',')];
+     }""")
+     assert order==['P1,P2,P10','P10,P2,P1','P1,P2,P10','P2,P10,P1']
      compare_layout(browser,state,tmp,backup,draw)
      print('V137_OPERATIONAL_PASS',flush=True)
      print('V135_CONDITIONAL_PASS',flush=True)
-   if VERSION in ('1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
     p2.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
     form=p2.locator('#management form[data-window="24"]').first
     form.evaluate("(el)=>{for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
@@ -375,7 +396,7 @@ with tempfile.TemporaryDirectory() as tmp:
    second.close()
    assert all(snap(page).get(k)=='{}' for k in ('paypower.workspace.v2','paypower.settings.v1','unrelated.sibling'))
    print('UI_IMPORT_MERGE_PASS immutable evidence, reviewed duplicate, reimport and independent context restore',flush=True)
-   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.0.1','1.0.2','1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
     onboard=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
     op=onboard.new_page();op.on('pageerror',lambda e:errors.append(str(e)));accept=[False];op.on('dialog',lambda d:d.accept() if accept[0] else d.dismiss());op.goto(URL,wait_until='load')
     expect(op.get_by_role('button',name='Import evidence or workspace backup')).to_be_visible()
@@ -416,7 +437,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(saved['decisions'])==4 and len(saved['evidence']['observations'])==24
     assert saved['evidence']==json.loads(before_onboarding)['evidence']
     op.screenshot(path=str(OUT/'101-onboarding-complete.png'),animations='disabled')
-    if VERSION in ('1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+    if VERSION in ('1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
      start='2026-01-01T12:00:00.000Z';end='2026-05-01T12:00:00.000Z'
      counts={'matched':0,'retained':0,'excluded':0,'inaccessible':0,'parse_failed':0}
      legacy=[{'provider':'gmail','mailbox_key':'synthetic-'+m,'from':start,'through':end,'folders':['mail'],'search_complete':False,'query':'newer_than:120d {paypower "pay power"} subject:"Cardholder Alert"','counts':counts} for m in ('a','b','c')]
@@ -429,7 +450,7 @@ with tempfile.TemporaryDirectory() as tmp:
       op.set_viewport_size({'width':width,'height':850})
       op.emulate_media(color_scheme='dark')
       expect(op.locator('#overview .decision-plan')).to_have_count(0)
-      op.screenshot(path=str(OUT/f'138-blocked-{width}.png'),animations='disabled')
+      op.screenshot(path=str(OUT/f'139-blocked-{width}.png'),animations='disabled')
      op.get_by_role('button',name='Review evidence').click()
      expect(op.locator('#evidence-review')).to_contain_text('3 blocking review items')
      op.set_viewport_size({'width':390,'height':844});op.emulate_media(color_scheme='light')
@@ -449,12 +470,12 @@ with tempfile.TemporaryDirectory() as tmp:
      assert op.evaluate('document.documentElement.scrollWidth<=innerWidth')
      op.screenshot(path=str(OUT/'105-coverage-repaired-desktop.png'),animations='disabled')
      print('COVERAGE_PASS three historical intervals retained, complete fixed retry clears only coverage blockers',flush=True)
-    if VERSION in ('1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+    if VERSION in ('1.0.3','1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
      notices=[]
      for i,suffix in enumerate(('8001','8002','8003')):
       item=obs('historical-'+str(i),'synthetic-a',None,None,None,None)
       item['facts'].update(card_last4=suffix,cardholder_text='Synthetic Holder',notice_text='The status of your PayPower Prepaid Mastercard® ending in *'+suffix+' has recently changed.')
-      if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'): item['facts']['sender']=None
+      if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'): item['facts']['sender']=None
       notices.append(item)
      op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
      upload(op,{'format':'paypower.evidence.v1','coverage':[],'observations':notices})
@@ -488,7 +509,7 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(op.locator('#historical-status-review').locator('summary').first).to_have_text('Historical status-only evidence · 2 notices')
      assert json.loads(op.evaluate('(key)=>localStorage.getItem(key)',KEY))['decisions']==saved['decisions']
      print('STATUS_ONLY_PASS three nonblocking notices, no registration, immutable decisions, later activity restores review',flush=True)
-     if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.8'):
+     if VERSION in ('1.0.4','1.0.5','1.1.0','1.1.1','1.2.0','1.2.1','1.3.6','1.3.7','1.3.9'):
       enriched=dict(notices[1]);enriched['facts']=dict(enriched['facts'],sender='issuer@example.invalid')
       copy=dict(notices[1]);copy['source']=dict(copy['source'],mailbox_key='synthetic-b',message_id='copy-status')
       op.get_by_role('navigation').get_by_role('button',name='Workspace',exact=True).click()
@@ -602,7 +623,7 @@ with tempfile.TemporaryDirectory() as tmp:
    assert not errors,errors
    assert not [url for url in requests if not url.startswith(ORIGIN+'/') and not url.startswith('blob:')],requests
    print('G4_RUNTIME_PASS exact rollback, offline and storage preserved; natural waiting unchanged',flush=True)
-   if VERSION in ('1.3.6','1.3.7','1.3.8'):
+   if VERSION in ('1.3.6','1.3.7','1.3.9'):
     from controlled_fixture import exercise
     exercise(browser,state,tmp,A,MANIFEST,URL,KEY,OUT)
    browser.close()
