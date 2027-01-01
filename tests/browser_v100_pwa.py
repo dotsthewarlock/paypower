@@ -73,6 +73,11 @@ def compare_layout(browser,state,tmp,backup,draw):
        expect(tab.locator('#overview article.profile-card')).to_have_count(2)
        assert tab.locator('#overview .room-track').evaluate_all('(rows)=>rows.map(r=>r.children.length)')==[2,5,10]*2
        assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,scale)
+       if width==412 and scale==100:
+        bottoms=tab.locator('#overview .remaining-grid').evaluate_all('(rows)=>rows.map(r=>r.getBoundingClientRect().bottom)')
+        nav_top=nav.bounding_box()['y']
+        print('V1310_DENSITY',bottoms,nav_top,flush=True)
+        assert len(bottoms)==2 and max(bottoms)<=nav_top
        tab.screenshot(path=str(OUT/f'Overview-{width}-{scale}.png'),animations='disabled')
       tab.evaluate("document.documentElement.style.removeProperty('font-size')")
      tab.get_by_role('button',name='Workspace',exact=True).click()
