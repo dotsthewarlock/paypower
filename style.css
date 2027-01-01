@@ -443,3 +443,40 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
  .decision-plan{gap:5px}
  .plan-list .plan-line{padding-block:6px}
 }
+
+/* Task-focused lists and compact mobile surfaces */
+.decision-plan[data-badge="Blocked"] .plan-status{background:var(--error-bg);color:var(--error-ink)}
+.plan-line,.reload-queue,.event-summary{font-variant-numeric:tabular-nums}
+.reload-queue small{flex-basis:100%;color:var(--muted);font-size:.8125rem}
+.reload-queue,.event-summary,.timeline,.workspace-group{min-width:0;overflow-wrap:anywhere}
+.reload-queue summary,.timeline summary,#records summary,#workspace summary,.disclosure>summary{min-height:48px;padding-block:12px}
+.timeline-day{margin:10px 0 0;padding:4px 10px;border-radius:8px;font-size:.8125rem}
+.timeline-item{margin:0;padding:0 10px}
+.timeline-item>.event-summary{position:relative;grid-template-columns:minmax(0,1fr) auto;gap:1px 6px;padding:7px 18px 7px 0;line-height:1.35}
+.timeline-item>.event-summary::before{right:0;top:8px}
+.timeline-item>.event-summary strong{padding:0}
+.event-summary strong:nth-child(2),.event-time{text-align:right}
+.event-kind,.event-time,.deadline{font-size:.8125rem}
+.event-summary .caution-text{grid-column:1/-1}
+.transaction-scroll{max-height:48dvh;overscroll-behavior:auto}
+.transaction-scroll th{position:sticky;top:0;background:var(--surface)}
+@media(max-width:600px){
+ header.shell:has(#pwa-details:not([hidden])){grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;padding-block:4px}
+ header.shell:has(#pwa-details:not([hidden])) .release-meta{display:contents}
+ header.shell:has(#pwa-details:not([hidden])) .brand{grid-column:1;grid-row:1}
+ header.shell:has(#pwa-details:not([hidden])) .version{grid-column:2;grid-row:1;text-align:right}
+ .pwa-status{grid-column:1;grid-row:2;text-align:left}
+ .pwa-check{grid-column:2;grid-row:2}
+ #pwa-guidance{grid-column:1/-1;text-align:left}
+ .pwa-details:not([open]){margin-top:0}
+ .page-title{font-size:1.25rem;margin-block:6px}
+ #workspace>.card{margin-block:6px;padding:10px 12px}
+ #workspace>details.card{padding-block:0}
+ #workspace>details[open].card{padding-bottom:10px}
+ .decision-plan .plan-line{min-height:0;padding-block:5px}
+ .plan-foot{padding:7px 9px;font-size:.8125rem}
+ .transaction-scroll table{font-size:.8125rem}
+ .transaction-scroll td,.transaction-scroll th{padding:8px 6px;white-space:normal;overflow-wrap:anywhere}
+ .transaction-scroll td.num{white-space:nowrap}
+ .transaction-scroll table{min-width:440px}
+}

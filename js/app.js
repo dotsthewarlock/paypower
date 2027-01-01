@@ -183,7 +183,7 @@ function render(refresh=false){
    else{
     evaluation=createAccountEvaluation(view.data,now);
     renderActivity(root,view,bundle,selected,{upcomingCard,onUpcomingCard:c=>{upcomingCard=c},onResolve:resolve,onReopen:reopen,onUndo:reverse,onFilter:v=>{selected=v;render()},onEvidenceError:m=>notify(m,'warning'),onUpcoming:saveUpcoming},view.settings,now,evaluation);
-    root.insertBefore(evidenceReview(bundle,view,reviewHandlers(),evidencePage),root.children[1]??null);
+    root.querySelector('#upcoming-inventory').after(evidenceReview(bundle,view,reviewHandlers(),evidencePage));
    }
   }else{
    renderPolicyTesting(now);renderPlanningSettings(byId('planning-settings'),view.settings,null,{onSave:saveSettings,onError:m=>notify(m,'warning'),onReset:resetSettings},now);

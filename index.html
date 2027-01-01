@@ -23,7 +23,7 @@
       <p class="muted">Bill Pay & reload planner</p>
     </div>
     <div class="release-meta">
-      <span class="version">1.3.7</span>
+      <span class="version">1.3.8</span>
       <span id="pwa-status" class="pwa-status" role="status" aria-live="polite" aria-atomic="true" hidden></span>
       <p id="pwa-guidance" class="pwa-guidance" hidden></p>
       <button id="pwa-check" class="pwa-check" type="button" hidden>Check update</button>
@@ -58,22 +58,22 @@
     <section id="workspace" hidden>
       <h2>Workspace</h2>
       <div class="card acquisition-card">
-        <h3>Records and import</h3>
+        <h3>Import records</h3>
         <p id="evidence-summary" class="muted"></p>
         <label for="file">Import JSON or ZIP</label>
         <input id="file" type="file" accept="application/json,.json,application/zip,application/x-zip-compressed,.zip">
-        <p class="muted">Import source evidence or merge a full private workspace backup. Existing observations and decision history are retained.</p>
+        <p class="muted">Add records or merge a private backup. Existing records and decisions are retained.</p>
         <div id="import-result" class="import-result" role="status" aria-live="polite" hidden></div>
       </div>
       <details class="card workspace-group" data-disclosure="management"><summary>Profiles and cards</summary><div id="management"></div></details>
-      <details class="card workspace-group" data-disclosure="planning"><summary>Planning settings · Cobalt</summary><div id="planning-settings"></div></details>
+      <details class="card workspace-group" data-disclosure="planning"><summary>Planning preferences</summary><div id="planning-settings"></div></details>
       <details class="card workspace-group" data-disclosure="backup"><summary>Backup and restore</summary>
         <p>Save one private full backup of original evidence, import history, decisions, profiles and planning settings.</p>
         <button id="export" class="primary" type="button">Export full backup</button>
         <p class="muted">Merge on another device or restore into an empty workspace using the import control above. Keep private backups; browser storage can be deleted.</p>
       </details>
-      <details class="card workspace-group" data-disclosure="policy"><summary>Advanced · testing</summary>
-        <details class="disclosure"><summary>Debug / Testing</summary>
+      <details class="card workspace-group" data-disclosure="policy"><summary>Advanced settings</summary>
+        <details class="disclosure"><summary>Test temporary rules</summary>
         <h3>Bill Pay Velocity Limits</h3>
         <p id="policy-status" class="muted" role="status">Durable rules</p>
         <div class="actions policy-actions"><button id="policy-download" type="button">Download</button><button id="policy-import" type="button">Import testing</button><button id="policy-reset" type="button" disabled>Reset</button></div>

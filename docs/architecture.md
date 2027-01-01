@@ -72,3 +72,7 @@ js/app.js owns edit, import and session readiness. js/pwa.js requests a synchron
 ## v1.3.7 operational clarity
 
 js/views.js groups only conditional display copies inside one selected account and scenario. Exact load time, deadline, single projection owner, payment identity and verification must agree. Child allocations stay inspectable. Cobalt and eligible batches consume original inputs. Rolling labels use the evaluation clock and existing projected rows. The decision model remains the sole authority for principal, funding and verification.
+
+## v1.3.8 UX Simplification
+
+The view layer owns mobile presentation. Reload uses unchanged eligible batch entries and the selected conditional prefix with separate subtotals. Schedule partitions display rows at the existing 31-day instant. Activity places transactions before optional review, with a single insertion point adjustment in app.js for nonblocking evidence. Blocking paths, workspace operations, decisions, acquisition and update semantics are unchanged. More details use native disclosures and existing in-memory focus restoration.
