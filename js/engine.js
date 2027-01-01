@@ -1002,7 +1002,7 @@ export function createProspectiveEvaluation(state,now,policy=DURABLE_POLICY,eval
 }
 
 /** v1.1: posted history + live commitments. No historical execution replay. */
-export const FORWARD_SCHEDULING_REVISION='1.3.3-verification.1';
+export const FORWARD_SCHEDULING_REVISION='1.3.4-settlement.1';
 // An aggregate upper bound on unresolved creations, not an attribution of
 // outcomes. At each proven creation checkpoint, the owner funding premise
 // constrains all still-live earlier creations plus the new principal and fee.
@@ -1052,8 +1052,26 @@ export function checkpointOverlap(records,report,through){
  return {debit,credit,hi};
 }
 
+// Only an adjacent, identified authorization can explain this entire gap.
+// A descriptor supports a hypothesis. Confirmation is scoped to this projection.
+function merchantRelease(state,records,span,g,spend){
+ if(g.delta<=0||!state.merchants?.size)return null;
+ spend(records.length);
+ const slice=records.filter(r=>observed(r)>=span.lo&&observed(r)<Date.parse(g.at));
+ if(slice.length!==1)return null;
+ const p=slice[0],merchant=state.merchants.get(p.fingerprint);
+ if(!merchant||p.type!=='purchase'||p.evidence_status!=='confirmed'||
+    p.timestamp_precision==='date'||p.reported_balance_cents===null||
+    interval(p.occurred_at,p.timestamp_precision).hi>=Date.parse(g.at)||
+    -p.amount_cents<=g.delta||Date.parse(g.at)-span.lo>MATCH_DAYS*D)return null;
+ const settled=-p.amount_cents-g.delta;
+ const key=JSON.stringify([p.card_id,p.fingerprint,merchant,p.occurred_at,g.at,settled]);
+ return {key,merchant,at:p.occurred_at,authorized:-p.amount_cents,settled,delta:g.delta,
+  fuel:/\b(GAS|FUEL|PETROL)\b/.test(merchant),verified:state.settlementChecks?.has(key)===true};
+}
+
 function reconcileBackward(state,account,cards,rows,events,now,spend,reports,settled){
- const reloadChecks=new Set(),checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
+ const adjustments=[],reloadChecks=new Set(),checks=new Set(),reloadMargins=[],observations=new Map(),gaps=[],possible=[];
  for(const x of [...(state.limitObservations??[])].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at)||a.remaining-b.remaining||((a.count??-1)-(b.count??-1)))){
   if(x.account!==account)continue;
   const at=Date.parse(x.observed_at);
@@ -1139,6 +1157,11 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports,set
    spend(records.length+history.length);
    const same=records.filter(r=>r.occurred_at===g.at&&isPosted(r));
    if(g.delta===-FEE&&same.some(r=>r.type==='bill_payment')&&!same.some(r=>r.type==='bill_fee'))continue;
+   const release=merchantRelease(state,records,span,g,spend);
+   if(release){
+    adjustments.push({...release,card:card.card_id,checkpoint:g.at});
+    if(release.verified)continue; // Already included in the reported balance.
+   }
    const debit=-g.delta-FEE;
    const single=debit>0&&debit<=100000?index.feasible(span,debit):[];
    // Loads in the intersection of every possible rolling window constrain
@@ -1176,7 +1199,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports,set
    }
    if(parts.length)possible.push({parts,amount:upper,count});
    if(load>0)reloadMargins.push({...span,amount:load,confirmed:false,margin:true});
-   gaps.push({card:card.card_id,at:g.at,span,delta:g.delta,single,mixed,alternatives,count,load,upper});
+   gaps.push({card:card.card_id,at:g.at,span,delta:g.delta,release,single,mixed,alternatives,count,load,upper});
    if(!covered&&load>0)reloadChecks.add('Verify remaining reload capacity after the balance gap');
    for(const w of LIMITS)if(parts.some(p=>p.hi+w.hours*H>now)){
     const b=live.bands.find(x=>x.fresh&&x.lo<=span.lo&&x.hi>=span.hi&&
@@ -1203,7 +1226,7 @@ function reconcileBackward(state,account,cards,rows,events,now,spend,reports,set
   if(extra||more)events.push({kind:'uncertain',margin:true,onlyHours:w.hours,lo:latest,hi:latest,amount:extra,units:more});
   bounds.push({hours:w.hours,lower:base+amount.lower,upper:base+extra,countLower:units+count.lower,countUpper:units+more});
  }
- return {gaps,unsupported,reloadMargins,reload,reloadChecks:[...reloadChecks],checks:[...checks,...reloadChecks],observations:[...observations.values()],bounds,
+ return {adjustments,gaps,unsupported,reloadMargins,reload,reloadChecks:[...reloadChecks],checks:[...checks,...reloadChecks],observations:[...observations.values()],bounds,
   anchorCount:anchors.length,anchorFloor:floor,conflict:index.conflict||[...checks].some(c=>/conflict|against confirmed/.test(c)),index};
 }
 
@@ -1373,8 +1396,27 @@ export function forwardSchedulingEvents(state,account,now,policy=DURABLE_POLICY)
      cap=Math.min(cap,total-first.p.amount_cents-FEE);
     }
    }
+   // A single possible assignment for the conditional replay only. For a
+   // fixed card and amount all correlation intervals have equal length, so
+   // consume the earliest compatible unused post in creation order. Never
+   // turn these pairs into confirmed matches or remove actual exposure.
+   const witness=[],claimed=new Set();
+   if(group.length<=15&&!aggregateSettlement&&!contradicted){
+    for(const {p,elapsed} of group){
+     if(!elapsed||p.timestamp_precision==='date')continue;
+     spend(posts.length);
+     const start=interval(p.occurred_at,p.timestamp_precision).hi;
+     const q=posts.find(q=>q.card_id===card&&q.timestamp_precision!=='date'&&
+      exactAmount(p,q)&&!usedPosts.has(q.fingerprint)&&!claimed.has(q.fingerprint)&&
+      observed(q)>start&&observed(q)<=start+MATCH_DAYS*D);
+     if(q){
+      claimed.add(q.fingerprint);
+      witness.push({notice:p.fingerprint,posting:q.fingerprint});
+     }
+    }
+   }
    const unresolved=group.some(x=>x.elapsed||x.cash===null)||cap<total||contradicted;
-   fundingGroups.push({card_id:card,upper:cap,total,contradicted,unresolved,aggregateSettlement,members:group.map(x=>x.p.fingerprint)});
+   fundingGroups.push({card_id:card,witness,upper:cap,total,contradicted,unresolved,aggregateSettlement,members:group.map(x=>x.p.fingerprint)});
    if(unresolved){
     for(const {p,f,elapsed,cash} of group)entries.push(entry(p,elapsed?'awaiting_capture':'ambiguous',f,contradicted?'Creation funding premise contradicted; full exposure retained':cash===null?'Creation cash unverified; retain bounded exposure':'Aggregate funding bound; identity and timing unverified'));
     const e=entries[entries.length-group.length];reserve(e,cap,group.map(x=>x.p));warnings.push('Review funding-constrained upcoming inventory');continue;

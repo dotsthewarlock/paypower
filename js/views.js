@@ -864,9 +864,11 @@ function conditionalPlan(root,d){
  group.append(node('strong','Conditional forecast'),node('p',plan.assumption+' · verify before paying','muted'));
  for(const payment of plan.payments){
   const amount=payment.reloads.reduce((n,l)=>n+l.amount,0);
-  group.append(row(shortDate(Date.parse(payment.at))+' · '+money(payment.amount),amount?'Reload '+money(amount):'No reload'));
+  group.append(row(date(payment.at)+' ET · '+money(payment.amount),amount?'Reload '+money(amount):'No reload'));
+  if(amount)group.append(node('p','Fund before '+date(payment.at)+' ET · '+payment.reloads.map(l=>money(l.amount)+' on '+date(l.at)).join(' · '),'muted'));
+  group.append(node('p','Fee '+money(payment.fee)+' · balance after payment '+money(payment.projectedBalance),'muted'));
  }
- group.append(node('p',plan.principal===null?'Conditional total unknown':'Modeled principal · '+money(plan.principal),'muted'));
+ group.append(node('p',plan.principal===null?'Conditional 31-day total unknown':'Conditional 31-day principal · '+money(plan.principal),'muted'));
  root.append(group);
 }
 function safetyNotice(root,d){
@@ -897,7 +899,15 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow){
  if(d.nextThree)summary.append(node('p',d.totals31.principal===null?(d.totals31.minimum?'Next 31 days · at least '+money(d.totals31.minimum)+' modeled · total unknown':'Funded principal unknown · next 31 days'):'Next 31 days · '+money(d.totals31.principal)+' modeled funded principal','muted'));
  if(d.balanceAsOf&&d.balanceAsOf!==d.capture?.observed_through)summary.append(node('p','Balance reported '+date(d.balanceAsOf),'muted'));
  summary.append(node('p','Records through '+(d.capture?.observed_through?date(d.capture.observed_through):'unknown')+' · modeled, verify before paying','muted'));
- const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Next limit-eligible overnight',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));summary.append(detail);
+ const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Next limit-eligible overnight',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));for(const a of d.adjustments??[]){
+  const label=a.merchant+' · '+date(a.at)+' ET · '+money(a.authorized)+' → '+money(a.settled);
+  detail.append(node('p',(a.verified?'Confirmed for this session · ':'Possible authorization adjustment · ')+label,'muted'));
+  const button=node('button',a.verified?'Undo settlement check':'Check posted amount');
+  button.type='button';button.dataset.settlement=a.key;
+  button.dataset.settled=String(a.settled);button.dataset.purchase=label;
+  detail.append(button);
+ }
+ summary.append(detail);
  box.append(summary);
  if(dashboardNow!==null){reloadOverview(box,d);overnightPreview(box,d,now);utilizationOverview(box,d)}
  const times=[r.at,...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));

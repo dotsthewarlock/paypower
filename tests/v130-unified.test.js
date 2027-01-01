@@ -262,3 +262,71 @@ test('v133 already expired reading cannot authorize later payments or reloads',(
  assert.ok(d.projected.length>3&&d.loads.length);
  assert.ok([...d.projected,...d.loads].every(r=>r.verification==='Verify first'));
 });
+
+// S01–S16. Shifted timelines and fictitious merchant/card identities only.
+function nativeDebit(){
+ const gas=days=>r(B,'purchase',-20000,N-days*D,days===20?183382:172902,{posted:false});
+ const records=[post(B,N-45*D),post(B,N-32*D),
+  r(B,'maintenance_fee',-100,N-31*D,104033),
+  load(B,28,53838),load(B,27.9,103838),load(B,27.8,153838),load(B,26,203838),
+  creation(B,N-25.8*D),creation(B,N-24.8*D),
+  post(B,N-24*D,103643),fee(B,24,103643),load(B,23,153643),
+  post(B,N-22*D,53448),fee(B,22,53448),load(B,21.9,103448),
+  creation(B,N-21.8*D),load(B,21.7,153448),load(B,21.5,203448),load(B,21,253448),
+  r(B,'purchase',-50066,N-20.5*D,203382,{posted:false}),gas(20),load(B,17,243097),
+  post(B,N-16*D,142902),fee(B,16,142902),load(B,15,192902),gas(14),
+  r(B,'purchase',-28743,N-7*D,154283,{posted:false}),r(B,'purchase',-3175,N-H,151108,{posted:false})];
+ return {...state(records,[B]),merchants:new Map(records.filter(x=>x.amount_cents===-20000).map(x=>[x.fingerprint,'SAMPLE FUEL'])),settlementChecks:new Set()};
+}
+function nativeCredit(){
+ const rows=[load(A,80,null),r(A,'bill_created',99000,N-78*D),post(A,N-33*D),
+  r(A,'maintenance_fee',-100,N-30.8*D,3435),load(A,29.8,103435),post(A,N-29*D,3240),fee(A,29,3240),
+  load(A,28,53240),load(A,27,103240),load(A,26,153240),creation(A,N-25.2*D),
+  post(A,N-25*D,53045),fee(A,25,53045),load(A,24,103045),load(A,23.9,153045),
+  creation(A,N-22*D),load(A,21,203045),post(A,N-18*D,102850),fee(A,18,102850),
+  creation(A,N-17*D),load(A,16,152850),load(A,15,202850),post(A,N-3.3*D,102655),fee(A,3.3,102655)];
+ return state(rows);
+}
+function checkPlan(d,balance,loads,end){
+ assert.equal(d.report.balance,balance);assert.equal(d.totals31.principal,null);
+ assert.equal(d.recommendation.at,null);assert.equal(d.outlook,'Conditional');
+ const rows=d.conditional.payments;
+ assert.deepEqual(rows.map(x=>x.amount),[P,P,P]);
+ assert.deepEqual(rows.map(x=>x.reloads.reduce((n,l)=>n+l.amount,0)),loads);
+ assert.equal(rows.at(-1).projectedBalance,end);
+ assert.ok(rows.every(x=>x.verification==='Verify first'&&x.reloads.every(l=>l.deadline===x.at&&l.at<x.at&&l.verification==='Verify first')));
+}
+test('S01–04 S13–16 fuel release has one owner and is reversible',()=>{
+ const s=nativeDebit(),before=JSON.stringify(s.records),e=model(s,B);
+ assert.equal(e.safety.unsupported,true);
+ assert.deepEqual(e.safety.adjustments.map(a=>a.settled).sort((a,b)=>a-b),[9876,10285]);
+ const a=e.safety.adjustments.find(x=>x.settled===9876);
+ assert.equal(a.delta,10124);assert.equal(a.verified,false);
+ assert.match(f(s,B).conditional.assumption,/98.76/);
+ s.settlementChecks.add(a.key);
+ const d=f(s,B);checkPlan(d,151108,[0,50000,100000],523);
+ assert.match(d.conditional.assumption,/102.85/);assert.doesNotMatch(d.conditional.assumption,/98.76/);
+ assert.match(d.conditional.assumption,/outside Bill Pay/);
+ assert.ok(!model(s,B).safety.gaps.some(g=>g.at===a.checkpoint));
+ assert.equal(JSON.stringify(s.records),before);
+ s.settlementChecks.clear();assert.ok(model(s,B).safety.gaps.some(g=>g.at===a.checkpoint));
+ s.merchants.clear();assert.equal(f(s,B).conditional,null);
+});
+test('S05–12 delayed aggregate coverage retains capped exposure and isolates old loads',()=>{
+ const s=nativeCredit();
+ for(let i=0;i<16;i++)s.records.push(load(A,100+i,null));
+ const d=f(s);checkPlan(d,102655,[0,100000,100000],2070);
+ assert.equal(d.exposure.reserve,102850);
+ assert.ok(d.conditional.settlementCount>=2);
+ const pairs=d.reconciliation.groups.flatMap(g=>g.witness);
+ assert.equal(new Set(pairs.map(x=>x.posting)).size,pairs.length);
+ assert.deepEqual(f(state([...s.records].reverse())).conditional,d.conditional);
+ assert.equal(forwardSchedulingForecast(s,A.card_id,defaults(),{now:N,horizonDays:10}).conditional.principal,null);
+});
+test('S06 S08 one delayed post cannot clear a coupled pair or be reused after resolution',()=>{
+ const a=creation(A,N-12*D),b=creation(A,N-11*D),q=post(A,N-5*D,49805);
+ const rows=[load(A,13,150000),a,b,q,fee(A,5,49805)];
+ const d=f(state(rows));assert.equal(d.conditional,null);assert.ok(d.exposure.reserve);
+ const s=state(rows,[A],[],[{pending_fingerprint:a.fingerprint,posted_fingerprint:q.fingerprint,status:'matched',resolved_at:iso(N-H)}]);
+ assert.equal(model(s).reconciliation.groups.flatMap(g=>g.witness).length,0);
+});

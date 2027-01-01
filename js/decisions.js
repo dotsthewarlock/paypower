@@ -408,7 +408,7 @@ export function decisions(state,cardId,settings,{now=Date.now(),amount=100000,ho
   if(evidence.prospective||new Set(state.cards.map(c=>c.account_id)).size!==1||!state.coverage.some(c=>c.complete&&Date.parse(c.from)<=now-30*D&&Date.parse(c.through)>=now))warnings.push('30-day coverage not certified complete');
   if(!report.as_of||now-Date.parse(report.as_of)>D)warnings.push('Issuer balance may be stale');
   if(report.as_of&&Date.parse(report.as_of)>now)warnings.push('Future-dated balance');
-  if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D))warnings.push('Recent unexplained balance changes');
+  if(report.discrepancies.some(g=>Date.parse(g.at)>=now-30*D&&!evidence.safety?.adjustments?.some(a=>a.card===cardId&&a.verified&&a.checkpoint===g.at)))warnings.push('Recent unexplained balance changes');
   if(state.cards.filter(c=>c.account_id===account&&c.status==='active'&&c.reloadable===true&&!c.replacement_card_id).length>1)warnings.push('Multiple active cards; verify primary load card and shared balance');
   if(method==='interac'||method==='direct_deposit')warnings.push('Reload method availability and timing need confirmation');
   if(card.evidence_status!=='confirmed'&&card.evidence_status!=='user')warnings.push('Card lifecycle inferred');
@@ -662,20 +662,35 @@ function reservedPrefix(e,d,now){
  return n;
 }
 
-// Replay only independently optional notices. An aggregate funding
-// cap, a contested match or stale inventory cannot witness joint lapse.
-function lapseWitness(e,d,cardId,now){
+// Only a conditional history. Never discharge notices in the actual account.
+function lapseWitness(e,d,cardId,now,settings){
  const ids=new Set(e.obligations.flatMap(g=>g.members.map(m=>m.fingerprint)));
  const notices=e.rows.filter(r=>ids.has(r.fingerprint));
- if(!ids.size||ids.size>15||notices.length!==ids.size||e.rows.length>1000||
+ if((!ids.size&&!e.safety.unsupported&&!e.safety.gaps.some(g=>g.release?.fuel))||ids.size>15||notices.length!==ids.size||e.rows.length>1000||
     e.safety.gaps.some(g=>g.span.lo<now-90*D)||
     notices.some(r=>r.type!=='bill_created'||r.scheduled_at||r.evidence_status!=='confirmed')||
     e.inventory.some(i=>!i.current)||e.attemptEvents.length||
     e.commitments.some(c=>!c.snapshot||c.card_id!==cardId)||
-    d.exposure.lower!==d.exposure.upper||e.safety.unsupported||
-    e.safety.gaps.length>15||e.safety.gaps.some(g=>g.card!==cardId)||
-    e.reconciliation.groups.some(g=>g.contradicted||g.aggregateSettlement||g.upper<g.total))return null;
+    d.exposure.lower!==d.exposure.upper||e.safety.conflict||e.safety.exhausted||
+    e.safety.checks.some(x=>/ambiguous|timestamp|overlapping/i.test(x))||
+    e.safety.gaps.length>15||e.safety.gaps.some(g=>g.card!==cardId))return null;
  const events=e.events.filter(x=>!x.margin),reloadMargins=[],assumptions=[];
+ const pairs=[],assigned=new Set(),expiry=DURABLE_POLICY.reconciliation.max_correlation_days*D;
+ for(const group of e.reconciliation.groups){
+  if(!group.unresolved)continue;
+  if(group.contradicted||group.aggregateSettlement)return null;
+  for(const pair of group.witness){
+   if(!ids.has(pair.notice)||assigned.has(pair.notice)||pairs.some(x=>x.posting===pair.posting))return null;
+   pairs.push(pair);assigned.add(pair.notice);
+  }
+  // Coupled notices require distinct posted support for every recent member.
+  if(group.upper<group.total){
+   const uncovered=notices.filter(n=>group.members.includes(n.fingerprint)&&!assigned.has(n.fingerprint));
+   if(!group.witness.length||uncovered.some(n=>Date.parse(n.occurred_at)+expiry>=now))return null;
+  }
+ }
+ if(pairs.length)assumptions.push(pairs.length+' notice(s) covered by separate posted payments');
+ if(ids.size>assigned.size)assumptions.push('other unresolved notices lapsed without further charges');
  if(events.some(x=>x.kind!=='pending'&&(x.kind!=='posted'||x.lo!==x.hi)))return null;
  // Replay against older anchors still relevant at a historical debit.
  const floor=Math.min(now,...e.safety.gaps.map(g=>g.span.lo),...e.safety.observations.map(o=>o.at))-30*D;
@@ -686,8 +701,7 @@ function lapseWitness(e,d,cardId,now){
   events.push({lo:t,hi:t,amount:-r.amount_cents,kind:'posted',fingerprint:r.fingerprint});
  }
  if(events.length>128)return null;
- const positiveLoads=e.rows.filter(r=>r.type==='reload'&&r.amount_cents>0);
- let gross=sum(positiveLoads,r=>r.amount_cents);
+ const positiveLoads=reloadEvents(e.sourceState,e.accountScope,null,e.rows);
  for(const g of e.safety.gaps){
   if(!g.delta)continue;
   const opening=e.rows.find(r=>r.card_id===cardId&&Date.parse(r.occurred_at)===g.span.lo&&Number.isSafeInteger(r.reported_balance_cents));
@@ -695,11 +709,19 @@ function lapseWitness(e,d,cardId,now){
   if(!opening||e.rows.some(r=>r.card_id===cardId&&isMoney(r)&&Date.parse(r.occurred_at)>g.span.lo&&Date.parse(r.occurred_at)<Date.parse(g.at))||time>=Date.parse(g.at)||opening.reported_balance_cents+g.delta<0||
      opening.reported_balance_cents+g.delta>BALANCE_CAP)return null;
   if(g.delta>0){
-   gross+=g.delta;
-   if(g.delta%LOAD_UNIT||g.delta>g.load||gross>Math.min(RELOAD_CAP,DAILY_CAP))return null;
+   if(g.release?.fuel){
+    assumptions.push('fuel authorization settled at $'+(g.release.settled/100).toFixed(2));
+    continue;
+   }
+   if(g.delta%LOAD_UNIT||g.delta>g.load)return null;
    reloadMargins.push({lo:time,hi:time,amount:g.delta,confirmed:false});
    assumptions.push('unreported reload of $'+(g.delta/100).toFixed(2));
   }else{
+   if(!g.alternatives.length&&!g.single.length){
+    // Physical cash already reflects this debit. Classify only in the scenario.
+    assumptions.push('$'+(-g.delta/100).toFixed(2)+' unexplained debit outside Bill Pay');
+    continue;
+   }
    // Construct a bounded debit-only witness. Failure is inconclusive.
    let found=false;
    for(const a of g.alternatives.filter(a=>a.noLoad&&a.count<=15)){
@@ -719,6 +741,16 @@ function lapseWitness(e,d,cardId,now){
    if(!found)return null;
   }
  }
+ // Check the credit and every later load it can affect, not lifetime volume.
+ if(reloadMargins.length){
+  const history=[...positiveLoads,...reloadMargins];
+  for(const load of history){
+   if(!reloadMargins.some(x=>x.lo<=load.hi&&loadExpiry(x)>load.lo))continue;
+   const u=loadUsage(history,load.hi);
+   if(u.rolling>RELOAD_CAP||u.daily>DAILY_CAP||
+      settings.calendar&&u.monthly>RELOAD.calendar_month.principal_limit_cents)return null;
+  }
+ }
  // Every observation must agree at its own timestamp. No unlocated
  // usage can be silently removed from the replay.
  for(const o of e.safety.observations){
@@ -731,7 +763,7 @@ function lapseWitness(e,d,cardId,now){
    if(!w||w.cap-w.used!==o.remaining||o.count!==null&&w.countCap-w.count!==o.count)return null;
   }
  }
- return {...e,sourceState:e.sourceState,events,safety:{...e.safety,reloadMargins},
+ return {...e,sourceState:e.sourceState,events,pairs,safety:{...e.safety,reloadMargins,unsupported:false},
   assumptions,uncertain:[],recentUncertain:[],obligations:[]};
 }
 
@@ -750,6 +782,7 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
  const e=evaluation.evidence(d.accountScope);
  if(!e.forwardScheduling)return d; // protected legacy diagnostic caller
  d.forwardScheduling=true;
+ d.adjustments=(e.safety.adjustments??[]).filter(a=>a.card===cardId);
  const checks=[...e.safety.checks];
  d.obligations=e.obligations;
  d.balanceAsOf=d.report.as_of;
@@ -772,16 +805,19 @@ export function forwardSchedulingForecast(state,cardId,settings,{now=Date.now(),
   }
  }
  d.conditional=null;
- const scenario=open&&!independent?lapseWitness(e,d,cardId,now):null;
+ const canReplay=!e.safety.exhausted&&!e.safety.conflict&&options.balanceOverride==null&&
+  d.exposure.physicalCash!==null&&!e.warnings.some(w=>/Future-dated|Uncertain payment|Conflicting replacement/.test(w));
+ const scenario=canReplay&&!independent?lapseWitness(e,d,cardId,now,settings):null;
  if(scenario){
   const plan=decisions(state,cardId,settings,{mode:'hybrid',horizonDays:DURABLE_POLICY.projection.horizon_days,...options,now,
    sharedEvidence:scenario,sharedReport:d.report,sharedLoads:reloadEvents(state,e.accountScope,scenario.safety,e.rows)});
   const funded=plan.projected.filter(r=>r.funded&&Date.parse(r.at)<=now+31*D);
   if(!plan.exposure.reason&&funded.length){
    const next=funded.slice(0,3);
-   d.conditional={assumption:'If no additional payments are outstanding and the modeled balance and limits still hold'+(scenario.assumptions.length?' assuming '+scenario.assumptions.join(' and '):''),
+   d.conditional={settlementCount:scenario.pairs.length,assumption:'If no additional payments are outstanding and the modeled balance and limits still hold'+(scenario.assumptions.length?' assuming '+scenario.assumptions.join(', '):''),
     payments:next.map(r=>({at:r.at,earliest:r.earliest,latest:r.latest,amount:r.amount,fee:r.fee,
-      reloads:plan.loads.filter(l=>l.deadline===r.at&&l.paymentKind!=='commitment').map(l=>({at:l.at,amount:l.amount,fee:l.fee}))})),
+      projectedBalance:r.projectedBalance,verification:'Verify first',
+      reloads:plan.loads.filter(l=>l.deadline===r.at&&l.paymentKind!=='commitment').map(l=>({at:l.at,amount:l.amount,fee:l.fee,deadline:l.deadline,verification:'Verify first'}))})),
     principal:horizonCovered(plan,now+31*D)&&(options.horizonDays??90)>=31?sum(funded,r=>r.amount):null};
   }
  }

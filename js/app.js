@@ -309,6 +309,22 @@ byId('export').addEventListener('click',()=>{
  try{if(storageFault)throw Error('Stored workspace unreadable');download('paypower-evidence-workspace-v1.json',encodeEvidenceWorkspace(bundle));notify('Full private backup download initiated.','success')}
  catch(e){notify(e.message,'error')}
 });
+// No new workspace fields. Re-projection, reload and undo discard checks.
+byId('overview').addEventListener('click',event=>{
+ const b=event.target.closest('button[data-settlement]');
+ if(!b||stale||storageFault||view.blocked)return;
+ const checks=view.data.settlementChecks,key=b.dataset.settlement;
+ if(checks.has(key))checks.delete(key);
+ else{
+  const input=prompt(b.dataset.purchase+'\nOnly if issuer history confirms this same purchase and the entire gap, enter the final posted amount. This check lasts until reload or workspace change.');
+  if(input===null)return;
+  if(input.trim()!==(Number(b.dataset.settled)/100).toFixed(2)){
+   notify('Amount did not match exactly. Gap retained.','warning');return;
+  }
+  checks.add(key);
+ }
+ render();
+});
 for(const b of navigation)b.addEventListener('click',()=>go(b.dataset.view));
 try{store=openBrowserWorkspaceStore();store.subscribe(()=>{stale=true;render();notify('Workspace changed in another tab. Reload before editing.','warning')});const loaded=await store.load();bundle=loaded.workspace;snapshot=loaded.raw;view=await projectEvidenceWorkspace(bundle)}
 catch(e){storageFault=true;notify('Stored workspace could not be opened. No changes will be saved: '+e.message,'error')}

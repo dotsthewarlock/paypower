@@ -300,6 +300,13 @@ export async function projectEvidenceWorkspace(w){
   if(!asOf&&autoCopyGroups.some(g=>{const record=records.find(r=>r.fingerprint===g.root);return record&&cardMap.get(record.card_id)?.account_id===cardMap.get(card_id)?.account_id}))issue('snapshot_basis_review',card_id,'Upcoming snapshot basis changed; refresh the reviewed issuer snapshot before relying on it',false);
   snapshots.push({format:'paypower.upcoming.v1',card_id,observed_at:v.observed_at,timezone:'America/Toronto',complete:true,basis:v.basis,rows:v.rows,id:d.id,basisValid:exact,basisAsOf:asOf});
  }
+ // Transient evidence context, excluded from ledger identity and persistence.
+ const merchants=new Map();
+ for(const item of review){
+  const names=new Set(item.observations.map(o=>o.facts.merchant_text?.trim().toUpperCase()));
+  if(names.size===1&&[...names][0])merchants.set(item.event_id,[...names][0]);
+ }
+ Object.defineProperties(data,{merchants:{value:merchants},settlementChecks:{value:new Set()}});
  Object.defineProperty(data,'limitObservations',{value:limitObservations,enumerable:false});
  Object.defineProperty(data,'upcomingSnapshots',{value:snapshots,enumerable:false});
  const profiles=new Map(cards.map(c=>[c.account_id,{id:c.account_id,label:c.account_id,archived:false,current:null}]));
