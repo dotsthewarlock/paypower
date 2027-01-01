@@ -20,14 +20,23 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
   context.add_init_script("""if(location.pathname==='/paypower/'){
     window.loads=Number(sessionStorage.opens||0)+1;sessionStorage.opens=String(window.loads);
     navigator.serviceWorker.addEventListener('message',e=>{
+      if(window.hold && e.data?.protocol==='paypower-update-v1' && !e.data.abort){
+        e.stopImmediatePropagation();
+        window.resume=()=>{window.hold=false;navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:e.data,source:e.source,ports:e.ports}))};
+      }
+    });
+    navigator.serviceWorker.addEventListener('message',e=>{
       if(window.mute && e.data?.protocol==='paypower-update-v1' && !e.data.abort)e.stopImmediatePropagation();
     });
   }""")
   page=context.new_page()
   page.goto(url)
-  page.wait_for_function("async()=> (await navigator.serviceWorker.getRegistration())?.active?.state==='activated'")
+  expect(page.locator('#pwa-status')).to_contain_text('page not controlled',timeout=15000)
+  expect(page.locator('#pwa-release')).to_have_text(prior)
+  page.evaluate("async()=>{await navigator.serviceWorker.ready;return true}")
   page.evaluate("""async key=>{const m=await import('./js/evidence-workspace.js');localStorage.setItem(key,JSON.stringify(m.freshEvidenceWorkspace()))}""",key)
-  page.reload()
+  page.close()
+  page=context.new_page();page.goto(url)
   tabs=[page]
   if count==2:
    other=context.new_page();other.goto(url+'?second');tabs.append(other)
@@ -51,7 +60,22 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    other.evaluate("document.querySelector('#draft').remove();window.mute=true")
    button.click()
    expect(hint).to_contain_text('did not respond',timeout=9000)
-   other.evaluate("window.mute=false")
+   other.evaluate("window.mute=false;window.hold=true")
+   button.click()
+   other.wait_for_function("typeof window.resume==='function'")
+   extra=context.new_page();extra.goto(url+'?late')
+   other.evaluate('window.resume()')
+   expect(hint).to_contain_text('not applied')
+   extra.close()
+   print('V136_MEMBERSHIP_PASS',flush=True)
+   other.evaluate("""()=>{File.prototype.text=()=>new Promise(resolve=>{window.finishRead=()=>resolve('invalid')})}""")
+   other.locator('#file').set_input_files({'name':'busy.json','mimeType':'application/json','buffer':b'invalid'})
+   other.wait_for_function("typeof window.finishRead==='function'")
+   button.click()
+   expect(hint).to_contain_text('Finish edits')
+   other.evaluate('window.finishRead()')
+   expect(other.locator('#import-result')).to_contain_text('Import not saved')
+   print('V136_BUSY_PASS',flush=True)
    for t in tabs:
     t.wait_for_function("!document.querySelector('main').inert")
     assert t.evaluate('JSON.stringify(localStorage)')==initial
