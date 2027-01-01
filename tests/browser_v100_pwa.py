@@ -284,6 +284,8 @@ with tempfile.TemporaryDirectory() as tmp:
      expect(scope.locator('.bill-preview time')).to_have_count(6)
      expect(scope.locator('.remaining-grid strong')).to_have_count(4)
      expect(scope.locator('.account-alerts')).to_have_count(1)
+     assert 'Funding cutoff' not in scope.locator('.account-alerts').inner_text()
+     expect(scope.locator('.decision-plan details')).to_contain_text('Jan 1, 2027, 00:00 ET')
      expect(scope.locator('.decision-body details')).to_have_count(1)
      assert 'before' not in scope.locator('.plan-list').inner_text().lower()
      assert scope.locator('.plan-list li').evaluate_all("rs=>rs.map(r=>r.children[2].textContent)")==['—','Dec 31','Jan 6']

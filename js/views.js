@@ -811,7 +811,7 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const item=card(profile.label+' · •'+c.card_last4);
     const selected=forecastPresentation(projection);
     renderPlan(item,projection,selected,profile.id,now);
-    if(selected.conditional){
+    if(selected.conditional&&projection.verification.next!=='Blocked'){
       const reload=projection.verification.laterChecks.length&&selected.loads.length?' · Check reload capacity':'';
       root.append(node('p',profile.label+' · Verify · '+paymentCue(projection,selected)+reload,'plan-warning'));
     }
@@ -1089,11 +1089,14 @@ function renderPlan(root,d,plan,id,now){
   const day=node('time',shortDate(r.at));day.dateTime=r.at;
   const dates=[...new Set(r.reloads.map(l=>shortDate(l.at)))];
   item.append(day,node('strong',compactAmount(r.amount)),node('span',dates.join(', ')||'—'),node('span',amount?units(amount):'—','plan-units'));
-  if(r.verification!=='Eligible'&&!conditional)alerts.append(node('p',shortDate(r.at)+' · '+r.verification,'plan-warning'));
+  if(!conditional&&r.verification!=='Eligible'&&
+     !(badge==='Verify'&&r.verification==='Verify first'&&payments.every(x=>x.verification===r.verification))){
+   alerts.append(node('p',shortDate(r.at)+' · '+r.verification,'plan-warning'));
+  }
   for(const l of r.reloads){
    const deadline=Date.parse(l.deadline);
-   if(urgencyStage(deadline,now)==='act'||shortTime(deadline)!=='00:00'){
-    const msg='Fund '+units(l.amount)+' before '+date(l.deadline)+' ET';
+   if(Date.parse(l.at)<=now||shortTime(deadline)!=='00:00'){
+    const msg='Funding cutoff · '+shortDate(deadline)+' '+shortTime(deadline)+' ET · '+units(l.amount);
     if(!alerts.textContent.includes(msg))alerts.append(node('p',msg,'plan-warning'));
    }
   }
@@ -1110,9 +1113,9 @@ function renderPlan(root,d,plan,id,now){
  if(first){
   panel.append(list);
   const foot=node('div',undefined,'plan-foot');
-  foot.append(node('span','Reloads · '+(required?units(required)+' ('+compactAmount(required)+')':'None')),node('span','After '+payments.length+' · '+money(payments.at(-1).projectedBalance)));
+  foot.append(node('span',required?units(required)+' = '+compactAmount(required):'No reload'),node('span','After '+payments.length+' · '+money(payments.at(-1).projectedBalance)));
   panel.append(foot);
-  if((required||conditional&&plan.loads.length)&&later.size)alerts.append(node('p','Before reloading · '+[...later].map(x=>x==='Verify remaining reload capacity after the balance gap'?'Check available reload capacity':x).join(' · '),'plan-later'));
+  if((required||conditional&&plan.loads.length)&&later.size)alerts.append(node('p','Before reloading · '+[...later].map(x=>x==='Verify remaining reload capacity after the balance gap'?'capacity':x).join(' · '),'plan-later'));
   panel.append(details);
  }
  const checks=disclosure('Checks and assumptions','checks-'+id);
@@ -1129,7 +1132,14 @@ function accountOverview(panel,more,d,now){
  overnightPreview(strip,d,now,now+31*D);
  const calendar=strip.querySelector('.bill-preview');
  const past=calendar.querySelector('.posted-dates');
- if(past)more.append(node('h4','Previous Bill Pay'),past);
+ if(past?.querySelector('time'))more.append(node('h4','Previous Bill Pay'),past);
+ else past?.remove();
+ const legend=calendar.querySelector('.preview-legend');
+ if(legend?.children.length===1&&['Verify first','Conditional projection'].includes(legend.textContent)){
+  const range=panel.querySelector('.plan-range');
+  if(legend.textContent==='Conditional projection')range.textContent=range.textContent.replace('projected','conditional');
+  legend.remove();
+ }
  const meters=node('div',undefined,'remaining-grid');
  function capacity(label,value,cap,restricted){
   const cell=node('div',undefined,restricted?'at-limit':'');
@@ -1153,6 +1163,11 @@ function accountOverview(panel,more,d,now){
   const title=part.querySelector(':scope > summary');
   if(title)title.replaceWith(node('h4',title.textContent));
   part.replaceWith(...part.childNodes);
+ }
+ const seen=new Set();
+ for(const line of more.querySelectorAll(':scope > p.muted')){
+  if(seen.has(line.textContent))line.remove();
+  else seen.add(line.textContent);
  }
  panel.append(more);
 }
