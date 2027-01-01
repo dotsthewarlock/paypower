@@ -1165,39 +1165,7 @@ export function overviewActions(d,plan,now){
   if(first.kind==='unknown')chip=first;
   else if(first.ready)chip={...first,label:'Schedule · '+shortDate(first.at)};
   else if(first.kind==='funding'&&!first.held){
-   const value=first.amount>=100000&&first.amount%50000===0?'
-function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
- const r=d.recommendation,box=node('div',undefined,'decision-body'),summary=node('div');
- const plan=forecastPresentation(d);
- renderPlan(summary,d,plan,p.id,now);
- const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Conservative overnight limit only',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));for(const a of d.adjustments??[]){
-  const label=a.merchant+' · '+date(a.at)+' ET · '+money(a.authorized)+' → '+money(a.settled);
-  detail.append(node('p',(a.verified?'Confirmed for this session · ':'Possible authorization adjustment · ')+label,'muted'));
-  if(dashboardNow===null){detail.append(node('p','Review settlement in Overview','muted'));continue}
-  const button=node('button',a.verified?'Undo settlement check':'Check posted amount');
-  button.type='button';button.dataset.settlement=a.key;
-  button.dataset.settled=String(a.settled);button.dataset.purchase=label;
-  detail.append(button);
- }
-  detail.append(row('Records through',d.capture?.observed_through?date(d.capture.observed_through)+' ET':'Unknown'));
- const failed=d.exposure.provenance.modeledOutcomes.filter(x=>x.status==='modeled_nsf').length;
- if(failed)detail.append(node('p',failed+' modeled failed attempts · insufficient modeled cash','muted'));
- const more=disclosure('Details and evidence','support-'+p.id);
- const checks=summary.querySelector('[data-disclosure^="checks-"]');
- if(checks)more.append(checks);
- box.append(summary);
- if(dashboardNow!==null){
-  more.append(node('h4','Limits and usage','limits-start'));
-  reloadOverview(more,d);utilizationOverview(more,d);more.append(detail);
-  accountOverview(item,summary.querySelector('.decision-plan'),more,d,plan,p,go,now);
- }else{
-  more.firstElementChild.textContent='Checks and supporting evidence';
-  more.append(detail);box.append(more);
- }
- const times=[r.at,...plan.payments.map(x=>Date.parse(x.at)),...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));
- item.append(box);
-}
-+first.amount/100000+'k':compactAmount(first.amount);
+   const value=first.amount>=100000&&first.amount%50000===0?'$'+first.amount/100000+'k':compactAmount(first.amount);
    chip={...first,label:'Reload '+value+' · '+shortDate(first.at)};
   }else if(first.held)chip=check('Review issue');
  }
