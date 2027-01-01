@@ -68,3 +68,7 @@ v1.3.5 exposes existing conditional replay rows and loads to one presentation se
 ## v1.3.6 controlled update
 
 js/app.js owns edit, import and session readiness. js/pwa.js requests a synchronous interaction lock, verifies the worker identity and reloads once after controller transition. tools/pwa-worker.js.in verifies the cache and coordinates scoped windows with MessageChannel. No new stored state or application data crosses this boundary. See [handoff and recovery](v136-checkpoint.md).
+
+## v1.3.7 operational clarity
+
+js/views.js groups only conditional display copies inside one selected account and scenario. Exact load time, deadline, single projection owner, payment identity and verification must agree. Child allocations stay inspectable. Cobalt and eligible batches consume original inputs. Rolling labels use the evaluation clock and existing projected rows. The decision model remains the sole authority for principal, funding and verification.

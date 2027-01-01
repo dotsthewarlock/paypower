@@ -427,3 +427,19 @@ header.shell:has(#pwa-details:not([hidden])) .brand{min-width:0;overflow-wrap:an
 .decision-body .bill-preview{margin-block:8px}
 .preview-conditional,.preview-review{background:var(--warning-bg);color:var(--warning-ink)}
 @container (max-width:300px){.plan-line{font-size:.875rem}.plan-labels,.plan-note{font-size:.8125rem}}
+
+/* Compact decision surfaces. Keep the full diagnostic width when expanded. */
+.plan-range,.conditional-queue small{font-size:.8125rem;line-height:1.4}
+.conditional-queue small,.event-summary .deadline{flex-basis:100%;grid-column:1/-1}
+.conditional-queue,.event-summary,.plan-warning{overflow-wrap:anywhere}
+.conditional-queue summary,.event-summary,.pwa-details>summary,.pwa-check{min-height:48px}
+.conditional-queue summary{padding-block:12px}
+@media(max-width:600px){
+ header.shell:has(#pwa-details:not([hidden])){padding-block:6px;gap:0 8px;align-items:center}
+ header .brand h1{font-size:1.25rem}
+ header.shell:has(#pwa-details:not([hidden])) .release-meta{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px 6px}
+ .event-summary{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);font-size:.8125rem}
+ .event-summary .caution-text{grid-column:1/-1}
+ .decision-plan{gap:5px}
+ .plan-list .plan-line{padding-block:6px}
+}
