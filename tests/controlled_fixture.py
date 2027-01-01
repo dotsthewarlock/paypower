@@ -1,5 +1,5 @@
 """Hosted synthetic prior release with identical protocol and distinct shell."""
-import json, pathlib, subprocess
+import json, subprocess
 from playwright.sync_api import expect
 
 def exercise(browser,state,tmp,current,manifest,url,key,output):
@@ -76,6 +76,14 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    other.evaluate('window.finishRead()')
    expect(other.locator('#import-result')).to_contain_text('Import not saved')
    print('V136_BUSY_PASS',flush=True)
+   stale=context.new_page();stale.goto(url+'?stale')
+   expect(stale.locator('#pwa-status')).to_contain_text('Offline ready')
+   stale.evaluate("key=>window.dispatchEvent(new StorageEvent('storage',{key}))",key)
+   expect(stale.locator('#notice')).to_contain_text('Workspace changed')
+   button.click()
+   expect(hint).to_contain_text('Finish edits')
+   stale.close()
+   print('V136_STALE_PASS',flush=True)
    for t in tabs:
     t.wait_for_function("!document.querySelector('main').inert")
     assert t.evaluate('JSON.stringify(localStorage)')==initial

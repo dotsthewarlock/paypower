@@ -43,6 +43,9 @@ window.addEventListener('paypower-update-lock',event=>{
  document.querySelector('nav.shell').inert=true;
  event.detail.ready=true;
 });
+// A controller changed but could not be confirmed. Keep edits visible and
+// prevent writes through the existing stale-workspace guard until reopened.
+window.addEventListener('paypower-update-interrupted',()=>{stale=true;syncControls()});
 window.addEventListener('paypower-update-unlock',()=>{
  updating=false;main.inert=false;document.querySelector('nav.shell').inert=false;
 });
@@ -116,7 +119,7 @@ function queueRefresh(){
 }
 function refreshDecision(){
  if(!initialized||document.hidden||!decisionPage())return;
- if(busy){queueRefresh();return}
+ if(busy||updating){queueRefresh();return}
  render(true);
 }
 function rememberInteraction(root){

@@ -39,11 +39,17 @@ async function start(){
   window.dispatchEvent(new CustomEvent('paypower-update-lock',{detail}));
   return detail.ready;
  }
+ function interrupted(){
+  feedback='Update interrupted. Finish work and reopen PayPower when online.';
+  window.dispatchEvent(new Event('paypower-update-interrupted'));
+  unlock();
+ }
  async function transition(){
   const held=lock;
   if(!held||reloading)return;
   if(sw.controller!==held.worker){
    if(held.worker.state==='redundant'||held.worker.state==='installed')unlock();
+   else interrupted();
    return;
   }
   const report=await probe(held.worker);
@@ -51,10 +57,7 @@ async function start(){
   if(report?.complete&&report.release===held.release&&sw.controller===held.worker&&allowed()){
    reloading=true;
    location.reload();
-  }else{
-   feedback='Update interrupted. Finish work and reopen PayPower when online.';
-   unlock();
-  }
+  }else interrupted();
  }
  async function coordinate(event){
   const m=event.data,worker=event.source,port=event.ports[0];
@@ -63,7 +66,7 @@ async function start(){
    if(lock?.id===m.id&&lock.worker===worker)unlock();
    return;
   }
-  if(!port||worker!==reg.waiting||!sw.controller||lock)return port?.postMessage(false);
+  if(!port||worker!==reg.waiting||!sw.controller||lock||reloading)return port?.postMessage(false);
   const current=await probe(sw.controller);
   if(current?.release!==m.from||!current.complete||worker!==reg.waiting||lock||!allowed())return port.postMessage(false);
   lock={id:m.id,worker,release:m.release,timer:setTimeout(()=>void transition(),15000)};

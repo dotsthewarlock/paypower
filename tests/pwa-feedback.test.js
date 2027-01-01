@@ -56,3 +56,29 @@ test('waiting and installing are distinct from verified controller cache',async(
  assert.equal(f.node('pwa-status').textContent,'Offline ready · Update waiting');assert.equal(f.node('pwa-waiting').textContent,'installed');assert.equal(f.node('pwa-reporter').textContent,'Document controller');
  assert.match(f.node('pwa-guidance').textContent,/close all PayPower windows/);
 });
+test('lost handoff confirmation never reloads an unverified controller',async()=>{
+ const f=fixture(),old=f.worker(),next=f.worker('installed');
+ f.context.CustomEvent=class{constructor(type,{detail}){this.type=type;this.detail=detail}};
+ f.context.Event=class{constructor(type){this.type=type}};
+ let frozen=false,ack=false,interrupted=false,reloads=0;
+ f.window.dispatchEvent=e=>{
+  if(e.type==='paypower-update-lock'){e.detail.ready=true;frozen=true}
+  if(e.type==='paypower-update-unlock')frozen=false;
+  if(e.type==='paypower-update-interrupted')interrupted=true;
+ };
+ f.context.location.reload=()=>{reloads++};
+ f.sw.controller=f.reg.active=old;f.reg.waiting=next;
+ await flush();f.report(0);await flush();
+ const receive=f.sw.listeners.get('message')[0];
+ const pending=receive({source:next,ports:[{postMessage:v=>{ack=v}}],data:{
+  protocol:'paypower-update-v1',id:'test',from:RELEASE,release:'b'.repeat(64)
+ }});
+ f.report(1);await pending;await flush();
+ assert.ok(ack&&frozen);
+ next.state='activated';f.sw.controller=f.reg.active=next;f.reg.waiting=null;
+ f.sw.emit('controllerchange');await flush();
+ for(const fn of [...f.timers.values()])fn();
+ await flush();
+ assert.equal(reloads,0);assert.ok(interrupted);
+ assert.equal(frozen,false);
+});

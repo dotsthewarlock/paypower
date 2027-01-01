@@ -104,7 +104,12 @@ self.addEventListener('message',event=>{
 });
 self.addEventListener('install',event=>event.waitUntil(populate()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
- if(!await intact())throw Error('Incomplete release');
+ // Natural activation can follow a previously refused handoff. Never
+ // leave corrupted bytes available to fetch, even if offline recovery fails.
+ if(!await intact()){
+  await caches.delete(CACHE);
+  await populate();
+ }
  for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE&&key!==previous)await caches.delete(key);
 })()));
 self.addEventListener('fetch',event=>{
