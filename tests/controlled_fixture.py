@@ -1,0 +1,89 @@
+"""Hosted synthetic prior release with identical protocol and distinct shell."""
+import json, pathlib, subprocess
+from playwright.sync_api import expect
+
+def exercise(browser,state,tmp,current,manifest,url,key,output):
+ seed=tmp/'seed'
+ import shutil
+ shutil.copytree(current,seed)
+ html=seed/'index.html'
+ html.write_text(html.read_text().replace('class="version">1.3.6','class="version">fixture'))
+ old=tmp/'compatible'
+ subprocess.run(['node','tools/build-pwa.mjs','--source',str(seed),'--out',str(old)],check=True)
+ prior=json.loads((old/'manifest.json').read_text())['release']
+ assert prior!=manifest['release']
+ for count in [1,2]:
+  state.update(root=old/'runtime',fault=None)
+  context=browser.new_context(viewport={'width':390,'height':844})
+  errors=[]
+  context.on('page',lambda p:p.on('pageerror',lambda e:errors.append(str(e))))
+  context.add_init_script("""if(location.pathname==='/paypower/'){
+    window.loads=Number(sessionStorage.opens||0)+1;sessionStorage.opens=String(window.loads);
+    navigator.serviceWorker.addEventListener('message',e=>{
+      if(window.mute && e.data?.protocol==='paypower-update-v1' && !e.data.abort)e.stopImmediatePropagation();
+    });
+  }""")
+  page=context.new_page()
+  page.goto(url)
+  page.wait_for_function("async()=> (await navigator.serviceWorker.getRegistration())?.active?.state==='activated'")
+  page.evaluate("""async key=>{const m=await import('./js/evidence-workspace.js');localStorage.setItem(key,JSON.stringify(m.freshEvidenceWorkspace()))}""",key)
+  page.reload()
+  tabs=[page]
+  if count==2:
+   other=context.new_page();other.goto(url+'?second');tabs.append(other)
+  for t in tabs:
+   expect(t.locator('#pwa-status')).to_contain_text('Offline ready')
+   expect(t.locator('.version')).to_have_text('fixture')
+  initial=page.evaluate("JSON.stringify(localStorage)")
+  loads=[t.evaluate('window.loads') for t in tabs]
+  state.update(root=current)
+  button=page.locator('#pwa-check')
+  hint=page.locator('#pwa-guidance')
+  button.click()
+  expect(button).to_have_text('Apply update',timeout=15000)
+  page.screenshot(path=str(output/f'136-ready-{count}.png'))
+  if count==2:
+   other.evaluate("""()=>{const field=document.createElement('input');field.id='draft';document.querySelector('main').append(field)}""")
+   other.locator('#draft').fill('synthetic draft')
+   button.click()
+   expect(hint).to_contain_text('Finish edits')
+   expect(other.locator('#draft')).to_have_value('synthetic draft')
+   other.evaluate("document.querySelector('#draft').remove();window.mute=true")
+   button.click()
+   expect(hint).to_contain_text('did not respond',timeout=9000)
+   other.evaluate("window.mute=false")
+   for t in tabs:
+    t.wait_for_function("!document.querySelector('main').inert")
+    assert t.evaluate('JSON.stringify(localStorage)')==initial
+    expect(t.locator('.version')).to_have_text('fixture')
+   print('V136_DRAFT_TIMEOUT_PASS',flush=True)
+  if count==1:
+   page.evaluate("""async release=>{
+    const c=await caches.open('paypower:/paypower/:release:'+release);
+    window.good=await c.match('./style.css');await c.put('./style.css',new Response('bad'))
+   }""",manifest['release'])
+   button.click()
+   expect(hint).to_contain_text('not applied')
+   expect(page.locator('.version')).to_have_text('fixture')
+   page.evaluate("""async release=>{const c=await caches.open('paypower:/paypower/:release:'+release);await c.put('./style.css',window.good)}""",manifest['release'])
+   expect(button).to_have_text('Check update')
+   button.click()
+   expect(button).to_have_text('Apply update',timeout=10000)
+   print('V136_CACHE_GUARD_PASS',flush=True)
+  button.click()
+  for t,n in zip(tabs,loads):
+   try:expect(t.locator('.version')).to_have_text('1.3.6',timeout=16000)
+   except Exception:
+    print('UPDATE FAILURE',t.locator('header').text_content(),errors,flush=True);raise
+   expect(t.locator('#pwa-release')).to_have_text(manifest['release'])
+   expect(t.locator('#pwa-status')).to_contain_text('Offline ready')
+   assert t.evaluate('window.loads')==n+1
+   assert t.evaluate('JSON.stringify(localStorage)')==initial
+   assert t.evaluate("id=>caches.has('paypower:/paypower/:release:'+id)",prior)
+  context.set_offline(True)
+  page.reload()
+  expect(page.locator('#pwa-status')).to_contain_text('Offline · saved release ready')
+  assert page.evaluate('JSON.stringify(localStorage)')==initial
+  assert not errors,errors
+  print('V136_APPLY_PASS',count,manifest['release'],flush=True)
+  context.close()

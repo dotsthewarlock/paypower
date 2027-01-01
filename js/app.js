@@ -16,7 +16,36 @@ let bundle=freshEvidenceWorkspace(),view={data:empty(),profiles:[],settings:defa
 let store=null,snapshot=null,busy=false,stale=false,storageFault=false,initialized=false,selected='all',section='overview',upcomingCard=null,evidencePage=0;
 let noticeTimer=0,refreshTimer=0;
 let scenario={amount:100000,horizonDays:DURABLE_POLICY.projection.horizon_days,mode:'hybrid',method:'in_store',overrideCard:'',balanceOverride:null};
-let testPolicy=null,policyEpoch=0;
+let testPolicy=null,policyEpoch=0,readingPolicy=false;
+const initialScenario={...scenario};
+let updating=false,picking=false;
+const edits=new Set();
+const main=byId('main-content');
+for(const type of ['input','change'])main.addEventListener(type,e=>{
+ if(e.target.matches('input:not([type=file]),textarea,select'))edits.add(e.target);
+},true);
+main.addEventListener('click',e=>{
+ const f=e.target.closest('.snapshot-form');
+ if(f&&e.target.closest('button[type=button]'))edits.add(f);
+},true);
+for(const input of [file,byId('policy-file')]){
+ input.addEventListener('click',()=>{picking=true});
+ for(const type of ['cancel','change'])input.addEventListener(type,()=>{picking=false});
+}
+// Only a yes/no answer crosses the delivery boundary. Lock synchronously
+// before acknowledging so another task cannot begin a write after approval.
+window.addEventListener('paypower-update-lock',event=>{
+ for(const el of edits)if(!el.isConnected)edits.delete(el);
+ if(!initialized||busy||stale||storageFault||readingPolicy||picking||testPolicy||edits.size||
+    view.data.settlementChecks?.size||Object.keys(initialScenario).some(k=>scenario[k]!==initialScenario[k]))return;
+ updating=true;
+ main.inert=true;
+ document.querySelector('nav.shell').inert=true;
+ event.detail.ready=true;
+});
+window.addEventListener('paypower-update-unlock',()=>{
+ updating=false;main.inert=false;document.querySelector('nav.shell').inert=false;
+});
 function renderPolicyTesting(now=Date.now()){
  const root=byId('policy-result'),status=byId('policy-status');
  root.replaceChildren();status.textContent=testPolicy?'Temporary test rules active · not saved · production unchanged':'Durable rules v'+DURABLE_POLICY.schema_version+' · 24h / 7d / 30d';
@@ -52,16 +81,17 @@ byId('policy-download').addEventListener('click',()=>{download('bill-pay-velocit
 byId('policy-import').addEventListener('click',()=>byId('policy-file').click());
 byId('policy-file').addEventListener('change',async()=>{
  const input=byId('policy-file'),chosen=input.files[0],epoch=++policyEpoch;input.value='';
- if(!chosen)return;
+ if(!chosen||updating)return;
+ readingPolicy=true;
  try{
   if(chosen.size>POLICY_BYTES)throw Error('Policy exceeds 64 KiB');
   const next=parsePolicy(await chosen.text());if(epoch!==policyEpoch)return;
   const old=testPolicy;testPolicy=next;
   try{renderPolicyTesting()}catch(e){testPolicy=old;renderPolicyTesting();throw e}
   notify('Temporary test rules imported. Durable rules unchanged.');
- }catch(e){if(epoch===policyEpoch)notify('Test policy rejected: '+e.message,'error')}
+ }catch(e){if(epoch===policyEpoch)notify('Test policy rejected: '+e.message,'error')}finally{if(epoch===policyEpoch)readingPolicy=false}
 });
-function resetPolicy(){policyEpoch++;testPolicy=null;byId('policy-file').value='';renderPolicyTesting()}
+function resetPolicy(){policyEpoch++;readingPolicy=false;testPolicy=null;byId('policy-file').value='';renderPolicyTesting()}
 byId('policy-reset').addEventListener('click',()=>{resetPolicy();notify('Temporary test rules cleared.')});
 window.addEventListener('pagehide',resetPolicy);
 
@@ -176,7 +206,7 @@ async function persist(transform,checkProjection=()=>{}){
  render();
 }
 async function mutate(operation,prefix){
- if(busy)return;
+ if(busy||updating)return;
  if(storageFault||stale||!store?.canWrite()){notify('Workspace unavailable for writes; reload or export the current backup.','warning');return}
  busy=true;syncControls();
  try{await operation()}catch(e){if(/Workspace changed/.test(e.message))stale=true;if(prefix.startsWith('Import'))importFeedback(prefix+e.message,'warning');else notify(prefix+e.message,'error');if(stale)render()}

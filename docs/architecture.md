@@ -26,12 +26,12 @@ Release status: see roadmap and checkpoint; this inventory describes the v1 runt
 | js/decisions.js | recommendation/funding/forecast consumers | engine, policy, planning, contracts | Account-scoped evaluation; shared context; distinct methods retained | protected decision regression |
 | js/views.js | presentation, forms, callbacks, operational diagnostics | engine, planning, decisions, workspace, policy | No persistence; accessible responsive views; no separate financial authority | protected view tests; browser_v100_pwa.py |
 | js/zip-import.js | bounded single JSON/ZIP decoding | financial-model limits | Reject malformed, oversized, unexpected archives | ZIP regression; hosted import |
-| js/pwa.js | worker registration and update diagnostics | browser service worker | Native waiting, no forced reload, no private data | browser_v100_pwa.py |
+| js/pwa.js | worker registration and update diagnostics | browser service worker | Explicit compatible update, natural waiting fallback, no private data | browser_v100_pwa.py |
 | lib/storage.js | file download helper; retained generic helpers | browser Blob/URL | Active caller uses download only; no extra financial store | browser backup/policy export |
 | lib/validation.js | primitive validation helpers | none | Strict domain value checks | protected regression |
 | index.html / style.css | semantic shell and styling | controller and PWA | CSP and existing responsive UX preserved | hosted visual and keyboard/reflow |
 | manifest.webmanifest | installation identity | generated icons | Relative scope/start and static assets | hosted PWA |
-| service-worker.js / icons/* / .nojekyll | generated/static delivery assets | build-pwa.mjs; allowlist | Exact cache inventory, native waiting, static only | hosted deterministic packaging/offline/rollback |
+| service-worker.js / icons/* / .nojekyll | generated/static delivery assets | build-pwa.mjs; allowlist | Exact inventory, coordinated handoff or natural waiting, static only | hosted deterministic packaging/offline/rollback |
 | docs/bill-pay-velocity-rules.json | durable policy download asset | pinned policy-data | Financial contract unchanged | policy preflight |
 
 ## Non-runtime modules
@@ -64,3 +64,7 @@ The interval index tests joint spacing before projection. Owned settlements prec
 The evidence projection supplies nonpersistent merchant context and reversible session checks. The engine owns adjustment classification and exclusive posting candidates. Decisions replay one conditional history through existing schedule and funding calculators. No alternative ledger or workspace format.
 
 v1.3.5 exposes existing conditional replay rows and loads to one presentation selector in js/views.js. Only the presentation copy labels conditional actions for verification. Financial eligibility, settlement, funding, horizon completeness and batch inclusion remain calculator-owned. Custom Schedule controls do not change default account projections.
+
+## v1.3.6 controlled update
+
+js/app.js owns edit, import and session readiness. js/pwa.js requests a synchronous interaction lock, verifies the worker identity and reloads once after controller transition. tools/pwa-worker.js.in verifies the cache and coordinates scoped windows with MessageChannel. No new stored state or application data crosses this boundary. See [handoff and recovery](v136-checkpoint.md).

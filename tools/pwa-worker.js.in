@@ -39,11 +39,73 @@ function populate(){
  })().finally(()=>{inflight=null});
  return inflight;
 }
-// No skipWaiting or clients.claim: all prior controlled clients keep their release.
+// Only a compatible, installed worker can run this handshake. Never claim
+// uncontrolled clients. Old clients and rollback workers use natural waiting.
+const protocol='paypower-update-v1';
+let coordinating=false,previous=null;
+async function intact(){
+ if(!await complete())return false;
+ const cache=await caches.open(CACHE);
+ for(const [url,hash] of urls){
+  const r=await cache.match(url);
+  if(!r||r.status!==200||r.url!==url||hex(await crypto.subtle.digest('SHA-256',await r.arrayBuffer()))!==hash)return false;
+ }
+ return true;
+}
+async function windowsInScope(){
+ return (await self.clients.matchAll({type:'window',includeUncontrolled:true}))
+  .filter(c=>c.url.startsWith(ROOT.href)).sort((a,b)=>a.id.localeCompare(b.id));
+}
+function ask(client,message){
+ return new Promise(resolve=>{
+  const ch=new MessageChannel();
+  const finish=result=>{clearTimeout(timer);ch.port1.close();resolve(result)};
+  const timer=setTimeout(()=>finish('timeout'),4000);
+  ch.port1.onmessage=e=>finish(e.data===true?true:'blocked');
+  try{client.postMessage(message,[ch.port2])}catch{finish('blocked')}
+ });
+}
+async function apply(source,port,request){
+ if(coordinating){port.postMessage('busy');return}
+ coordinating=true;
+ const id=crypto.randomUUID(),start=performance.now();
+ let clients=[],result='changed';
+ const current=()=>self.registration.waiting===self.serviceWorker&&!self.registration.installing&&performance.now()-start<10000;
+ const same=async()=>{const now=await windowsInScope();return now.length===clients.length&&now.every((c,i)=>c.id===clients[i].id)};
+ try{
+  if(!current()||request.release!==RELEASE||!/^[a-f0-9]{64}$/.test(request.from)||request.from===RELEASE)return;
+  clients=await windowsInScope();
+  if(!clients.some(c=>c.id===source.id))return;
+  const prepare={protocol,id,release:RELEASE,from:request.from};
+  const replies=await Promise.all(clients.map(c=>ask(c,prepare)));
+  if(replies.some(x=>x!==true)){result=replies.includes('timeout')?'timeout':'blocked';return}
+  if(!await intact()){result='invalid';return}
+  if(!await same()||!current())return;
+  previous=PREFIX+request.from;
+  await self.skipWaiting();
+  result='accepted';
+ }catch{result='failed'}
+ finally{
+  if(result!=='accepted'){
+   previous=null;
+   for(const c of clients)try{c.postMessage({protocol,id,abort:true})}catch{}
+  }
+  coordinating=false;
+  port.postMessage(result);
+ }
+}
+self.addEventListener('message',event=>{
+ const {data,source,ports}=event;
+ if(!validScope||data?.protocol!==protocol||!ports[0]||!source?.url||source.type!=='window')return;
+ const url=new URL(source.url);
+ if(url.origin!==ROOT.origin||![ROOT.pathname,new URL(index).pathname].includes(url.pathname))return;
+ if(data.action==='inspect')event.waitUntil(intact().then(ok=>ports[0].postMessage(ok?RELEASE:null)).catch(()=>ports[0].postMessage(null)));
+ if(data.action==='apply')event.waitUntil(apply(source,ports[0],data));
+});
 self.addEventListener('install',event=>event.waitUntil(populate()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
- if(!await complete())throw Error('Incomplete release');
- for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE)await caches.delete(key);
+ if(!await intact())throw Error('Incomplete release');
+ for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE&&key!==previous)await caches.delete(key);
 })()));
 self.addEventListener('fetch',event=>{
  if(!validScope||event.request.method!=='GET')return;
@@ -67,5 +129,5 @@ self.addEventListener('message',event=>{
  if(!validScope||event.data!=='paypower-cache-status'||!event.ports[0]||!event.source?.url)return;
  const url=new URL(event.source.url);
  if(url.origin!==ROOT.origin||![ROOT.pathname,new URL(index).pathname].includes(url.pathname))return;
- event.waitUntil(complete().then(ok=>event.ports[0].postMessage({type:'paypower-cache-status',release:RELEASE,complete:ok}),()=>event.ports[0].postMessage({type:'paypower-cache-status',release:RELEASE,complete:false})));
+ event.waitUntil(complete().then(ok=>event.ports[0].postMessage({type:'paypower-cache-status',protocol,release:RELEASE,complete:ok}),()=>event.ports[0].postMessage({type:'paypower-cache-status',release:RELEASE,complete:false})));
 });
