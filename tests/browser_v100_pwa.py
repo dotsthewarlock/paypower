@@ -248,13 +248,15 @@ with tempfile.TemporaryDirectory() as tmp:
        if screen=='Overview':
         assert scope.locator('.plan-foot').evaluate('el=>el.getBoundingClientRect().bottom-el.closest("article").getBoundingClientRect().top')<670
         assert scope.locator('.decision-plan summary').first.evaluate('el=>el.getBoundingClientRect().height')>=48
-       scope.screenshot(path=str(OUT/f'135-{screen}-{width}.png'),animations='disabled')
+       assert p2.locator('nav.shell button span').evaluate_all('(labels)=>labels.length===5 && labels.every(s=>s.offsetHeight<=parseFloat(getComputedStyle(s).lineHeight)+1)')
+       # Capture the component without the unrelated fixed app shell crossing the full-height image.
+       scope.screenshot(path=str(OUT/f'135-{screen}-{width}.png'),animations='disabled',style='nav.shell{visibility:hidden!important}')
       if screen=='Overview':
        disclosure=scope.locator('.decision-plan summary').first
        disclosure.focus()
        p2.keyboard.press('Enter')
        expect(scope.locator('.decision-plan details').first).to_have_attribute('open','')
-       scope.screenshot(path=str(OUT/'135-funding.png'),animations='disabled')
+       scope.screenshot(path=str(OUT/'135-funding.png'),animations='disabled',style='nav.shell{visibility:hidden!important}')
      scope.evaluate('el=>el.remove()')
      print('V135_CONDITIONAL_PASS',flush=True)
    if VERSION in ('1.2.0','1.2.1','1.3.5'):

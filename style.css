@@ -156,7 +156,7 @@ tr:last-child td{border-bottom:0}
  header.shell{padding-block:12px}
  header .brand>.muted{display:none}
  nav.shell{position:fixed;z-index:2;inset:auto 0 0;width:100%;max-height:none;min-height:calc(var(--nav-height) + env(safe-area-inset-bottom,0px));padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));border-radius:0;border-top:1px solid var(--divider);background:var(--surface);gap:2px;flex-direction:row;overflow:visible}
- nav button{flex:1 1 0;flex-direction:column;gap:2px;min-height:64px;border-radius:16px;padding:4px 1px;font-size:.6875rem;line-height:1.2}
+ nav button{flex:1 1 auto;width:auto;min-width:48px;flex-direction:column;gap:2px;min-height:64px;border-radius:16px;padding:4px 1px;font-size:.6875rem;line-height:1.2}
  main.shell{padding-block:14px calc(var(--nav-height) + 28px + env(safe-area-inset-bottom,0px))}
  main :is(button,input,select,summary,[tabindex]){scroll-margin-bottom:calc(var(--nav-height) + 24px)}
  html{scroll-padding-bottom:calc(var(--nav-height) + 24px)}
