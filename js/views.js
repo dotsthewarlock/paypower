@@ -1228,6 +1228,7 @@ function accountOverview(item,d,p,go,now,loaded){
  head.querySelector('.muted')?.remove();
  balance.replaceChildren(amount);
  const {steps,chip,overdue}=overviewActions(d,plan,now);
+ const nextFunding=steps.find(x=>x.reload);
  const near=d.capacity.rolling>800000;
  const alert=chip??(near?{kind:'deposit',route:'reload',label:'Load '+(loaded===d.capacity.rolling?'':'~')+compactAmount(d.capacity.rolling)+'/10k'}:null);
  if(alert){
@@ -1255,7 +1256,7 @@ function accountOverview(item,d,p,go,now,loaded){
    !plan.loads.some(l=>l.paymentKind==='commitment'&&l.paymentFingerprint===commitment.fingerprint);
   const [kind,label]=chip?.kind==='critical'?['critical','Critical issue']:elapsed?['refresh','Update records for elapsed notice']:
    scheduled?['scheduled',commitment.snapshot?'Issuer scheduled':'Scheduled notice · estimated date']:
-   step?.reload||tile.dataset.state==='funding'?['deposit','Projected funding needed']:
+   step?.reload&&step===nextFunding?['deposit','Projected funding needed']:
    step?.ready?['clock','Funded · schedule payment']:['opportunity','Projected payment'];
   const b=button('',()=>go(elapsed?'records':'planner',elapsed?'pending-review':null,card,at));
   tile.className='date-tile';tile.dataset.state=kind;delete tile.dataset.urgency;
@@ -1290,9 +1291,8 @@ function accountOverview(item,d,p,go,now,loaded){
   li.dataset.at=new Date(a.at).toISOString();li.dataset.reload=String(a.reload);li.dataset.status=a.status;
   const dates=[...new Set(a.loads.map(l=>shortDate(l.at)))];
   const earlier=dates.some(day=>day!==shortDate(a.at));
-  const label=a.reload?(a.held?'Est. ':'')+'Load '+compactAmount(a.reload)+(earlier?'':' →'):a.label;
-  b.append(previewIcon(a.kind),node('span',shortDate(a.at)),node('span',label),node('strong',compactAmount(a.amount)));
-  if(earlier)b.children[2].append(node('small','Load on '+dates.join(', '),'muted'));
+  const label=a.reload?(a.held?'Est. ':'')+'Load '+compactAmount(a.reload)+(earlier?' · '+dates.join(', '):'')+' →':a.label;
+  b.append(previewIcon(a.reload&&a!==nextFunding?'opportunity':a.kind),node('span',shortDate(a.at)),node('span',label),node('strong',compactAmount(a.amount)));
   b.setAttribute('aria-label',(a.held?'Estimated payment':a.ready?'Schedule payment':'Payment')+' '+money(a.amount)+' · '+shortDate(a.at)+(a.reload?' · Load '+money(a.reload)+' on '+dates.join(', '):''));
   li.append(b);list.append(li);
  }

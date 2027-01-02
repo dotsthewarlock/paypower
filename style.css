@@ -567,7 +567,12 @@ header.shell #workspace-link:is(:hover,[aria-current]){background:var(--surface)
 .account-quick .date-tile[data-state="scheduled"]{color:var(--success-ink);background:var(--success-bg)}
 .account-quick .date-tile[data-state="critical"]{color:var(--error-ink);background:var(--error-bg)}
 .account-quick .date-tile[data-state="opportunity"]{color:var(--primary);background:var(--primary-container)}
-.action-lines small{display:block}
+@media(max-width:350px){
+ header.shell:has(#pwa-details:not([hidden]):not([open])){grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px}
+ header.shell #pwa-details:not([open]){grid-column:3}
+ header.shell:has(#pwa-details:not([hidden]):not([open])) .pwa-check{grid-column:2}
+ header.shell:has(#pwa-details:not([hidden]):not([open])) .pwa-status{grid-column:1/-1;grid-row:3;text-align:start}
+}
 .action-lines{list-style:none;padding:0;margin:0;border-top:1px solid var(--divider)}
 .action-lines button{width:100%;display:grid;grid-template-columns:18px 3.35rem 1fr auto;align-items:center;text-align:start;gap:7px;font-size:.875rem}
 .action-lines svg{color:var(--primary)}

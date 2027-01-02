@@ -79,6 +79,7 @@ def compare_layout(browser,state,tmp,backup,draw):
         nav_top=nav.bounding_box()['y']
         print('V1311_DENSITY',bottoms,nav_top,flush=True)
         assert len(bottoms)==2 and max(bottoms)<=nav_top
+        assert max(tab.locator('#overview .action-lines').evaluate_all('(lists)=>lists.map(l=>l.getBoundingClientRect().bottom)'))<=nav_top
        tab.screenshot(path=str(OUT/f'Overview-{width}-{scale}.png'),animations='disabled')
       tab.evaluate("document.documentElement.style.removeProperty('font-size')")
      tab.get_by_role('button',name='Workspace',exact=True).click()
@@ -345,6 +346,10 @@ with tempfile.TemporaryDirectory() as tmp:
       return scope.locator('.plan-list li,.action-lines li').evaluate_all('(rows)=>rows.map(r=>[r.dataset.at,r.dataset.reload,r.dataset.status])')
      baseline=plan_rows()
      assert len(baseline)==3 and all(r[2]=='Verify first' for r in baseline)
+     expect(scope.locator('.room-track .modeled').first).to_be_visible()
+     expect(scope.locator('.room-row strong').nth(1)).to_have_text('0/5')
+     expect(scope.locator('.date-tile[data-state=deposit]')).to_have_count(1)
+     expect(scope.locator('.date-tile[data-state=opportunity]').first).to_be_visible()
      expect(scope.locator('[data-elapsed=true][data-state=refresh]')).to_have_count(1)
      assert scope.locator('.bill-preview .overnight-dates').first.locator('li:not([data-elapsed]) time').evaluate_all('(ts)=>ts.slice(0,3).map(t=>t.dateTime)')==[r[0] for r in baseline]
      expect(scope.locator('.action-lines')).to_contain_text('Load')
