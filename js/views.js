@@ -1244,7 +1244,7 @@ function accountOverview(item,d,p,go,now,loaded){
   const tile=node('li',undefined,'date-tile');
   tile.dataset.at=new Date(overdue.forecast.hi).toISOString();
   tile.dataset.elapsed='true';
-  tile.append(node('time',shortDate(tile.dataset.at)));
+  const time=node('time',shortDate(tile.dataset.at));time.dateTime=tile.dataset.at;tile.append(time);
   upcoming.lastElementChild.remove();upcoming.prepend(tile);
  }
  for(const tile of upcoming.querySelectorAll('.date-tile')){
@@ -1288,12 +1288,12 @@ function accountOverview(item,d,p,go,now,loaded){
  for(const a of steps){
   const li=node('li'),b=button('',()=>go('planner',null,card,a.at));
   li.dataset.at=new Date(a.at).toISOString();li.dataset.reload=String(a.reload);li.dataset.status=a.status;
-  const label=a.reload?(a.held?'Est. ':'')+'Load '+compactAmount(a.reload)+' →':a.label;
+  const dates=[...new Set(a.loads.map(l=>shortDate(l.at)))];
+  const earlier=dates.some(day=>day!==shortDate(a.at));
+  const label=a.reload?(a.held?'Est. ':'')+'Load '+compactAmount(a.reload)+(earlier?'':' →'):a.label;
   b.append(previewIcon(a.kind),node('span',shortDate(a.at)),node('span',label),node('strong',compactAmount(a.amount)));
-  if(a.reload){
-   const dates=[...new Set(a.loads.map(l=>shortDate(l.at)))];
-   if(dates.some(day=>day!==shortDate(a.at)))b.children[2].append(node('small',' '+dates.join(', '),'muted'));
-  }
+  if(earlier)b.children[2].append(node('small','Load on '+dates.join(', '),'muted'));
+  b.setAttribute('aria-label',(a.held?'Estimated payment':a.ready?'Schedule payment':'Payment')+' '+money(a.amount)+' · '+shortDate(a.at)+(a.reload?' · Load '+money(a.reload)+' on '+dates.join(', '):''));
   li.append(b);list.append(li);
  }
  if(steps.length)panel.append(list);

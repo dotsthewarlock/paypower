@@ -72,6 +72,7 @@ def compare_layout(browser,state,tmp,backup,draw):
        tab.evaluate('(s)=>document.documentElement.style.fontSize=s+"%"',scale)
        expect(tab.locator('#overview article.profile-card')).to_have_count(2)
        assert tab.locator('#overview .room-track').evaluate_all('(rows)=>rows.map(r=>r.children.length)')==[2,5,10]*2
+       assert tab.locator('#overview .room-row strong').all_text_contents()==['0/2','0/5','$500']*2
        assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,scale)
        if width==412 and scale==100:
         bottoms=tab.locator('#overview .remaining-grid').evaluate_all('(rows)=>rows.map(r=>r.getBoundingClientRect().bottom)')
@@ -344,7 +345,8 @@ with tempfile.TemporaryDirectory() as tmp:
       return scope.locator('.plan-list li,.action-lines li').evaluate_all('(rows)=>rows.map(r=>[r.dataset.at,r.dataset.reload,r.dataset.status])')
      baseline=plan_rows()
      assert len(baseline)==3 and all(r[2]=='Verify first' for r in baseline)
-     assert scope.locator('.bill-preview .overnight-dates').first.locator('time').evaluate_all('(ts)=>ts.slice(0,3).map(t=>t.dateTime)')==[r[0] for r in baseline]
+     expect(scope.locator('[data-elapsed=true][data-state=refresh]')).to_have_count(1)
+     assert scope.locator('.bill-preview .overnight-dates').first.locator('li:not([data-elapsed]) time').evaluate_all('(ts)=>ts.slice(0,3).map(t=>t.dateTime)')==[r[0] for r in baseline]
      expect(scope.locator('.action-lines')).to_contain_text('Load')
      p2.emulate_media(color_scheme='dark')
      def capture_plan(name):
