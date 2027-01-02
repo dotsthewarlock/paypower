@@ -365,7 +365,7 @@ byId('export').addEventListener('click',()=>{
  catch(e){notify(e.message,'error')}
 });
 // No new workspace fields. Re-projection, reload and undo discard checks.
-byId('overview').addEventListener('click',event=>{
+byId('records').addEventListener('click',event=>{
  const b=event.target.closest('button[data-settlement]');
  if(!b||stale||storageFault||view.blocked)return;
  const checks=view.data.settlementChecks,key=b.dataset.settlement;

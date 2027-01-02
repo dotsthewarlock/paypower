@@ -2,7 +2,7 @@ import {
   D, balances, transfers, plan, unresolved, matchCandidates, effectiveMatches, paymentDay, accountEvents, createForwardSchedulingEvaluation as createAccountEvaluation, reconcilePayments, overnightSchedule, localMidnight, FEE, upcomingStatus
 } from './engine.js';
 import {simulate,LOAD_FEES,LOAD_UNIT} from './planning.js';
-import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress,reloadEvents,forwardSchedulingForecast as forwardForecast} from './decisions.js';
+import {decisions,monthKey,cobaltBudget,recommendPayment,paymentProgress,reloadEvents,loadExpiry,forwardSchedulingForecast as forwardForecast} from './decisions.js';
 import {decisionGraph} from './evidence-workspace.js';
 const eligible=c=>c.status==='active'&&c.reloadable===true&&!c.replacement_card_id;
 import {DURABLE_POLICY} from './policy.js';
@@ -471,7 +471,12 @@ export function billPayPreview(d,now,through=null){
  });
  return [...past,...[...scheduled,...forecast].sort((a,b)=>a.at-b.at||(a.state==='scheduled'?-1:1)).slice(0,4)];
 }
-const previewIcons={opportunity:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v6 M9 15h6',completed:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M7 12l3 3 7-7',scheduled:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M8 15l3 3 5-5',ready:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v7 M8.5 15.5h7',funding:'M3 6h17v14H3z M3 6l12-3 1 3 M15 11h7v5h-7z M17 13.5h.1',unknown:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M9 9a3 3 0 1 1 5 2.2c-2 1.3-2 2.3-2 3 M12 18h.1'};
+const previewIcons={
+ clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2',
+ deposit:'M12 3v11 M7 9l5 5 5-5 M4 14v6h16v-6',
+ refresh:'M20 10a8 8 0 1 0-2 8 M20 4v6h-6',
+ critical:'M12 3L2 21h20z M12 9v5 M12 17h.1',
+ opportunity:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v6 M9 15h6',completed:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M7 12l3 3 7-7',scheduled:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M8 15l3 3 5-5',ready:'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M12 12v7 M8.5 15.5h7',funding:'M3 6h17v14H3z M3 6l12-3 1 3 M15 11h7v5h-7z M17 13.5h.1',unknown:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M9 9a3 3 0 1 1 5 2.2c-2 1.3-2 2.3-2 3 M12 18h.1'};
 const previewLabels={conditional:'Conditional projection',review:'Verify first',opportunity:'Limit-only opportunity',inferred:'Potential commitment',completed:'Completed',modeled:'Modeled elapsed',scheduled:'Scheduled',ready:'Ready to schedule',funding:'Needs funds',unknown:'Funding unknown'};
 function previewIcon(state){
  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('preview-icon');
@@ -649,7 +654,9 @@ export function renderDashboard(root,view,go,settings,onSettings,now=Date.now(),
   if(!profiles.length)root.append(node('p','Import source evidence or create a local profile in Workspace.','card'));
   for(const {profile:p,data:d} of profiles.filter(x=>x.data)){
     const item=profileHeader(p,d,true);
-    recommendationBlock(item,p,d,go,now);item.dataset.resetAt=String(d.capacity.reset);evidenceState(item,d,true);
+    if(d.forwardScheduling)accountOverview(item,d,p,go,now,confirmedLoads(view,p,now,evaluation));
+    else recommendationBlock(item,p,d,go,now);
+    item.dataset.resetAt=String(d.capacity.reset);evidenceState(item,d,true);
     grid.append(item);
   }
   root.append(grid);inactiveProfiles(root,profiles,go);
@@ -727,6 +734,8 @@ export function renderReload(root,view,settings,onSettings,go,now=Date.now(),eva
     }
     if(c.reason&&c.reason!==d.recommendation.reason&&(!covered||blocked))item.append(node('p',displayReason(d,c.reason),'caution-text'));
     const capacity=disclosure('Capacity and load history','capacity-'+p.id);
+    capacity.id='load-'+p.selected.card_id;
+    capacity.append(row('Confirmed rolling loads',money(confirmedLoads(view,p,now,evaluation))));
     evidenceState(capacity,d);
     capacity.append(meterLine('31d rolling (buffered)',c.rolling,cap,settings,{warning:amber,critical:c.rolling>=cap,kind:'loaded',exact:amber,extra:money(c.rolling)+' loaded · '+money(c.rollingRoom)+' assumed headroom'}));
     if(c.available===null)capacity.append(node('p','Month-end capacity unknown','caution-text'));
@@ -811,6 +820,8 @@ export function renderSchedule(root,view,scenario,handlers,settings,now=Date.now
     const item=card(profile.label+' · •'+c.card_last4);
     const selected=forecastPresentation(projection);
     renderPlan(item,projection,selected,profile.id,now);
+    item.id='limits-'+c.card_id;
+    utilizationOverview(item,projection);
     if(selected.conditional&&projection.verification.next!=='Blocked'){
       const reload=projection.verification.laterChecks.length&&selected.loads.length?' · Check reload capacity':'';
       root.append(node('p',profile.label+' · Verify · '+paymentCue(projection,selected)+reload,'plan-warning'));
@@ -894,7 +905,21 @@ export function renderActivity(root,view,bundle,selected,handlers,settings=null,
   const notices=renderPending(view,handlers.onResolve,settings,now,evaluation);
   const pending=disclosure(notices.label,'pending',[notices.item]);pending.id='pending-review';pending.dataset.reviewAccounts=String(notices.reviewAccounts);pending.open=wasOpen||notices.reviewAccounts>previousReviews;if(notices.reviewAccounts)root.append(pending);
   const table=node('div');renderRecords(table,view.data,selected,handlers.onFilter);
-  root.append(table,upcomingForm(view,handlers,now,evaluation));
+  root.append(table);
+  if(settings)for(const {profile,data:d} of groupPlans(view,settings,now,evaluation)){
+   if(!d?.adjustments?.length||selected!=='all'&&profile.selected.card_id!==selected)continue;
+   const detail=disclosure(profile.label+' · Settlement checks','settlement-'+profile.id);
+   for(const a of d.adjustments??[]){
+  const label=a.merchant+' · '+date(a.at)+' ET · '+money(a.authorized)+' → '+money(a.settled);
+  detail.append(node('p',(a.verified?'Confirmed for this session · ':'Possible authorization adjustment · ')+label,'muted'));
+  const button=node('button',a.verified?'Undo settlement check':'Check posted amount');
+  button.type='button';button.dataset.settlement=a.key;
+  button.dataset.settled=String(a.settled);button.dataset.purchase=label;
+  detail.append(button);
+ }
+   root.append(detail);
+  }
+  root.append(upcomingForm(view,handlers,now,evaluation));
   if(!notices.reviewAccounts){pending.querySelector('summary').textContent='Payment notices and history';root.append(pending)}
   const resolutions=disclosure('Reviewed payment notices','resolutions');
   for(const r of view.data.resolutions){
@@ -1127,156 +1152,159 @@ function renderPlan(root,d,plan,id,now){
  if(checks.children.length>1)panel.append(checks);
  root.append(panel);
 }
-// Overview is a projection of the same verified prefix used by Schedule.
-// Never combine allocations across owners, timestamps or verification states.
+// Overview projects the verified prefix. Never turn reserved cash into a debit.
 export function overviewActions(d,plan,now){
- const elapsed=d.reconciliation.entries.some(e=>e.status==='awaiting_capture'&&!e.inventoryCovered);
  const blocked=d.verification.next==='Blocked';
  const review=blocked||plan.conditional||d.verification.next!=='Eligible';
- const steps=[];
- const check=(label,at=now)=>({kind:'unknown',label,at,route:label==='Update records'?'workspace':'records'});
- if(elapsed||review)steps.push(check(elapsed?'Update records':'Review issue'));
- if(!blocked){
-  for(const [i,payment] of plan.payments.entries()){
-   const at=Date.parse(payment.at);
-   const held=review||elapsed||payment.verification!=='Eligible';
-   if(!payment.funded&&!plan.conditional)continue;
-   const ready=!held&&i===0&&d.proof[0]?.cashOnly&&
-    d.recommendation.at===at&&d.recommendation.commitmentsFunded&&!payment.reloads.length;
-   steps.push({kind:'ready',route:'planner',at,amount:payment.amount,
-    label:held?'Verify payment':ready?'Schedule payment':'Payment',ready,held});
-  }
-  for(const l of plan.loads){
-   const held=review||elapsed||l.verification!=='Eligible';
-   const at=Date.parse(l.at);
-   if(!Number.isFinite(at))continue;
-   const prior=steps.find(a=>a.kind==='funding'&&a.at===at&&a.deadline===l.deadline&&
-    a.owner===l.paymentFingerprint&&a.source===l.paymentKind&&a.held===held);
-   if(prior){prior.amount+=l.amount;continue}
-   steps.push({kind:'funding',at,route:'reload',amount:l.amount,deadline:l.deadline,
-    owner:l.paymentFingerprint,source:l.paymentKind,held,label:held?'Verify reload':'Reload'});
-  }
- }
- const rank={unknown:0,funding:1,ready:2};
- steps.sort((a,b)=>a.at-b.at||rank[a.kind]-rank[b.kind]);
+ const overdue=review&&d.reconciliation.entries.filter(e=>e.status==='awaiting_capture'&&!e.inventoryCovered&&e.forecast?.hi<now).sort((a,b)=>b.forecast.hi-a.forecast.hi)[0];
+ const steps=blocked?[]:plan.payments.map((p,i)=>{
+  const at=Date.parse(p.at),held=review||p.verification!=='Eligible';
+  const ready=!held&&p.funded&&i===0&&d.proof[0]?.cashOnly&&
+   d.recommendation.at===at&&d.recommendation.commitmentsFunded&&!p.reloads.length;
+  const loads=p.reloads.filter(l=>l.deadline===p.at&&l.paymentKind!=='commitment');
+  const reload=loads.reduce((n,l)=>n+l.amount,0);
+  return {at,amount:p.amount,status:p.verification,held,ready,reload,loads,
+   kind:reload?'deposit':ready?'clock':'opportunity',route:'planner',
+   label:ready?'Schedule':held?'Est.':'Payment'};
+ }).slice(0,3);
  const first=steps[0];
+ const soon=at=>at>=now&&dayNumber(new Date(at).toISOString())-dayNumber(new Date(now).toISOString())<10;
+ const next=plan.loads.filter(l=>soon(Date.parse(l.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))[0];
  let chip=null;
- if(first&&dayNumber(new Date(first.at).toISOString())-dayNumber(new Date(now).toISOString())<10){
-  if(first.kind==='unknown')chip=first;
-  else if(first.ready)chip={...first,label:'Schedule · '+shortDate(first.at)};
-  else if(first.kind==='funding'&&!first.held){
-   const value=first.amount>=100000&&first.amount%50000===0?'$'+first.amount/100000+'k':compactAmount(first.amount);
-   chip={...first,label:'Reload '+value+' · '+shortDate(first.at)};
-  }else if(first.held)chip=check('Review issue');
+ if(review||first?.held)chip={kind:blocked?'critical':'refresh',label:blocked?'Critical issue':'Update records',route:blocked?'planner':'records',at:overdue?.forecast.hi};
+ else if(first?.ready&&soon(first.at)&&(!next||Date.parse(next.at)>first.at))chip={...first,label:'Schedule · '+shortDate(first.at)};
+ else if(next){
+  const at=Date.parse(next.at);
+  const amount=plan.loads.filter(l=>l.at===next.at&&l.deadline===next.deadline&&l.paymentFingerprint===next.paymentFingerprint&&l.paymentKind===next.paymentKind&&l.verification===next.verification).reduce((n,l)=>n+l.amount,0);
+  const value=amount>=100000&&amount%50000===0?'$'+amount/100000+'k':compactAmount(amount);
+  chip=next.verification==='Eligible'?{kind:'deposit',route:'reload',at,label:'Reload '+value+' · '+shortDate(at)}:{kind:'refresh',route:'records',label:'Update records'};
  }
- return {steps:steps.slice(0,3),chip};
+ return {steps,chip,overdue};
 }
 
-function roomRow(label,value,total,units,description){
- const b=node('span');
- b.className='room-row';
- b.setAttribute('aria-label',description+' remaining · '+value+' · View limits');
+function roomRow(label,total,posted,modeled,reserved){
+ const b=node('span',undefined,'room-row');
+ const value=label==='Load'||posted%100000||posted>total*100000?compactAmount(posted):posted/100000+'/'+total;
+ b.setAttribute('aria-label',label+' confirmed '+money(posted)+(modeled?' · modeled or uncertain '+money(modeled):'')+(reserved?' · reserved '+money(reserved):''));
  const track=node('span',undefined,'room-track');
  track.setAttribute('aria-hidden','true');
  for(let i=0;i<total;i++){
-  const svg=meterGraphic([['funding',Math.max(0,Math.min(1,units-i))*100]],label,true);
-  svg.setAttribute('aria-hidden','true');
-  track.append(svg);
+  const segment=node('span');
+  let offset=0;
+  for(const [kind,amount] of [['confirmed',posted],['modeled',modeled],['reserved',reserved]]){
+   const size=Math.min(offset+amount,(i+1)*100000)-Math.max(offset,i*100000);
+   if(size>0){
+    const fill=node('span',undefined,kind);
+    fill.style.width=size/1000+'%';
+    segment.append(fill);
+   }
+   offset+=amount;
+  }
+  track.append(segment);
  }
  b.append(node('span',label),track,node('strong',value));
  return b;
 }
-function accountOverview(item,panel,more,d,plan,p,go,now){
- const alerts=panel.querySelector('.account-alerts');
- const strip=node('div',undefined,'account-quick');
- const card=p.selected.card_id;
- const navigate=a=>go(a.route,a.route==='workspace'?'file':a.route==='records'?'pending-review':null,card,a.at);
- const head=item.querySelector('.compact-head');
- const balance=head.querySelector('.profile-balance');
+
+function confirmedLoads(view,p,now,evaluation){
+ const account=p.selected.account_id;
+ return reloadEvents(view.data,account,null,evaluation.evidence(account).rows)
+  .filter(x=>x.confirmed&&x.lo<=now&&loadExpiry(x)>now).reduce((n,x)=>n+x.amount,0);
+}
+
+function accountOverview(item,d,p,go,now,loaded){
+ const plan=forecastPresentation(d);
+ const box=node('div',undefined,'decision-body'),panel=node('section',undefined,'decision-plan');
+ panel.dataset.verification=d.verification.next;
+ panel.dataset.outlook=d.outlook;
+ const times=[d.recommendation.at,...plan.payments.map(x=>Date.parse(x.at)),...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);
+ if(times.length)box.dataset.refreshAt=String(Math.min(...times));
+ const strip=node('div',undefined,'account-quick'),card=p.selected.card_id;
+ const head=item.querySelector('.compact-head'),balance=head.querySelector('.profile-balance');
  const amount=button('',()=>go('records',null,card));
  amount.className='balance-link';
- amount.setAttribute('aria-label',p.label+' reported balance '+money(d.report.balance)+' · Activity');
+ amount.setAttribute('aria-label',p.label+' · Reported balance '+money(d.report.balance)+' · Activity');
  amount.append(balance.querySelector('.amount'));
- more.append(head.querySelector('.muted'),balance.querySelector('.cash-evidence'));
- balance.append(amount);
- const {steps,chip}=overviewActions(d,plan,now);
- if(chip){
-  const b=button('',()=>navigate(chip));
-  b.className='action-chip '+(chip.kind==='unknown'?(chip.route==='workspace'?'attention':'issue'):'');
-  b.append(previewIcon(chip.kind),node('span',chip.label));
+ head.querySelector('.muted')?.remove();
+ balance.replaceChildren(amount);
+ const {steps,chip,overdue}=overviewActions(d,plan,now);
+ const near=d.capacity.rolling>800000;
+ const alert=chip??(near?{kind:'deposit',route:'reload',label:'Load '+(loaded===d.capacity.rolling?'':'~')+compactAmount(d.capacity.rolling)+'/10k'}:null);
+ if(alert){
+  const b=button('',()=>go(alert.route,alert.route==='records'?'pending-review':alert.kind==='critical'?'limits-'+card:null,card,alert.at));
+  b.className='action-chip '+(alert.kind==='critical'?'issue':alert.kind==='clock'?'':'attention');
+  b.append(previewIcon(alert.kind),node('span',alert.label));
   head.insertBefore(b,balance);
  }
  overnightPreview(strip,d,now);
  const calendar=strip.querySelector('.bill-preview');
  for(const el of calendar.querySelectorAll('h4,.timeline-label,.preview-legend'))el.remove();
- for(const tile of calendar.querySelectorAll('.overnight-dates:not(.posted-dates) .date-tile')){
-  const b=button('',()=>go('planner',null,card,Date.parse(tile.dataset.at)));
-  b.setAttribute('aria-label',tile.getAttribute('aria-label'));
-  b.append(...tile.childNodes);tile.append(b);
+ const upcoming=calendar.querySelector('.overnight-dates');
+ if(overdue){
+  const tile=node('li',undefined,'date-tile');
+  tile.dataset.at=new Date(overdue.forecast.hi).toISOString();
+  tile.dataset.elapsed='true';
+  tile.append(node('time',shortDate(tile.dataset.at)));
+  upcoming.lastElementChild.remove();upcoming.prepend(tile);
  }
- const meters=button('',()=>{
-  more.open=true;
-  const target=more.querySelector('.limits-start');
-  target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'center'});
- });
- meters.className='remaining-grid';
+ for(const tile of upcoming.querySelectorAll('.date-tile')){
+  const at=Date.parse(tile.dataset.at),elapsed=tile.dataset.elapsed;
+  const step=steps.find(x=>x.at===at);
+  const commitment=d.commitments.find(c=>Date.parse(c.at)===at&&!c.legacy&&c.card_id===card);
+  const scheduled=commitment&&d.recommendation.commitmentsFunded&&
+   !plan.loads.some(l=>l.paymentKind==='commitment'&&l.paymentFingerprint===commitment.fingerprint);
+  const [kind,label]=chip?.kind==='critical'?['critical','Critical issue']:elapsed?['refresh','Update records for elapsed notice']:
+   scheduled?['scheduled',commitment.snapshot?'Issuer scheduled':'Scheduled notice · estimated date']:
+   step?.reload||tile.dataset.state==='funding'?['deposit','Projected funding needed']:
+   step?.ready?['clock','Funded · schedule payment']:['opportunity','Projected payment'];
+  const b=button('',()=>go(elapsed?'records':'planner',elapsed?'pending-review':null,card,at));
+  tile.className='date-tile';tile.dataset.state=kind;delete tile.dataset.urgency;
+  tile.removeAttribute('aria-label');
+  b.title=label+' · '+shortDate(at);b.setAttribute('aria-label',b.title);
+  b.append(tile.querySelector('time'),previewIcon(kind));tile.replaceChildren(b);
+ }
+ const meters=node('div',undefined,'remaining-grid');
+ const limits=button('',()=>go('planner','limits-'+card,card));
+ let mixed=false;
  for(const w of d.currentProgress){
   if(![168,720].includes(w.hours))continue;
-  const slots=Math.max(0,Math.min(w.countCap-w.count,Math.floor((w.cap-w.used)/100000)));
-  const total=Math.floor(w.cap/100000),label=w.hours===168?'7d':'30d';
-  meters.append(roomRow(label,slots+'/'+total,total,slots,label+' modeled $1,000 payment slots'));
+  const part=k=>w.parts.find(p=>p.kind===k)?.amount??0;
+  const posted=part('posted'),reserved=part('pending'),modeled=w.used-posted-reserved;
+  mixed ||= !!(reserved||modeled);
+  limits.append(roomRow(w.hours===168?'7d':'30d',Math.floor(w.cap/100000),posted,modeled,reserved));
  }
- const room=d.capacity.rollingRoom;
- meters.append(roomRow('Load',room==null?'Unknown':compactAmount(room),10,(room??0)/100000,'30d rolling reload capacity'));
- if(d.capacity.rolling>=1000000)more.append(node('p','Assumed rolling reload ceiling reached','warn'));
- meters.setAttribute('aria-label',[...meters.children].map(r=>r.getAttribute('aria-label')).join('. '));
+ const load=button('',()=>go('reload','load-'+card,card));
+ const extra=Math.max(0,(d.capacity.rolling??loaded)-loaded);
+ load.append(roomRow('Load',10,loaded,extra,0));
+ if(near)load.className='near-load';
+ for(const target of [limits,load]){
+  target.setAttribute('aria-label',[...target.children].map(r=>r.getAttribute('aria-label')).join('. ')+' · View limits');
+  meters.append(target);
+ }
  strip.append(meters);
- const funding=panel.querySelector('[data-disclosure^="funding-"]');
- if(funding)more.prepend(funding);
- for(const part of [...more.querySelectorAll('details')].reverse()){
-  const title=part.querySelector(':scope > summary');
-  if(title)title.replaceWith(node('h4',title.textContent));
-  part.replaceWith(...part.childNodes);
- }
- const seen=new Set();
- for(const line of more.querySelectorAll(':scope > p.muted')){
-  if(seen.has(line.textContent))line.remove();
-  else seen.add(line.textContent);
- }
- // Preserve exact totals, per-payment rows, checks, settlement controls and deadlines.
- more.prepend(...[...panel.children].filter(el=>el!==alerts&&!el.matches('.plan-commitment')));
- more.prepend(more.querySelector('summary'));
- more.firstElementChild.textContent='Details & evidence';
+ if(mixed||extra)strip.append(node('div','Solid confirmed · Striped modeled · Outline reserved','muted usage-key'));
+ panel.append(strip);
  const list=node('ol',undefined,'action-lines');
  for(const a of steps){
-  const li=node('li'),b=button('',()=>navigate(a));
-  b.append(previewIcon(a.kind),node('span',shortDate(a.at)),node('span',a.label),node('strong',a.amount==null?'':compactAmount(a.amount)));
+  const li=node('li'),b=button('',()=>go('planner',null,card,a.at));
+  li.dataset.at=new Date(a.at).toISOString();li.dataset.reload=String(a.reload);li.dataset.status=a.status;
+  const label=a.reload?(a.held?'Est. ':'')+'Load '+compactAmount(a.reload)+' →':a.label;
+  b.append(previewIcon(a.kind),node('span',shortDate(a.at)),node('span',label),node('strong',compactAmount(a.amount)));
+  if(a.reload){
+   const dates=[...new Set(a.loads.map(l=>shortDate(l.at)))];
+   if(dates.some(day=>day!==shortDate(a.at)))b.children[2].append(node('small',' '+dates.join(', '),'muted'));
+  }
   li.append(b);list.append(li);
  }
- for(const line of [...alerts.children].sort((a,b)=>Number(b.matches('.warn'))-Number(a.matches('.warn')))){
-  if(seen.has('alert:'+line.textContent)){line.remove();continue}
-  seen.add('alert:'+line.textContent);
-  const b=button(line.textContent,()=>go('records','pending-review',card));
-  line.replaceChildren(b);alerts.append(line);
- }
- panel.append(strip);
  if(steps.length)panel.append(list);
- panel.append(more);
+ box.append(panel);item.append(box);
 }
 
 function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
  const r=d.recommendation,box=node('div',undefined,'decision-body'),summary=node('div');
  const plan=forecastPresentation(d);
  renderPlan(summary,d,plan,p.id,now);
- const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Conservative overnight limit only',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));for(const a of d.adjustments??[]){
-  const label=a.merchant+' · '+date(a.at)+' ET · '+money(a.authorized)+' → '+money(a.settled);
-  detail.append(node('p',(a.verified?'Confirmed for this session · ':'Possible authorization adjustment · ')+label,'muted'));
-  if(dashboardNow===null){detail.append(node('p','Review settlement in Overview','muted'));continue}
-  const button=node('button',a.verified?'Undo settlement check':'Check posted amount');
-  button.type='button';button.dataset.settlement=a.key;
-  button.dataset.settled=String(a.settled);button.dataset.purchase=label;
-  detail.append(button);
- }
+ const detail=disclosure('Evidence and model assumptions','prospective-evidence-'+p.id);detail.append(row('Reported balance',money(d.report.balance)),...(d.forwardScheduling?[row('Evidence cash (not live balance)',money(d.exposure.physicalCash)),row('Aggregate potential reserve',money(d.exposure.aggregateExposure?.upper??null)),row('Conditional surplus (not payment advice)',money(d.exposure.conditionalSurplus)),...(d.exposure.aggregateExposure?.otherCard?[node('p','Aggregate bound conservatively includes unresolved exposure across cards in this profile; funding ownership is not established.','muted')]:[]),...(d.reconciliation.lineageCandidates??[]).map(x=>node('p','Reissue transfer supports a replacement relationship for review; obligation ownership is not established.','muted'))]:[]),row(d.forwardScheduling?'Surplus after commitments':'Modeled cash',money(d.forwardScheduling?d.availableFunds:d.exposure.lower)),row('Conservative overnight limit only',d.schedule.overnight?.at!=null?date(d.schedule.overnight.at):'None within horizon'),node('p',d.forwardScheduling?'Posted history is authoritative; potential failed-attempt velocity is separate. Dates are planning projections, not issuer guarantees.':'Modeled attempts consume velocity at their original interval. Terminal failure does not hold funds or retry. Dates are planning projections, not issuer guarantees.','muted'),evidenceDetails(d,d.report));
   detail.append(row('Records through',d.capture?.observed_through?date(d.capture.observed_through)+' ET':'Unknown'));
  const failed=d.exposure.provenance.modeledOutcomes.filter(x=>x.status==='modeled_nsf').length;
  if(failed)detail.append(node('p',failed+' modeled failed attempts · insufficient modeled cash','muted'));
@@ -1284,14 +1312,8 @@ function prospectiveRecommendationBlock(item,p,d,go,dashboardNow,now){
  const checks=summary.querySelector('[data-disclosure^="checks-"]');
  if(checks)more.append(checks);
  box.append(summary);
- if(dashboardNow!==null){
-  more.append(node('h4','Limits and usage','limits-start'));
-  reloadOverview(more,d);utilizationOverview(more,d);more.append(detail);
-  accountOverview(item,summary.querySelector('.decision-plan'),more,d,plan,p,go,now);
- }else{
-  more.firstElementChild.textContent='Checks and supporting evidence';
-  more.append(detail);box.append(more);
- }
+ more.firstElementChild.textContent='Checks and supporting evidence';
+ more.append(detail);box.append(more);
  const times=[r.at,...plan.payments.map(x=>Date.parse(x.at)),...d.commitments.map(c=>Date.parse(c.latest??c.at)+1)].filter(t=>Number.isFinite(t)&&t>now);if(times.length)box.dataset.refreshAt=String(Math.min(...times));
  item.append(box);
 }

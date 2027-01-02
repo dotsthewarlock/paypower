@@ -7,7 +7,7 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
  import shutil
  shutil.copytree(current,seed)
  html=seed/'index.html'
- html.write_text(html.read_text().replace('class="version">1.3.10','class="version">fixture'))
+ html.write_text(html.read_text().replace('class="version">1.3.11','class="version">fixture'))
  old=tmp/'compatible'
  subprocess.run(['node','tools/build-pwa.mjs','--source',str(seed),'--out',str(old)],check=True)
  prior=json.loads((old/'manifest.json').read_text())['release']
@@ -107,7 +107,7 @@ def exercise(browser,state,tmp,current,manifest,url,key,output):
    print('V136_CACHE_GUARD_PASS',flush=True)
   button.click()
   for t,n in zip(tabs,loads):
-   try:expect(t.locator('.version')).to_have_text('1.3.10',timeout=16000)
+   try:expect(t.locator('.version')).to_have_text('1.3.11',timeout=16000)
    except Exception:
     print('UPDATE FAILURE',t.locator('header').text_content(),errors,flush=True);raise
    expect(t.locator('#pwa-release')).to_have_text(manifest['release'])

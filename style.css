@@ -557,17 +557,21 @@ header.shell #workspace-link:is(:hover,[aria-current]){background:var(--surface)
 .room-row{display:grid;align-items:center;grid-template-columns:2.5rem minmax(0,1fr) 5rem;gap:6px;font-size:.875rem;line-height:1.55;text-align:start}
 .room-row strong{text-align:end}
 .room-track{display:flex;gap:3px}
-.room-track svg{flex:1;min-width:0;height:9px;border-radius:4px}
-.room-track .meter-track{fill:var(--surface-high)}
-.room-track .meter-funding{fill:var(--primary)}
+.remaining-grid button{display:block;width:100%}
+.room-track>span{display:flex;flex:1;min-width:0;height:9px;border-radius:4px;overflow:hidden;background:var(--surface-high)}
+.room-track .confirmed{background:var(--primary)}
+.room-track .modeled{background:repeating-linear-gradient(120deg,var(--primary) 0 2px,transparent 2px 4px)}
+.room-track .reserved{box-shadow:inset 0 0 0 1px var(--primary);border-radius:4px}
+.usage-key{font-size:.75rem;line-height:1.35}
+.account-quick .near-load,.account-quick .date-tile:is([data-state="clock"],[data-state="deposit"],[data-state="refresh"]){color:var(--warning-ink);background:var(--warning-bg);border-radius:10px}
+.account-quick .date-tile[data-state="scheduled"]{color:var(--success-ink);background:var(--success-bg)}
+.account-quick .date-tile[data-state="critical"]{color:var(--error-ink);background:var(--error-bg)}
+.account-quick .date-tile[data-state="opportunity"]{color:var(--primary);background:var(--primary-container)}
+.action-lines small{display:block}
 .action-lines{list-style:none;padding:0;margin:0;border-top:1px solid var(--divider)}
 .action-lines button{width:100%;display:grid;grid-template-columns:18px 3.35rem 1fr auto;align-items:center;text-align:start;gap:7px;font-size:.875rem}
 .action-lines svg{color:var(--primary)}
 .account-alerts button{text-align:start}
-.decision-plan:has(.account-quick)>details>summary{justify-content:flex-end;color:var(--primary);padding:4px 0;font-size:.875rem}
-.decision-plan:has(.account-quick)>details>summary::before{display:none}
-.decision-plan:has(.account-quick)>details>summary::after{content:'';width:8px;height:8px;margin:0 6px 4px 10px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg)}
-.decision-plan:has(.account-quick)>details[open]>summary::after{transform:rotate(225deg)}
 @container(max-width:19rem){
  .action-lines button{grid-template-columns:3.2rem minmax(0,1fr) minmax(0,auto);gap:4px}
  .action-lines svg{display:none}
